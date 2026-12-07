@@ -1,0 +1,180 @@
+# Speech engines
+
+Voice Companion speaks with the voices macOS provides. On macOS those need
+nothing installed, so they are the default. An engine is an optional second
+way to make speech: a model that runs on your machine. On Linux there is no
+`say` command, so an engine is the voice: `auto` picks the first installed one
+in the order **Piper**, **Kokoro**, **eSpeak NG**.
+
+Three engines are included:
+
+- **Piper**, an open neural voice. Small and fast: on a modest laptop it makes
+  speech faster than it plays.
+- **Kokoro**, an open neural voice. The same voices as on macOS; the heaviest
+  of the three, and on a slow CPU it can fall behind the reading.
+- **eSpeak NG**, a small robotic voice. No model and no download; it uses the
+  `espeak-ng` program the system installs.
+
+## Using an engine
+
+```text
+vc setup piper                  install it (about 0.7 GB, English voices)
+vc setup kokoro                 install it (about 1 GB)
+vc setup espeak                 use the espeak-ng program already installed
+vc voice piper                  list its voices
+vc voice piper:en_US-lessac-medium   choose one
+vc config voice.es piper:NAME   or one for a single language
+vc voice auto                   the best installed engine again (the Mac's voices on macOS)
+vc setup piper --remove         delete it
+```
+
+An engine voice is written `engine:name`. It is used for its own language
+only; texts in other languages keep the voice they had. If the engine
+fails, the text is read by another voice instead, and `vc` shows the reason.
+
+## On Linux
+
+- **Sound output.** The engine server plays through PortAudio when it is
+  installed. Without it (a fresh Ubuntu, for example) it streams raw PCM to
+  `paplay` (PulseAudio) or `pw-play` (PipeWire), whichever is on the machine.
+  No extra package is needed for that; `libportaudio2` is optional.
+- **eSpeak NG** needs the program: `sudo apt install espeak-ng` on Debian and
+  Ubuntu, `sudo dnf install espeak-ng` on Fedora. `vc setup espeak` finds it.
+- **Piper and Kokoro** bring their own CPython 3.12 runtime, their packages
+  and their models; nothing outside `~/.voice-companion/engines` changes.
+  They need x86_64 or arm64 and glibc 2.28 or newer.
+- **Media keys.** A small MPRIS player (`org.mpris.MediaPlayer2.voicecompanion`)
+  follows the session with the voice; the desktop's media keys and its Now
+  Playing menu talk to it. PlayPause pauses or resumes (a quick double press
+  interrupts), Next and Previous step sentence by sentence, and a double press
+  steps a reply. The title comes from the setting `now-playing-title`.
+- **Microphone hold.** A program recording on the microphone holds speech back,
+  asked of PulseAudio or PipeWire through `pactl`, the same rule as on macOS.
+- **Selected text.** The Quick Action is macOS-only; on Linux bind a shortcut to
+  `vc say --selection --now` for the primary selection (`wl-clipboard` on
+  Wayland, `xclip` on X11).
+
+## How it works
+
+A model takes seconds to load, far too long to do for every sentence. So an
+engine has two halves.
+
+- **The server** loads the model once, keeps it in memory and plays the sound.
+  It starts with the first sentence that needs it and leaves after 15 idle
+  minutes.
+- **The client** is a small program the playback controller starts for each
+  sentence, exactly as it starts `say` for a Mac voice. It hands the sentence
+  to the server and waits until the sound has finished.
+
+Stopping the client stops the sound at once, so pause, resume and interrupt
+work the same for every voice. With each sentence the controller also passes
+the one that follows; the server prepares it while the current one plays, and
+sentences follow each other without a gap.
+
+A server lives for a while and keeps the code it started with, and a plugin
+that carries its own copy of the engine can start one too. So a server says its
+protocol number when it is pinged, and a copy that finds one of another number
+asks it to retire and starts its own; see [architecture.md](architecture.md).
+
+Client and server talk over a Unix socket that only you can open. Text and
+sound stay in memory. Nothing is written to disk and nothing leaves your Mac.
+
+The renderer marks short pauses around inline code. They help the Mac voices,
+which read flatly without them. A neural voice phrases a sentence by itself
+and sounds chopped when it is cut there, so the server drops pauses under 400
+milliseconds and keeps the real breaks between paragraphs and blocks.
+
+Three more things the server does for a neural voice:
+
+- **A dash gets a pause.** The renderer already makes a comma of a dash with
+  spaces around it ([rulebook.md](rulebook.md)), so this is for an em dash with
+  none between two words. The model leaves next to no gap at it, where the Mac's
+  voices leave a quarter of a second. The server ends the phrase there and adds
+  a short silence.
+- **A long sentence is made part by part.** Past about 220 characters it is
+  cut at its commas, so the first words are heard sooner and a newer request
+  never waits long for an old one.
+- **A cue is quieter.** A request may carry a volume from 0 to 1, and the
+  server scales the samples by it when it plays them. The sound it keeps for a
+  sentence is not changed, so the same sentence serves a cue and a loud reading.
+  The speed of a cue comes with the request like any other. Nothing is
+  prepared across the edge of a cue, since the next sentence would be made at
+  the wrong speed. See [architecture.md](architecture.md).
+
+The parts of a sentence are made in the order they are heard. When a request
+is stopped, what was not yet started for it is not made at all.
+
+## What `vc setup kokoro` installs
+
+Everything goes into `~/.voice-companion/engines/kokoro`. The table below
+lists the 4 parts, about 500 MB of downloads and 1 GB on disk.
+
+| Part | From | Pinned by |
+|---|---|---|
+| CPython 3.12, self-contained | python-build-standalone on GitHub | SHA-256 |
+| 77 Python packages, prebuilt | PyPI | exact version and SHA-256 |
+| English language data for spaCy | spaCy models on GitHub | SHA-256 |
+| Kokoro model and 54 voices | onnx-community on Hugging Face | revision and SHA-256 per file |
+
+Every file is checked against a SHA-256 written in this repository before it
+is used; pip runs with `--require-hashes` and ignores your own pip settings.
+`scripts/dev/lock_engine_packages.py` writes the package hashes after a
+version changes.
+
+The engine brings its own Python because its packages need version 3.10 or
+newer and macOS ships 3.9. The engine counts as installed only after its
+first test produced sound and opened the sound output. Installing again with
+`--force` sets the working engine aside and brings it back if the new install
+fails.
+
+It needs a Mac with Apple silicon and macOS 14 or newer, or Linux on x86_64
+or arm64 with glibc 2.28 or newer: the speech runtime has no prebuilt package
+for Intel Macs. The package list is locked for each platform
+(`kokoro-requirements.txt` for macOS, `kokoro-requirements-linux.txt` for
+Linux); `scripts/dev/lock_engine_packages.py --platform linux` writes the
+Linux one.
+
+## Licenses of what is installed
+
+Voice Companion is MIT-licensed and contains none of the following; setup
+downloads them to your machine at your request.
+
+- Kokoro-82M, the model: Apache-2.0, by hexgrad. ONNX files by onnx-community.
+- misaki, the pronunciation library: Apache-2.0.
+- ONNX Runtime: MIT. spaCy and its English data: MIT. NumPy: BSD.
+- espeak-ng, used for words misaki does not know and for languages other
+  than English: GPL-3.0, with the phonemizer-fork wrapper under GPL-3.0.
+- python-build-standalone: the CPython license, with bundled libraries under
+  their own licenses.
+
+Recordings made with Kokoro's voices may be published. That is why a demo
+of Voice Companion uses one: Apple's license does not allow publishing
+recordings of the voices that come with macOS.
+
+## Languages
+
+Piper offers English (American and British) in this copy; its own catalogue
+has many more voices, which can be added to `piper-files.json` and the voice
+table. eSpeak NG reads every language in `ESPEAK_VOICES`, in its own robotic
+voice; it is the fallback when no neural engine is installed.
+
+Kokoro reads English (American and British), Spanish, French, Italian,
+Brazilian Portuguese and Hindi here. Its Japanese and Chinese voices need
+large pronunciation dictionaries that setup does not bring yet; those
+languages keep your Mac's voices.
+
+## Adding an engine
+
+An engine is three things, all in `voice_companion/engines/`:
+
+1. A table of voices and their languages in `__init__.py`.
+2. A backend class with `load()` and `synthesize(text, voice, speed, language)`
+   that returns mono 32-bit float sound, like `kokoro.py` or
+   `piper_engine.py`. (The module is not named after the third-party package
+   it imports: the server runs from this folder, and a module called `piper.py`
+   would shadow the `piper` package.) The server, the client, the cache and
+   the playback are shared.
+3. An install recipe in `install.py` with every download pinned.
+
+The tests use a silent stand-in engine, so the server, the client and the
+controller are covered without a model.

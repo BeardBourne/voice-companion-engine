@@ -1,0 +1,13 @@
+Here's the plan in three steps.
+[[slnc 450]] 1.
+[[slnc 250]] Migrate the schema.
+[[slnc 450]] add a created at column.
+[[slnc 450]] backfill 1.2 million rows in batches of 10000.
+[[slnc 450]] 2.
+[[slnc 250]] Switch the readers.
+[[slnc 450]] deploy behind the use new index flag.
+[[slnc 450]] 3.
+[[slnc 250]] Clean up.
+[[slnc 450]] drop the old index after 7 days.
+[[slnc 700]] Step 2 is the risky one,
+[[slnc 250]] if p99 latency goes above 250 milliseconds, turn the flag off.

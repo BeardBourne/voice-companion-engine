@@ -1,0 +1,415 @@
+# Voice Companion
+
+Voice Companion reads text aloud on your Mac. Select text in any app, press a
+key, and hear it. It also reads from a terminal, and it is the speech engine that
+the coding-agent front ends build on.
+
+It is free, has no time limit, and runs entirely on your machine. Speech comes
+from the voices macOS already has, including Siri voices. A small set of fixed
+rules turns code, tables, paths and links into something worth hearing; no model
+is asked and nothing is sent anywhere. There is no account, no server and no API
+key.
+
+```text
+written   The fix is in `src/auth/session.py`. It took 350ms, down from 1.2s.
+spoken    The fix is in this. It took 350 milliseconds, down from 1.2 seconds.
+```
+
+## What works today
+
+- Read selected text in any app, from the Services menu, with a key you choose.
+- Read text from a terminal, a clipboard or a pipe: `vc say`.
+- Rules for Markdown, code, tables, paths, links, numbers and units.
+- A voice of the right language for each text, found by looking at the text.
+- Play, pause, stop, previous and next, from the media keys of your
+  keyboard or from the command. Next, with nothing newer, says where things stand.
+- Speech that stops while a program records from your microphone.
+- An optional neural voice, Kokoro, that runs on your Mac.
+- A speak tool, `vc mcp`, that an agent calls when it is asked to, as the plugin's
+  Brief mode does. The same server has an unlock tool for a front end that holds an
+  agent's tools until you confirm a request, as the plugin's Confirm does.
+- A bridge, `vc bridge`, for a program of your own that hands over text a batch at a time
+  and wants to know which sentence is being spoken.
+- Fixed lines of its own, such as "Table on screen.", that come from one word list.
+
+If you want a coding agent's replies read aloud as they arrive, see
+[voice-companion-for-agents](https://github.com/BeardBourne/voice-companion-for-agents).
+It carries its own copy of this engine, and the two can share a Mac.
+
+## Install
+
+Download this repository or clone it, open Terminal in its folder and run:
+
+```sh
+./install.sh
+```
+
+It copies the engine to `~/.voice-companion/engine` and writes the `vc`
+command at `~/.voice-companion/bin/vc`. On macOS it asks whether to add the
+Quick Action. It changes no setting of your machine, adds nothing to your
+`PATH` and makes no sound. To type just `vc`, add this line to your shell profile:
+
+```sh
+export PATH="$HOME/.voice-companion/bin:$PATH"
+```
+
+Run `./install.sh` again after you download a newer version. Your settings stay.
+
+### Requirements
+
+- **macOS**: speech uses the `say` command and AVFoundation. Python 3.8 or
+  newer; the one in the Xcode Command Line Tools is enough (install those
+  with `xcode-select --install`).
+- **Linux**: there is no `say`, so install a speech engine (see below).
+  Python 3.8 or newer. Piper and Kokoro bring their own runtime; eSpeak NG
+  needs the `espeak-ng` program (`sudo apt install espeak-ng`). Engine sound
+  plays through PortAudio when present, otherwise through `paplay` or
+  `pw-play`, which the desktop already has.
+- On Linux the media keys go through MPRIS, microphone use holds speech back
+  through PulseAudio or PipeWire, and selected text is read with
+  `vc say --selection --now` (bind it to a shortcut; needs `wl-clipboard` on
+  Wayland or `xclip` on X11).
+
+### Siri voices and the media keys
+
+These two need PyObjC, which macOS does not include. Run this once:
+
+```sh
+vc setup
+```
+
+It makes a private Python environment in `~/.voice-companion/venv` and
+downloads PyObjC into it, about 17 MB. Nothing else on your Mac changes, and
+`vc setup --remove` deletes it again. Without it Voice Companion still works,
+with the other system voices.
+
+### A neural voice (optional)
+
+```sh
+vc setup piper        # small and fast; English voices
+vc setup kokoro       # the same voices as on macOS; about 1 GB
+vc setup espeak       # robotic; uses the espeak-ng program, no download
+```
+
+[Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) is an open neural voice.
+Setup downloads about 1 GB into `~/.voice-companion/engines/kokoro`: a Python
+runtime of its own, the speech packages and the model with 54 voices. English
+text is then read by Emma. `vc voice kokoro` lists the others and
+`vc voice kokoro:af_heart` picks one; `vc voice auto` goes back to the best
+installed engine (the Mac's voices on macOS).
+
+Kokoro needs a Mac with Apple silicon and macOS 14 or newer, or Linux on
+x86_64 or arm64 with glibc 2.28 or newer. While it speaks it holds about
+750 MB of memory, and it leaves after 15 idle minutes. It reads English,
+Spanish, French, Italian, Portuguese and Hindi here.
+
+[Piper](https://github.com/OHF-Voice/piper1-gpl) is the lighter neural voice:
+about 0.7 GB with two English voices, and fast enough to keep up with the
+reading on a modest machine. It is the first engine `auto` picks on Linux.
+eSpeak NG is the smallest of all and needs only its program; it speaks every
+language, robotically. `vc setup <engine> --remove` deletes it.
+[docs/engines.md](docs/engines.md) says what is installed and how it works.
+
+## Read selected text
+
+Add the Quick Action if the installer did not:
+
+```sh
+vc setup quick-action
+```
+
+That adds "Read with Voice Companion" to the Services menu of every app. Select
+text, open the app's menu, then Services, then Read with Voice Companion. A new
+Quick Action can take a minute, or a restart of the app, to show up.
+
+To give it a key, open System Settings, Keyboard, Keyboard Shortcuts, Services,
+then Text, and set a key for "Read with Voice Companion". Voice Companion never
+sets it for you. `vc setup quick-action --remove` takes the Quick Action away.
+
+The Quick Action runs `vc say --now`, so what it reads is in the list of readings
+too, and Previous and Next work in it.
+
+## From a terminal
+
+```sh
+vc say "Run `make test` first."
+pbpaste | vc say
+vc say --clipboard --now
+```
+
+`vc say` reads whatever you give it with the same rules and voices. `--now`
+stops what is being read first. When a session of another program has the voice,
+`vc say` joins its queue, even while that session reads nothing, so two readings
+never talk over each other. While nobody has the voice, `vc say` reads in a queue
+of its own; if a session takes the voice while that reading goes on, the next
+`vc say` waits behind it, and `--now` stops it as well. What it reads is a
+final reply to the engine, so it goes into the list of readings and Previous and
+Next work in it. While a microphone is in use nothing is read: `vc say` keeps the
+text in the list, says "Kept in the list, where Previous reaches it", and
+succeeds.
+
+## What you hear
+
+Code is not read out character by character. A literal in code marks that is
+plain words is read as words. Anything else, a path, an address, a flag, an id,
+is "this", with a short pause, and the rules never say what it is. The table
+below shows what the rules do with 10 kinds of content.
+
+| Written | Spoken |
+|---|---|
+| `` `make test` `` | make test |
+| `` `v0.1.0` `` | v 0 point 1 point 0 |
+| `` `src/auth/session.py` `` | this |
+| `` `127.0.0.1:8080` `` | this |
+| `https://github.com/vitest-dev/vitest/releases` | this |
+| a table, code or a diagram after a sentence that introduces it | the sentence, then "Table on screen."; the block is skipped |
+| a block that no sentence introduced | nothing: it is skipped |
+| `` `npm install --save-dev vitest` `` on its own as a block | "npm install" |
+| `- [x] write tests` and `- [ ] ship` | "Done: write tests. To do: ship." |
+| `$E = mc^2$` | "a formula" |
+| `(-6.4%)` | "minus 6.4 percent" |
+
+[docs/rulebook.md](docs/rulebook.md) says what is read and what is left out, and
+the principles behind the rules.
+
+## Controls
+
+These work from any terminal.
+
+| Command | What it does |
+|---|---|
+| `vc` | Show the state: whether the voice is on, and what is happening now. It says nothing aloud |
+| `vc help` | This list, and the media keys |
+| `vc on`, `vc off` | The master switch |
+| `vc play`, `vc pause`, `vc stop` | Control the current reading; `stop` ends it and drops what waits, as a double press of the play/pause key does |
+| `vc previous`, `vc next` | What the keys below do, for a key of your own; `vc next` with nothing newer says where things stand |
+| `vc voice [NAME]` | Use a voice; without a name, the voice each language gets |
+| `vc speed [NUMBER]` | How fast it speaks, in words a minute |
+| `vc say TEXT` | Read any text aloud |
+| `vc test` | Speak one test sentence |
+| `vc setup [kokoro \| quick-action]` | Add Siri voices and the media keys, a neural voice, or the Services entry |
+| `vc doctor` | Check the installation |
+
+While the voice is off, the key commands say so and do nothing. A word that is no
+command, or a command with words it does not take, gets one line that points to
+`vc help`.
+
+With the media keys set up, the keyboard works too.
+
+| Media key | What it does |
+|---|---|
+| Play/pause | Pause or play |
+| Play/pause, twice | Stop: end what plays and drop what waits |
+| Previous | Say the sentence again; just after its start, the one before it |
+| Previous, twice | This reading from its start; at its start, the reading before it |
+| Next | Skip to the next sentence; with nothing newer, say where things stand |
+| Next, twice | Skip to the next reading |
+
+One press moves by a sentence, two quick presses by a reading. A single press
+acts at once: it never waits to see whether a second one follows.
+
+Readings are a list: the final replies of a coding agent, and what `vc say` and
+the Quick Action read. The list is a plain playlist: the reading you go to plays,
+and the later ones follow by themselves, in order, to the end of the list.
+Nothing remembers what was playing when you pressed the key: it stops there, and
+if it is in the list it is read from its start when the list comes to it. What
+was already waiting is said when the list has played to its end, or when Next
+leaves its newest reading, and a reading nobody has heard yet is read in its
+turn, as it would have been. A replay gives way to anything new: the sentence
+being said finishes, the new reading plays, and the replay is over. During a
+line that is not in the list (an update, a step, a ping, a prompt line), Next
+skips it and what waits plays; it never goes back into a reply that was cut off
+before. With nothing playing, Previous says the
+last sentence again and Next goes on from where the voice stopped. When nothing
+is newer, Next says where things stand in one line made by rules, from what the
+front ends that run sessions have recorded: "Working for about three minutes. Last
+step: Running the tests.", or "Nothing is running." when there is nothing to say.
+
+## A chat window
+
+A chat app runs nothing of yours when a reply arrives, so nothing can pick the
+reply out of it. Select the reply and use the Quick Action above, as in any
+other app. Nothing reads a chat by itself.
+
+The speak tool, `vc mcp`, is a small Model Context Protocol server that an agent
+calls only when asked, as the plugin's Brief mode asks once at the end of a turn.
+There is no setup for a chat app: the tool never asks to be called after every
+reply, and it gives no instructions when it connects, so a session that has it is
+told nothing about the voice. What it is given reads as a final reply, so
+Previous and Next reach it.
+
+The same server has an unlock tool. A front end that holds the agent's tools until
+you confirm a request, such as the plugin's Confirm, asks the agent to call it with
+its reading of your answer: `go` to carry the request out, `drop` to leave it. The
+tool only answers; the front end sees the call before it runs and lets the agent's
+tools run again. Like the speak tool, it is called only when asked.
+
+## From your own program
+
+`vc bridge` is for a program that reads on its own and stays connected, such as an app
+that marks the sentence being spoken. It reads one JSON object per line on standard input
+(`hello`, `read`, `append`, `stop`, `quit`) and writes one per line on standard output
+(`sentence`, `paused`, `resumed`, `finished`, `stopped`, `error`). It uses your voice and
+your settings, joins what is already being read like `vc say`, and ends only its own
+reading when it leaves. The whole conversation is in
+[docs/architecture.md](docs/architecture.md).
+
+## Languages
+
+Each text is read by a voice of the language it is written in. The language is
+detected from the text itself, on your machine. For every language Voice
+Companion picks the best voice installed: a Siri voice first, then Premium,
+Enhanced and basic voices.
+
+```sh
+vc voice
+```
+
+shows the choice per language and says where a better voice would help.
+Download voices in System Settings, Accessibility, Spoken Content, System
+Voice, Manage Voices. To choose one yourself, for every language or for one:
+
+```sh
+vc voice "Samantha (Enhanced)"
+vc voice auto
+vc config voice.ja "Kyoko (Enhanced)"
+vc config voice.ja auto
+```
+
+Japanese, Chinese (Simplified and Traditional), Korean, Spanish, French,
+German, Portuguese and Italian have their own phrases for the few things
+Voice Companion says itself, such as "here is a table". Other languages are
+still read by a matching voice; those phrases are left out there.
+
+## Settings
+
+`vc voice` and `vc speed` change the voice and the speed. The rest are in
+`~/.voice-companion/config.json`. `vc config` lists them and `vc config NAME
+VALUE` changes one; it is not in `vc help`, because these are for a rare need,
+such as turning the media keys off.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `voice` | auto | A voice name, an identifier or an engine voice such as `kokoro:bf_emma`, or `auto` |
+| `voice.LANG` | auto | A voice for one language, for example `voice.ja` |
+| `rate` | 204 | Words per minute, 90 to 400 |
+| `languages` | on | Read each text with a voice of its own language |
+| `media-keys` | on | The media keys control playback |
+| `now-playing-title` | on | macOS Now Playing shows the first sentence being read |
+
+Two rules have no switch. Short spoken labels, such as "Table on screen", are
+always said, a little quieter than the text and at the same speed. And while a program
+records from the microphone, whatever plays or is paused ends (a reading you
+paused too), what waits is dropped, and nothing new is read until the microphone
+is free. A final reply that comes meanwhile goes into the list unheard, so
+Previous or Next reads it from its start. `vc` says when speech is held and
+names the program; see [docs/architecture.md](docs/architecture.md).
+
+## Privacy
+
+- Everything happens on your Mac. There is no server, account or API key.
+- Text is not stored. The history used for replay lives in memory and is gone
+  when the playback process ends.
+- While a reading plays, its first sentence is its title in macOS Now Playing,
+  as a song title would be, so it can appear in Control Center. It is cleared
+  when playback stops. `vc config now-playing-title off` shows only the name
+  Voice Companion there.
+- What `~/.voice-companion` holds: the copy of the engine, your settings, what
+  is playing now, counts and error lines that never contain the text, one small
+  record for each session that a front end runs (its name, whether it works,
+  waits or is done, its last step and the line of what waits, never a reply), and
+  whatever you chose to download. Files there are readable only by you.
+- To stop while you dictate or talk, Voice Companion looks at whether a
+  program is recording. It reads properties of the audio system. It never opens
+  a microphone, needs no permission and records nothing.
+- Nothing is downloaded unless you ask: PyObjC from PyPI when you run
+  `vc setup`, and the Kokoro engine when you run `vc setup kokoro`. An engine
+  speaks on your Mac too; no text leaves it.
+
+## Next to another copy
+
+[voice-companion-for-agents](https://github.com/BeardBourne/voice-companion-for-agents)
+carries a copy of this engine, possibly an older or newer one. Both can be
+installed, and they share `~/.voice-companion`.
+
+- `vc`, the Quick Action and the media keys run this copy when it is
+  installed, and the other copy when it is not. Nothing changes for someone who
+  has only the other one.
+- A copy never sends commands to a playback controller of another version. It
+  asks that controller to finish its reading and leave, and starts its own.
+  `vc stop` always works; it ends the other controller outright.
+- `./install.sh --uninstall` removes this copy and leaves the other working,
+  with your settings. It removes everything only when no other copy is left.
+
+[docs/architecture.md](docs/architecture.md) has the details.
+
+## Troubleshooting
+
+Start with `vc doctor`. It checks Python, the voice, the state folder and
+which copy answers `vc`.
+
+- **Nothing is read.** `vc` says why: the master switch is off (`vc on`), a
+  microphone is in use (it names the program, and speech returns about a second
+  after it stops), or a controller of another version is reading.
+- **A voice sounds robotic.** That language has only a basic voice. `vc voice`
+  shows it; download a better one in System Settings.
+- **Kokoro is chosen but a Mac voice reads.** The engine failed and Voice
+  Companion fell back, so you are never left in silence. `vc` shows
+  the last error and `vc doctor` says whether the engine is installed.
+- **The media keys do nothing.** Run `vc setup`. Another app that is playing
+  media, such as a browser tab, may hold the keys; macOS gives them to the app
+  that played most recently.
+- **The Quick Action is missing from the menu.** It can take a minute, or a
+  restart of the app, to show up. `vc doctor` says whether it is installed.
+- **It read something badly.** Please open an issue with the text as it was
+  written and what you heard. See [docs/rulebook.md](docs/rulebook.md).
+
+## Uninstall
+
+```sh
+./install.sh --uninstall
+```
+
+That stops what is running, takes away the Quick Action if you added it, and
+removes `~/.voice-companion`, with your settings, the private Python environment
+and the Kokoro engine if you installed it. Add `--keep-data` to keep the settings
+and the downloads. It changes no setting of your Mac.
+
+## Development
+
+```sh
+/usr/bin/python3 -m unittest discover -s tests          # the test suite
+/usr/bin/python3 scripts/preview.py --text 'Run `make test` first.'   # how a text renders, without playing it
+/usr/bin/python3 scripts/corpus_lint.py notes.md        # measure rendering defects on your own texts
+/usr/bin/python3 scripts/dev/voice_marks.py VOICE --rules 'He asks: why?'   # does a voice say a mark by name? plays nothing
+```
+
+```text
+voice_companion/    rulebook, voices, languages, playback controller, CLI
+  prepare.py        the one door text goes through before a voice says it
+  words.py          every fixed line Voice Companion says, from themes/default/en.json
+  controller.py     playback: the list of readings, kinds and priorities, the heartbeat
+  standing.py       where each session stands, for Next
+  microphone.py     whether a program records, so that speech can stop
+  protocol.py       the version number of the controller's socket
+  say.py            read any text: the entry all front-ends share
+  mcp_server.py     the speak and unlock tools an agent calls when asked
+  quick_action.py   the Services menu entry for selected text
+  engines/          optional speech engines: server, client, installer, Kokoro
+bin/                the vc launcher and the choice of Python
+native/             a small app that owns the media keys
+install.sh          install and uninstall for one user
+tests/              unit tests and a sample corpus with expected speech
+docs/               the rulebook, the engines, how it fits together
+```
+
+A front-end hands its text to `prepare` and speaks what comes back. Each reading
+has a kind (a final reply, an update, a prompt line, a step or a ping), and the
+kind decides what plays first, what it cuts and what it drops. A program that wants
+its own settings, commands or checks inside `vc` passes a profile to
+`voice_companion.cli.main`. [docs/architecture.md](docs/architecture.md)
+describes all of it.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,15 @@
+The quarterly numbers are in, and the second half was weaker than the first.
+[[slnc 200]] Net profit was negative $120 million, and revenue fell, minus 6.4 percent, against the year before.
+[[slnc 700]] The checks are in the table below.
+[[slnc 900]] Install the dependencies with,
+[[slnc 700]] N P M install.
+[[slnc 700]] The model is
+[[slnc 300]] a formula
+[[slnc 300]] with the fit below, and the energy term is
+[[slnc 300]] a formula.
+[[slnc 900]] The new approach keeps one cache per session.
+[[slnc 700]] Done,
+[[slnc 250]] write the tests, fix the parser.
+[[slnc 200]] To do,
+[[slnc 250]] update the docs, ship it.
+[[slnc 900]] Figures are unaudited.

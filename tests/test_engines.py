@@ -1,0 +1,800 @@
+#!/usr/bin/env python3
+"""Optional speech engines: the voice table, the server and client, the installer.
+
+A silent stand-in engine takes the place of a real model, so these tests need
+no download and make no sound.
+"""
+import array
+import hashlib
+import io
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import unittest
+import wave
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import support  # noqa: E402
+from voice_companion import engines  # noqa: E402
+from voice_companion.engines import install  # noqa: E402
+from voice_companion.engines import server  # noqa: E402
+
+PRELUDE = "import json, os, sys, time; sys.path.insert(0, %r)\nfrom voice_companion import engines, voices\n" % ROOT
+
+
+class TableTest(unittest.TestCase):
+    def test_ids(self):
+        self.assertEqual(engines.split("kokoro:bf_emma"), ("kokoro", "bf_emma"))
+        self.assertEqual(engines.split("Samantha (English (US))"), (None, "Samantha (English (US))"))
+        self.assertEqual(engines.split("com.apple.siri.natural.en-GB-C")[0], None)
+        self.assertEqual(engines.split("nosuch:voice")[0], None)
+
+    def test_kokoro_voices(self):
+        emma = engines.find("kokoro:bf_emma")
+        self.assertEqual((emma["name"], emma["language"], emma["gender"]), ("Emma", "en-GB", "female"))
+        self.assertEqual(engines.label("kokoro:bf_emma"), "Kokoro Emma (en-GB)")
+        self.assertEqual(engines.language_of("kokoro:ef_dora"), "es-ES")
+        self.assertEqual(engines.default_voice("kokoro", "en"), "kokoro:bf_emma")
+        self.assertIsNone(engines.default_voice("kokoro", "ja"))
+        offered = {row["id"] for row in engines.voices("kokoro")}
+        self.assertIn("kokoro:af_heart", offered)
+        # Japanese and Chinese voices exist but cannot be pronounced yet.
+        self.assertNotIn("kokoro:jf_alpha", offered)
+        self.assertEqual({row["language"] for row in engines.voices("kokoro", "en")}, {"en-US", "en-GB"})
+
+    def test_every_listed_voice_has_a_pinned_file(self):
+        files = install.kokoro_files()["files"]
+        for voice in engines.KOKORO_VOICES:
+            entry = files["voices/%s.bin" % voice]
+            self.assertEqual(entry["size"], 522240, voice)
+            self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$")
+        self.assertRegex(files["onnx/model.onnx"]["sha256"], r"^[0-9a-f]{64}$")
+        self.assertRegex(install.kokoro_files()["revision"], r"^[0-9a-f]{40}$")
+
+    def test_check_explains_itself(self):
+        ok, problem = engines.check("kokoro:bf_emmma")
+        self.assertFalse(ok)
+        self.assertIn("kokoro:bf_emma", problem)
+        ok, problem = engines.check("kokoro:jf_alpha")
+        self.assertFalse(ok)
+        self.assertIn("cannot speak ja-JP yet", problem)
+
+    def test_speed_follows_the_rate_setting(self):
+        self.assertEqual(engines.speed("kokoro", 175), 1.0)
+        self.assertAlmostEqual(engines.speed("kokoro", 204), 1.166, places=3)
+        self.assertEqual(engines.speed("kokoro", 90), 0.6)
+        self.assertEqual(engines.speed("kokoro", 400), 1.8)
+        self.assertAlmostEqual(engines.speed("kokoro", "fast"), 1.166, places=3)
+
+
+class PlanTest(unittest.TestCase):
+    def test_short_pauses_join_a_phrase_and_long_ones_split_it(self):
+        text = ("[[slnc 200]] The check in [[slnc 300]] the session file [[slnc 300]] compared it. "
+                "[[slnc 450]] The table shows 3 checks. [[slnc 600]]")
+        self.assertEqual(server.plan(text), [
+            ("say", "The check in the session file compared it."),
+            ("pause", 450),
+            ("say", "The table shows 3 checks."),
+        ])
+
+    def test_leading_pause_stays_and_nothing_is_said_for_nothing(self):
+        self.assertEqual(server.plan("[[slnc 600]] Run it."), [("pause", 600), ("say", "Run it.")])
+        self.assertEqual(server.plan(""), [])
+        self.assertEqual(server.plan(" ... [[slnc 500]] "), [])
+
+
+class ScaleTest(unittest.TestCase):
+    def test_the_sound_of_a_quiet_request_is_scaled_sample_by_sample(self):
+        import array
+        pcm = array.array("f", [0.5, -0.5, 1.0, 0.0, -1.0]).tobytes()
+        quiet = array.array("f")
+        quiet.frombytes(server.scaled(pcm, 0.6))
+        self.assertEqual([round(value, 4) for value in quiet], [0.3, -0.3, 0.6, 0.0, -0.6])
+        self.assertEqual(server.scaled(pcm, 1.0), pcm)
+        self.assertEqual(server.scaled(pcm, 2.0), pcm)  # never louder than the voice made it
+        self.assertEqual(set(server.scaled(pcm, 0.0)), {0})
+        self.assertEqual(server.scaled(b"", 0.5), b"")
+        # A half sample at the end is dropped, not read as a number.
+        self.assertEqual(len(server.scaled(pcm + b"\x01\x02", 0.5)), len(pcm))
+
+    def test_the_command_of_an_engine_voice_carries_the_volume_only_when_asked(self):
+        loud = engines.command("kokoro:bf_emma", 204, "en")
+        self.assertNotIn("--volume", loud)
+        quiet = engines.command("kokoro:bf_emma", 204, "en", 0.6)
+        self.assertEqual(quiet[-2:], ["--volume", "0.60"])
+
+
+class EngineCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = self.tmp.name
+        self.home = os.path.join(self.dir, "home")
+        support.write_executable(os.path.join(self.dir, "say-stub"), support.STUB_SAY)
+        self.env = support.env_for(self.dir)
+        self.env.update({"VC_FAKE_ENGINE": "1", "VC_FAKE_ENGINE_CPS": "0.02", "VC_ENGINE_IDLE": "30",
+                         "VC_ENGINE_RETIRE_QUIET": "0.6"})
+
+    def tearDown(self):
+        self.py("engines.stop_all('shutdown')")
+        support.stop_controllers(self.dir)
+        self.tmp.cleanup()
+
+    def py(self, code):
+        done = subprocess.run([sys.executable, "-c", PRELUDE + code], capture_output=True, text=True,
+                              env=self.env, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip()
+
+    def speak(self, text, voice="fake:en", wait=True, volume=None):
+        argv = json.loads(self.py("print(json.dumps(engines.command(%r, 204, 'en', %r)))" % (voice, volume)))
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                env=self.env)
+        if wait:
+            _out, errors = proc.communicate(text.encode("utf-8"), timeout=60)
+            return proc.returncode, errors.decode("utf-8")
+        proc.stdin.write(text.encode("utf-8"))
+        proc.stdin.close()
+        self.addCleanup(proc.stderr.close)
+        return proc
+
+    def status(self):
+        return json.loads(self.py("print(json.dumps(engines.request('fake', {'cmd': 'status'})))"))
+
+
+class PlayerReuseTest(unittest.TestCase):
+    class _Sink:
+        """Counts the outputs opened, so a test can see one serve a reading."""
+
+        def __init__(self):
+            self.opens = []
+            self.closed = 0
+
+        def open(self, rate):
+            self.opens.append(rate)
+            sink = self
+
+            class Player(server._NullPlayer):
+                def close(inner):
+                    sink.closed += 1
+
+            return Player(rate)
+
+    def test_one_output_serves_a_reading_until_its_rate_changes(self):
+        sink = self._Sink()
+        engine = server.Server("fake", None, sink)
+        first = engine._player(22050)
+        first.finish()  # heard, not closed: the sentence after it follows
+        self.assertIs(engine._player(22050), first)
+        self.assertEqual(sink.opens, [22050])
+        self.assertEqual(sink.closed, 0)
+        self.assertIsNot(engine._player(24000), first)  # another rate needs its own
+        self.assertEqual((sink.opens, sink.closed), ([22050, 24000], 1))
+        engine._drop_player()
+        self.assertEqual(sink.closed, 2)
+
+
+class ServerTest(EngineCase):
+    def test_speaks_and_prepares_the_next_sentence(self):
+        code, errors = self.speak("First sentence here.\x1eThe sentence after it.")
+        self.assertEqual((code, errors), (0, ""))
+        self.assertEqual(self.status()["counts"]["synthesized"], 2)
+        began = time.time()
+        self.assertEqual(self.speak("The sentence after it.")[0], 0)
+        counts = self.status()["counts"]
+        self.assertEqual((counts["spoken"], counts["synthesized"], counts["from_cache"]), (2, 2, 1))
+        self.assertLess(time.time() - began, 5)
+
+    def test_ending_the_client_stops_the_sound(self):
+        proc = self.speak("A long sentence that would take quite a while if it were allowed to play to the end. " * 3,
+                          wait=False)
+        self.assertTrue(support.wait_until(lambda: self.status()["speaking"]))
+        proc.terminate()
+        proc.wait(timeout=10)
+        self.assertTrue(support.wait_until(lambda: not self.status()["speaking"]))
+        self.assertEqual(self.status()["counts"]["stopped"], 1)
+
+    def test_a_quiet_request_reaches_the_sound_output_at_a_lower_level(self):
+        # The fake engine makes a steady tone at half scale and its sink says how loud it got.
+        self.assertEqual(self.speak("A sentence at the usual level.")[0], 0)
+        self.assertAlmostEqual(self.status()["level"], 0.5, places=3)
+        self.assertEqual(self.speak("A cue, a little quieter.", volume=0.6)[0], 0)
+        self.assertAlmostEqual(self.status()["level"], 0.3, places=3)
+        self.assertEqual(self.speak("Back to the usual level.")[0], 0)
+        self.assertAlmostEqual(self.status()["level"], 0.5, places=3)
+        self.assertEqual(self.status()["counts"]["synthesized"], 3)
+
+    def test_a_newer_request_takes_over(self):
+        first = self.speak("A long sentence that would take quite a while if it were allowed to play. " * 3, wait=False)
+        self.assertTrue(support.wait_until(lambda: self.status()["speaking"]))
+        self.assertEqual(self.speak("Short one.")[0], 0)
+        self.assertEqual(first.wait(timeout=10), 0)  # taken over, not failed
+        self.assertEqual(self.status()["counts"]["stopped"], 1)
+
+    def test_failure_is_reported_with_a_reason(self):
+        code, errors = self.speak("BROKENENGINE sentence.")
+        self.assertEqual(code, 4)
+        self.assertIn("the test engine was asked to fail", errors)
+        # The server lives on and the next sentence is spoken.
+        self.assertEqual(self.speak("A healthy sentence.")[0], 0)
+
+    def test_an_engine_that_is_not_installed_says_how_to_get_it(self):
+        code, errors = self.speak("Hello.", voice="kokoro:bf_emma")
+        self.assertEqual(code, 2)
+        self.assertIn("vc setup kokoro", errors)
+
+    def test_warm_starts_the_server_and_loads_the_model_without_waiting(self):
+        began = time.time()
+        self.assertEqual(self.py("print(engines.warm('fake:en'))"), "True")
+        self.assertLess(time.time() - began, 3)
+        self.assertTrue(support.wait_until(lambda: self.status()["loaded"]))
+        # Warming a running server is a quick request, not a second server.
+        pid = self.status()["pid"]
+        self.assertEqual(self.py("print(engines.warm('fake:en'))"), "True")
+        self.assertEqual(self.status()["pid"], pid)
+        self.assertEqual(self.py("print(engines.warm('Samantha'), engines.warm('kokoro:bf_emma'))"), "False False")
+
+    def test_retire_lets_the_server_leave(self):
+        self.speak("Hello there.")
+        self.py("engines.stop_all('retire')")
+        # Asking whether it is still there must not keep it there.
+        self.assertTrue(support.wait_until(lambda: self.py("print(engines.running('fake'))") == "False"))
+
+    def test_a_retiring_server_finishes_the_reading_first(self):
+        self.speak("The first sentence of a reading.")
+        pid = self.status()["pid"]
+        self.py("engines.stop_all('retire')")
+        # The next sentence of the same reading follows at once, as the
+        # playback controller sends it: the same server must read it.
+        for sentence in ("The second sentence.", "And the third one."):
+            code, errors = self.speak(sentence)
+            self.assertEqual((code, errors), (0, ""))
+            self.assertEqual(self.status()["pid"], pid)
+        self.assertEqual(self.status()["counts"]["spoken"], 3)
+        self.assertTrue(support.wait_until(lambda: self.py("print(engines.running('fake'))") == "False"))
+
+    def test_phrases_of_one_sentence_are_made_in_the_order_they_are_heard(self):
+        # Three phrases, each slow to make. The first must be made first:
+        # nothing can be heard before it exists.
+        self.env["VC_FAKE_ENGINE_DELAY"] = "0.25"
+        self.env["VC_FAKE_ENGINE_CPS"] = "0.001"
+        code, errors = self.speak("Alpha phrase. [[slnc 500]] Bravo phrase. [[slnc 500]] Charlie phrase.")
+        self.assertEqual((code, errors), (0, ""))
+        order = self.py("print(open(os.path.join(os.environ['VC_HOME'], 'engines', 'fake.made')).read())")
+        self.assertEqual(order.split("|"), ["Alpha phrase.", "Bravo phrase.", "Charlie phrase."])
+
+    def test_a_dash_between_two_parts_becomes_a_real_pause(self):
+        self.assertEqual(server.plan("Noted \u2014 saving that to memory now."), [
+            ("say", "Noted,"), ("pause", server.DASH_PAUSE_MS), ("say", "saving that to memory now.")])
+        self.assertEqual(server.plan("It works -- mostly. Wait\u2014what?"), [
+            ("say", "It works,"), ("pause", server.DASH_PAUSE_MS), ("say", "mostly. Wait,"),
+            ("pause", server.DASH_PAUSE_MS), ("say", "what?")])
+        # A range of numbers is not a break, and neither is a hyphen.
+        self.assertEqual(server.plan("Pages 5\u201310 of the well-known book."),
+                         [("say", "Pages 5\u201310 of the well-known book.")])
+
+    def test_a_long_sentence_is_made_part_by_part(self):
+        clause = "this clause goes on for a good while and says rather little"
+        sentence = ", ".join([clause] * 6) + "."
+        steps = server.plan(sentence)
+        self.assertGreater(len(steps), 1)
+        self.assertTrue(all(kind == "say" and len(text) <= server.LONG_PHRASE for kind, text in steps))
+        self.assertEqual(" ".join(text for _kind, text in steps), sentence)
+
+    def test_a_stopped_request_leaves_no_work_behind(self):
+        self.env["VC_FAKE_ENGINE_DELAY"] = "0.4"
+        long_text = " [[slnc 500]] ".join("Phrase number %d of many." % index for index in range(8))
+        proc = self.speak(long_text, wait=False)
+        time.sleep(0.3)
+        proc.kill()
+        proc.wait(timeout=5)
+        self.assertTrue(support.wait_until(lambda: self.status()["queued"] == 0, timeout=3.0))
+        # What was in the worker's hands may finish; the six others are never made.
+        time.sleep(0.6)
+        self.assertLessEqual(self.status()["counts"]["synthesized"], 2)
+
+    def test_many_phrases_in_one_sentence_all_get_played(self):
+        self.env["VC_FAKE_ENGINE_CPS"] = "0.0005"
+        text = " [[slnc 400]] ".join("Item %d." % index for index in range(40))
+        code, errors = self.speak(text)
+        self.assertEqual((code, errors), (0, ""))
+
+
+class VoiceChoiceTest(EngineCase):
+    def test_engine_voice_is_used_for_its_language_only(self):
+        out = self.py(
+            "print(voices.resolve_voice('fake:en', 'en'))\n"
+            "print(voices.resolve_voice('fake:en', 'es') == 'fake:en')\n"
+            "print(voices.resolve_voice('auto', 'es', {'es': 'fake:es'}))\n"
+            "print(voices.label('fake:en'))\n"
+            "print(voices.takes_lookahead(voices.speech_command('fake:en', 204, 'en')))\n"
+            "print(voices.takes_lookahead(voices.speech_command('Test Voice', 204, 'en')))\n"
+        ).splitlines()
+        self.assertEqual(out, ["fake:en", "False", "fake:es", "Fake Test (en-US)", "True", "False"])
+
+    def test_a_voice_whose_engine_is_gone_is_skipped(self):
+        # Kokoro is not installed in this home: the setting must not break speech.
+        out = self.py(
+            "print(voices.resolve_voice('kokoro:bf_emma', 'en').startswith('kokoro:'))\n"
+            "print(voices.check_voice('kokoro:bf_emma'))\n"
+            "print(voices.check_voice('fake:en'))\n"
+        ).splitlines()
+        self.assertEqual(out[0], "False")
+        self.assertIn("vc setup kokoro", out[1])
+        self.assertEqual(out[2], "(True, '')")
+
+
+class ControllerTest(EngineCase):
+    """The playback controller treats an engine voice like any other voice."""
+
+    def enqueue(self, reading_id, text, voice="fake:en"):
+        return self.py(
+            "from voice_companion import client\n"
+            "print(json.dumps(client.enqueue('s-engine', %r, %r, %r, 204)))" % (text, reading_id, voice))
+
+    def history(self):
+        rows = json.loads(self.py(
+            "from voice_companion import client\n"
+            "print(json.dumps(client.command('s-engine', 'history')))"))["history"]
+        return {row["id"]: row["status"] for row in rows}
+
+    def test_reading_is_played_sentence_by_sentence_with_lookahead(self):
+        self.enqueue("a", "One sentence. Two sentences. Three sentences.")
+        self.assertTrue(support.wait_until(lambda: self.history().get("a") == "played", timeout=15))
+        counts = self.status()["counts"]
+        self.assertEqual(counts["spoken"], 3)
+        self.assertEqual(counts["synthesized"], 3)
+        self.assertGreaterEqual(counts["from_cache"], 1)
+        self.assertEqual(support.spoken(self.dir), [])  # no system voice was needed
+
+    def test_interrupt_stops_the_engine(self):
+        self.enqueue("a", "A long sentence that keeps going for quite a while so that it can be interrupted. " * 3)
+        self.assertTrue(support.wait_until(lambda: self.status()["speaking"]))
+        self.py("from voice_companion import client\nclient.command('s-engine', 'interrupt')")
+        self.assertTrue(support.wait_until(lambda: not self.status()["speaking"]))
+        self.assertEqual(self.history()["a"], "interrupted")
+
+    def test_engine_failure_falls_back_to_a_system_voice(self):
+        self.enqueue("bad", "BROKENENGINE sentence.")
+        log = support.wait_for(os.path.join(self.dir, "say.log"), "BROKENENGINE sentence.")
+        self.assertIn("Samantha", log)
+        self.assertTrue(support.wait_until(lambda: self.history().get("bad") == "played"))
+
+
+def archive_of(path, entries):
+    """Write a tar.gz from (name, kind, link target or content) rows."""
+    with tarfile.open(path, "w:gz") as tar:
+        for name, kind, value in entries:
+            info = tarfile.TarInfo(name)
+            if kind == "file":
+                info.size = len(value)
+                tar.addfile(info, io.BytesIO(value))
+            else:
+                info.type = {"dir": tarfile.DIRTYPE, "symlink": tarfile.SYMTYPE, "hardlink": tarfile.LNKTYPE,
+                             "fifo": tarfile.FIFOTYPE}[kind]
+                info.mode = 0o755
+                info.linkname = value or ""
+                tar.addfile(info)
+    return path
+
+
+class InstallerTest(unittest.TestCase):
+    def test_no_link_in_an_archive_leads_out_of_the_folder(self):
+        tricks = {
+            "a link chain that climbs out": [
+                ("s1", "symlink", "."), ("s1/s2", "symlink", ".."), ("s1/s2/pwned.txt", "file", b"x")],
+            "a hard link to a file outside": [
+                ("a", "dir", None), ("a/b", "dir", None), ("a/b/h", "hardlink", "../../victim.txt"),
+                ("a/b/h", "file", b"overwritten")],
+            "a link to an absolute path": [("etc", "symlink", "/etc"), ("etc/hosts", "file", b"x")],
+            "a link that points up": [("up", "symlink", "../outside")],
+            "a device or pipe": [("pipe", "fifo", None)],
+            "an absolute name": [("/tmp/abs.txt", "file", b"x")],
+        }
+        for what, entries in tricks.items():
+            with tempfile.TemporaryDirectory() as tmp:
+                victim = os.path.join(tmp, "victim.txt")
+                with open(victim, "w") as handle:
+                    handle.write("untouched")
+                folder = os.path.join(tmp, "into")
+                os.makedirs(folder)
+                with self.assertRaises(install.SetupError, msg=what):
+                    install._extract(archive_of(os.path.join(tmp, "t.tar.gz"), entries), folder)
+                self.assertEqual(os.listdir(folder), [], what)
+                self.assertEqual(os.listdir(tmp).count("pwned.txt"), 0, what)
+                self.assertEqual(support.read(victim), "untouched", what)
+
+    def test_an_honest_archive_with_links_unpacks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            entries = [("python", "dir", None), ("python/bin", "dir", None),
+                       ("python/bin/python3.12", "file", b"#!binary"),
+                       ("python/bin/python3", "symlink", "python3.12"),
+                       ("python/lib", "dir", None), ("python/lib/libpython.dylib", "file", b"lib"),
+                       ("python/bin/libpython.dylib", "symlink", "../lib/libpython.dylib"),
+                       ("python/lib/same.dylib", "hardlink", "python/lib/libpython.dylib")]
+            folder = os.path.join(tmp, "into")
+            os.makedirs(folder)
+            install._extract(archive_of(os.path.join(tmp, "t.tar.gz"), entries), folder)
+            self.assertEqual(support.read(os.path.join(folder, "python", "bin", "python3")), "#!binary")
+            self.assertEqual(support.read(os.path.join(folder, "python", "bin", "libpython.dylib")), "lib")
+            self.assertEqual(support.read(os.path.join(folder, "python", "lib", "same.dylib")), "lib")
+
+    def test_a_failed_reinstall_gives_the_old_engine_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.join(tmp, "engines", "kokoro")
+            os.makedirs(home)
+            with open(os.path.join(home, "installed.json"), "w") as handle:
+                handle.write("{}")
+            with open(os.path.join(home, "marker"), "w") as handle:
+                handle.write("the engine that works")
+
+            def offline(*_args, **_kwargs):
+                raise install.SetupError("Could not download: no network")
+
+            patches = [mock.patch.object(engines, "ENGINES_DIR", os.path.join(tmp, "engines")),
+                       mock.patch.object(engines, "installed", side_effect=lambda name: os.path.exists(
+                           os.path.join(home, "installed.json"))),
+                       mock.patch.object(engines, "stop_all"), mock.patch.object(install, "kokoro_supported"),
+                       mock.patch.object(install, "fetch", side_effect=offline)]
+            for patch in patches:
+                patch.start()
+                self.addCleanup(patch.stop)
+            with self.assertRaises(install.SetupError) as raised:
+                install.install_kokoro(say=lambda _line: None)
+            self.assertIn("back in place", str(raised.exception))
+            self.assertEqual(support.read(os.path.join(home, "marker")), "the engine that works")
+            self.assertFalse(os.path.exists(home + ".before"))
+
+    def test_remove_follows_a_link_to_another_disk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            elsewhere = os.path.join(tmp, "other-disk", "kokoro")
+            os.makedirs(elsewhere)
+            with open(os.path.join(elsewhere, "model.onnx"), "w") as handle:
+                handle.write("big")
+            os.makedirs(os.path.join(tmp, "engines"))
+            home = os.path.join(tmp, "engines", "kokoro")
+            os.symlink(elsewhere, home)
+            lines = []
+            with mock.patch.object(engines, "ENGINES_DIR", os.path.join(tmp, "engines")), \
+                    mock.patch.object(engines, "stop_all"), \
+                    mock.patch.object(install.state, "load_config", return_value={"voice": "auto", "voices": {}}):
+                self.assertEqual(install.remove("kokoro", say=lines.append), 0)
+            self.assertFalse(os.path.lexists(home))
+            self.assertFalse(os.path.exists(elsewhere))
+            self.assertIn("Removed", lines[-1])
+
+    def test_plan_names_sources_and_sizes(self):
+        lines = []
+        self.assertEqual(install.install_kokoro(say=lines.append, dry_run=True), 0)
+        text = "\n".join(lines)
+        for word in ("github.com", "pypi.org", "huggingface.co", "Python 3.12", "54 voices"):
+            self.assertIn(word, text)
+        self.assertRegex(text, r"downloads about \d{3} MB")
+
+    def test_packages_are_pinned_exactly(self):
+        with open(install.KOKORO_REQUIREMENTS, encoding="utf-8") as handle:
+            text = handle.read().replace("\\\n", " ")  # a package and its hashes are one entry
+        rows = [row.strip() for row in text.splitlines() if row.strip() and not row.startswith("#")]
+        self.assertGreater(len(rows), 50)
+        for row in rows:
+            self.assertTrue("==" in row or "#sha256=" in row, row)
+            # pip refuses any file whose hash is not written here.
+            self.assertRegex(row, r"(--hash=sha256:|#sha256=)[0-9a-f]{64}", row)
+        joined = "\n".join(rows)
+        for name in ("onnxruntime==", "misaki==", "spacy==", "sounddevice==", "numpy=="):
+            self.assertIn(name, joined)
+        self.assertNotIn("torch==", joined)  # a gigabyte nobody needs
+
+    def test_download_is_kept_only_when_the_checksum_matches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = os.path.join(tmp, "source.bin")
+            with open(source, "wb") as handle:
+                handle.write(b"voice data")
+            good = hashlib.sha256(b"voice data").hexdigest()
+            target = os.path.join(tmp, "out", "file.bin")
+            self.assertEqual(install.fetch("file://" + source, target, good), target)
+            with open(target, "rb") as handle:
+                self.assertEqual(handle.read(), b"voice data")
+            other = os.path.join(tmp, "out", "other.bin")
+            with self.assertRaises(install.SetupError) as raised:
+                install.fetch("file://" + source, other, "0" * 64)
+            self.assertIn("not the expected file", str(raised.exception))
+            self.assertFalse(os.path.exists(other))
+            self.assertFalse(os.path.exists(other + ".part"))
+            with self.assertRaises(install.SetupError):
+                install.fetch("file://" + source + ".missing", other, good)
+
+    def test_archive_cannot_write_outside_its_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = os.path.join(tmp, "evil.tar.gz")
+            with tarfile.open(archive, "w:gz") as tar:
+                info = tarfile.TarInfo("../escaped.txt")
+                info.size = 4
+                tar.addfile(info, io.BytesIO(b"oops"))
+            folder = os.path.join(tmp, "into")
+            os.makedirs(folder)
+            with self.assertRaises(install.SetupError):
+                install._extract(archive, folder)
+            self.assertFalse(os.path.exists(os.path.join(tmp, "escaped.txt")))
+
+    def test_unsupported_machine_gets_a_reason(self):
+        answer = mock.Mock(stdout="0\n")
+        with mock.patch.object(install.platform, "machine", return_value="x86_64"), \
+                mock.patch.object(install.sys, "platform", "darwin"), \
+                mock.patch.object(install.subprocess, "run", return_value=answer):
+            with self.assertRaises(install.SetupError) as raised:
+                install.kokoro_supported()
+        self.assertIn("Apple silicon", str(raised.exception))
+
+    def test_a_translated_terminal_on_apple_silicon_is_supported(self):
+        # A terminal opened "using Rosetta" says it is an Intel machine.
+        answer = mock.Mock(stdout="1\n")
+        with mock.patch.object(install.platform, "machine", return_value="x86_64"), \
+                mock.patch.object(install.platform, "mac_ver", return_value=("15.1", ("", "", ""), "x86_64")), \
+                mock.patch.object(install.sys, "platform", "darwin"), \
+                mock.patch.object(install.subprocess, "run", return_value=answer):
+            install.kokoro_supported()
+
+
+class LongPathTest(unittest.TestCase):
+    def test_a_long_home_folder_still_gets_a_socket_path(self):
+        from voice_companion import state
+        short = os.path.join("/Users/someone/.voice-companion/control", "s" * 36 + ".sock")
+        self.assertEqual(state.socket_file(short), short)
+        long_path = os.path.join("/Users", "x" * 90, ".voice-companion/control", "s" * 36 + ".sock")
+        moved = state.socket_file(long_path)
+        self.assertNotEqual(moved, long_path)
+        self.assertLessEqual(len(moved.encode("utf-8")), state.MAX_SOCKET_PATH)
+        self.assertEqual(moved, state.socket_file(long_path))  # stable for the same place
+        self.assertNotEqual(moved, state.socket_file(long_path.replace("s" * 36, "t" * 36)))
+
+
+class NewEngineTableTest(unittest.TestCase):
+    def test_piper_voices_and_default(self):
+        self.assertEqual(engines.default_voice("piper", "en"), "piper:en_US-lessac-medium")
+        self.assertEqual(engines.label("piper:en_US-lessac-medium"), "Piper Lessac (en-US)")
+        self.assertEqual(engines.language_of("piper:en_GB-alba-medium"), "en-GB")
+        self.assertEqual({row["language"] for row in engines.voices("piper", "en")}, {"en-US", "en-GB"})
+        self.assertIsNone(engines.default_voice("piper", "ja"))
+
+    def test_espeak_voices_and_default(self):
+        self.assertEqual(engines.default_voice("espeak", "en"), "espeak:en-us")
+        self.assertEqual(engines.default_voice("espeak", "ja"), "espeak:ja")
+        self.assertEqual(engines.label("espeak:fr"), "eSpeak NG French (fr-FR)")
+        self.assertEqual(engines.language_of("espeak:pt-br"), "pt-BR")
+        self.assertEqual(len(engines.voices("espeak")), len(engines.ESPEAK_VOICES))
+
+    def test_speed_is_each_engines_own_unit(self):
+        self.assertAlmostEqual(engines.speed("piper", 200), 1.0, places=3)
+        self.assertAlmostEqual(engines.speed("piper", 400), 0.5, places=3)
+        self.assertAlmostEqual(engines.speed("piper", 204), 0.98, places=3)
+        self.assertEqual(engines.speed("espeak", 204), 204)
+        self.assertEqual(engines.speed("espeak", 10), 80)  # never slower than eSpeak's floor
+
+    def test_espeak_counts_as_installed_only_with_the_program(self):
+        with mock.patch.object(engines, "manifest", return_value={"engine": "espeak"}), \
+                mock.patch.object(engines, "espeak_binary", return_value="/usr/bin/espeak-ng"):
+            self.assertTrue(engines.installed("espeak"))
+        with mock.patch.object(engines, "manifest", return_value={"engine": "espeak"}), \
+                mock.patch.object(engines, "espeak_binary", return_value=None):
+            self.assertFalse(engines.installed("espeak"))
+
+
+class PlatformSupportTest(unittest.TestCase):
+    def test_kokoro_accepts_linux(self):
+        with mock.patch.object(install.sys, "platform", "linux"), \
+                mock.patch.object(install.platform, "machine", return_value="x86_64"), \
+                mock.patch.object(install, "_glibc_version", return_value=(2, 39)):
+            install.kokoro_supported()
+        with mock.patch.object(install.sys, "platform", "linux"), \
+                mock.patch.object(install.platform, "machine", return_value="aarch64"), \
+                mock.patch.object(install, "_glibc_version", return_value=(2, 39)):
+            install.kokoro_supported()
+
+    def test_kokoro_refuses_an_unknown_linux_arch_and_says_so(self):
+        with mock.patch.object(install.sys, "platform", "linux"), \
+                mock.patch.object(install.platform, "machine", return_value="riscv64"):
+            with self.assertRaises(install.SetupError) as raised:
+                install.kokoro_supported()
+        self.assertIn("x86_64 and arm64", str(raised.exception))
+
+    def test_kokoro_refuses_an_old_glibc(self):
+        with mock.patch.object(install.sys, "platform", "linux"), \
+                mock.patch.object(install.platform, "machine", return_value="x86_64"), \
+                mock.patch.object(install, "_glibc_version", return_value=(2, 17)):
+            with self.assertRaises(install.SetupError) as raised:
+                install.kokoro_supported()
+        self.assertIn("glibc 2.28", str(raised.exception))
+
+    def test_the_runtime_follows_the_platform(self):
+        with mock.patch.object(install.sys, "platform", "linux"), \
+                mock.patch.object(install.platform, "machine", return_value="x86_64"):
+            self.assertIn("x86_64-unknown-linux-gnu", install._runtime()["file"])
+        with mock.patch.object(install.sys, "platform", "linux"), \
+                mock.patch.object(install.platform, "machine", return_value="aarch64"):
+            self.assertIn("aarch64-unknown-linux-gnu", install._runtime()["file"])
+        with mock.patch.object(install.sys, "platform", "darwin"), \
+                mock.patch.object(install.platform, "machine", return_value="arm64"):
+            self.assertIn("aarch64-apple-darwin", install._runtime()["file"])
+
+    def test_piper_accepts_linux_and_apple_silicon(self):
+        with mock.patch.object(install.sys, "platform", "linux"), \
+                mock.patch.object(install.platform, "machine", return_value="x86_64"), \
+                mock.patch.object(install, "_glibc_version", return_value=(2, 39)):
+            install.piper_supported()
+        with mock.patch.object(install.sys, "platform", "darwin"), \
+                mock.patch.object(install, "_apple_silicon", return_value=True), \
+                mock.patch.object(install.platform, "mac_ver", return_value=("14.5", ("", "", ""), "arm64")):
+            install.piper_supported()
+
+    def test_piper_refuses_an_intel_mac(self):
+        with mock.patch.object(install.sys, "platform", "darwin"), \
+                mock.patch.object(install, "_apple_silicon", return_value=False):
+            with self.assertRaises(install.SetupError):
+                install.piper_supported()
+
+    def test_espeak_needs_the_program(self):
+        with mock.patch.object(install.sys, "platform", "linux"), \
+                mock.patch.object(engines, "espeak_binary", return_value=None):
+            with self.assertRaises(install.SetupError) as raised:
+                install.espeak_supported()
+        self.assertIn("espeak-ng", str(raised.exception))
+        with mock.patch.object(install.sys, "platform", "linux"), \
+                mock.patch.object(engines, "espeak_binary", return_value="/usr/bin/espeak-ng"):
+            install.espeak_supported()  # no raise
+
+    def test_espeak_is_offered_on_linux_only(self):
+        with mock.patch.object(install.sys, "platform", "darwin"), \
+                mock.patch.object(engines, "espeak_binary", return_value="/usr/bin/espeak-ng"):
+            with self.assertRaises(install.SetupError) as raised:
+                install.espeak_supported()
+        self.assertIn("Linux", str(raised.exception))
+
+
+class PiperFilesTest(unittest.TestCase):
+    def test_every_voice_has_a_pinned_model_and_config(self):
+        files = install.piper_files()
+        self.assertRegex(files["revision"], r"^[0-9a-f]{40}$")
+        for voice in engines.PIPER_VOICES:
+            for suffix in (".onnx", ".onnx.json"):
+                path = [key for key in files["files"] if key.endswith(voice + suffix)]
+                self.assertEqual(len(path), 1, voice + suffix)
+                entry = files["files"][path[0]]
+                self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$")
+                self.assertGreater(entry["size"], 0)
+
+    def test_the_plan_names_the_runtime_the_packages_and_the_voices(self):
+        with mock.patch.object(install, "_runtime", return_value={"size": 1000}):
+            plan = install.piper_plan()
+        self.assertEqual(len(plan), 3)
+        self.assertIn("Python", plan[0][0])
+        self.assertIn("2 English voices", plan[2][0])
+
+
+class LinuxVoiceTest(unittest.TestCase):
+    def _resolve(self, installed_names):
+        from voice_companion import voices
+
+        def default_voice(name, language="en"):
+            return {"piper": "piper:en_US-lessac-medium", "kokoro": "kokoro:bf_emma",
+                    "espeak": "espeak:en-us"}.get(name)
+
+        with mock.patch.object(voices.sys, "platform", "linux"), \
+                mock.patch.object(voices, "STUBBED", False), \
+                mock.patch.object(voices, "ladder", return_value=[]), \
+                mock.patch.object(engines, "installed", side_effect=lambda name: name in installed_names), \
+                mock.patch.object(engines, "default_voice", side_effect=default_voice):
+            return voices.resolve_voice("auto", "en")
+
+    def test_auto_picks_the_first_installed_engine(self):
+        self.assertEqual(self._resolve({"piper", "espeak"}), "piper:en_US-lessac-medium")
+        self.assertEqual(self._resolve({"kokoro"}), "kokoro:bf_emma")
+
+    def test_with_no_engine_the_failure_names_espeak(self):
+        self.assertEqual(self._resolve(set()), "espeak:en-us")
+
+
+class ESpeakBackendTest(unittest.TestCase):
+    def _stub(self, tmp, rate=22050, frames=100, value=1000):
+        wav = os.path.join(tmp, "made.wav")
+        with wave.open(wav, "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(rate)
+            handle.writeframes(value.to_bytes(2, "little", signed=True) * frames)
+        log = os.path.join(tmp, "text.log")
+        binary = os.path.join(tmp, "espeak-stub")
+        support.write_executable(binary, "#!/bin/sh\ncat > %s\ncat %s\n" % (
+            shlex.quote(log), shlex.quote(wav)))
+        return binary, log, frames
+
+    def test_reads_the_wav_the_program_writes_and_keeps_the_text_off_the_command_line(self):
+        from voice_companion.engines import espeak
+        with tempfile.TemporaryDirectory() as tmp:
+            binary, log, frames = self._stub(tmp)
+            backend = espeak.ESpeak(tmp)
+            with mock.patch.dict(os.environ, {"VC_ESPEAK": binary}):
+                backend.load()
+                sound = backend.synthesize("- not an option", "en-us", 204, "en-US")
+            self.assertEqual(len(sound), frames * 4)
+            first = array.array("f")
+            first.frombytes(sound[:4])
+            self.assertAlmostEqual(first[0], 1000 / 32768.0, places=5)
+            self.assertEqual(support.read(log).strip(), "- not an option")
+
+    def test_a_voice_of_another_rate_is_refused(self):
+        from voice_companion.engines import espeak
+        with tempfile.TemporaryDirectory() as tmp:
+            binary, _log, _frames = self._stub(tmp, rate=16000)
+            backend = espeak.ESpeak(tmp)
+            with mock.patch.dict(os.environ, {"VC_ESPEAK": binary}):
+                backend.load()
+                with self.assertRaises(RuntimeError) as raised:
+                    backend.synthesize("Hello.", "en-us", 204, "en-US")
+        self.assertIn("16000", str(raised.exception))
+
+
+class PiperBackendTest(unittest.TestCase):
+    def test_an_unknown_voice_is_refused_without_needing_the_model_library(self):
+        from voice_companion.engines import piper_engine
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                piper_engine.Piper(tmp).synthesize("Hello.", "../escape", 1.0, "en")
+
+    def test_synthesize_turns_chunks_into_float_samples(self):
+        from voice_companion.engines import piper_engine
+
+        class Chunk:
+            def __init__(self, sound):
+                self.audio_float_array = sound
+
+        class Voice:
+            class config:
+                sample_rate = 22050
+
+            def synthesize(self, text, syn_config=None):
+                return iter([Chunk([0.25, -0.25])])
+
+        class Blob(list):
+            def tobytes(self):
+                return b"\x00" * (4 * len(self))
+
+        fake_piper = mock.MagicMock()
+        fake_piper.PiperVoice.load.return_value = Voice()
+        fake_numpy = mock.MagicMock()
+        fake_numpy.concatenate.side_effect = lambda chunks: [value for chunk in chunks for value in chunk]
+        fake_numpy.multiply.side_effect = lambda sound, gain: [value * gain for value in sound]
+        fake_numpy.clip.side_effect = lambda sound, low, high: sound
+        fake_numpy.ascontiguousarray.side_effect = lambda sound, dtype=None: Blob(sound)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "voices"))
+            for suffix in (".onnx", ".onnx.json"):
+                with open(os.path.join(tmp, "voices", "en_US-lessac-medium" + suffix), "wb"):
+                    pass
+            with mock.patch.dict(sys.modules, {"piper": fake_piper, "numpy": fake_numpy}):
+                backend = piper_engine.Piper(tmp)
+                sound = backend.synthesize("Hello.", "en_US-lessac-medium", 0.98, "en-US")
+            self.assertEqual(sound, b"\x00" * 8)
+            fake_piper.SynthesisConfig.assert_called_once_with(length_scale=0.98, normalize_audio=False)
+            self.assertEqual(fake_numpy.multiply.call_args[0][1], 1.0)  # Lessac's measured gain
+
+
+class PipePlayerTest(unittest.TestCase):
+    def test_float_samples_become_little_endian_sixteen_bit_pcm(self):
+        with mock.patch.object(server.subprocess, "Popen", return_value=mock.MagicMock()):
+            player = server._PipePlayer(["false"], 24000)
+        pcm = array.array("f", [0.5, -0.5, 1.0]).tobytes()
+        self.assertEqual(list(array.array("h", player._int16(pcm))), [16383, -16383, 32767])
+        self.assertEqual(player._int16(b""), b"")
+
+
+if __name__ == "__main__":
+    unittest.main()

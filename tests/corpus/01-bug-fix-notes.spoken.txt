@@ -1,0 +1,11 @@
+The fix is in this.
+[[slnc 200]] The server compared only the cookie name, not its expiry.
+[[slnc 450]] Cause,
+[[slnc 400]] this
+[[slnc 300]] ignored expires at.
+[[slnc 450]] Fix,
+[[slnc 400]] the check now rejects cookies older than 24 hours.
+[[slnc 450]] Tests,
+[[slnc 400]] 212 of 212 passed in 48 seconds.
+[[slnc 700]] Run make test to confirm, then this
+[[slnc 300]] when you are ready.

@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Helpers the tests share: a stand-in for `say`, private homes, waiting for sound.
+
+No test here makes a sound. Every voice goes to a stand-in script that writes
+what it was asked to say into a log (VC_SAY), the media-key helper is off
+(VC_MEDIA=0) and every state folder is a temporary one (VC_HOME).
+"""
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+VOICE = "Samantha (English (US))"
+
+STUB_SAY = """#!/bin/sh
+printf '%s\\n' "$@" >> "$VC_SAY_LOG"
+cat >> "$VC_SAY_LOG"
+printf '\\n' >> "$VC_SAY_LOG"
+sleep "${VC_SAY_SLEEP:-0.1}"
+"""
+
+
+def write_executable(path, content):
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(content)
+    os.chmod(path, 0o755)
+
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def wait_for(path, needle, timeout=8.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            data = read(path)
+            if needle in data:
+                return data
+        except OSError:
+            pass
+        time.sleep(0.05)
+    raise AssertionError(f"{needle!r} did not appear in {path}")
+
+
+def write_config(tmp, **updates):
+    """Write the settings file of the private home inside `tmp`."""
+    home_dir = os.path.join(tmp, "home")
+    os.makedirs(home_dir, exist_ok=True)
+    config = {"voice": VOICE}
+    config.update(updates)
+    with open(os.path.join(home_dir, "config.json"), "w", encoding="utf-8") as handle:
+        json.dump(config, handle)
+
+
+def env_for(tmp, sleep="0.05"):
+    """An environment for a program that must make no sound and touch no real state."""
+    env = dict(os.environ)
+    for name in ("CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "VC_OFF",
+                 "VC_LAUNCH_ROOT", "VC_CONFIG", "VC_OWNER_IDLE_HOURS"):
+        env.pop(name, None)
+    env.update(
+        {
+            "VC_HOME": os.path.join(tmp, "home"),
+            "VC_SAY": os.path.join(tmp, "say-stub"),
+            "VC_SAY_LOG": os.path.join(tmp, "say.log"),
+            "VC_SAY_SLEEP": sleep,
+            "VC_MEDIA": "0",
+            "VC_SERVICES_DIR": os.path.join(tmp, "Services"),
+        }
+    )
+    return env
+
+
+def request(tmp, session, payload, timeout=2):
+    """Talk to the controller of a session in the private home inside `tmp`."""
+    path = os.path.join(tmp, "home", "control", session + ".sock")
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    try:
+        sock.connect(path)
+        sock.sendall((json.dumps(payload) + "\n").encode("utf-8"))
+        data = b""
+        while not data.endswith(b"\n"):
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+        return json.loads(data.decode("utf-8")) if data.strip() else {}
+    finally:
+        sock.close()
+
+
+def _pids(control):
+    """The process ids that the pid files in a control folder name."""
+    found = set()
+    try:
+        names = os.listdir(control)
+    except OSError:
+        return found
+    for name in names:
+        if name.endswith(".pid"):
+            try:
+                pid = int(read(os.path.join(control, name)).strip())
+            except (OSError, ValueError):
+                continue
+            if pid > 1:
+                found.add(pid)
+    return found
+
+
+def _running(pid):
+    """True while a process is there. One that has ended and was not collected yet is not."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True  # there, and not ours to signal
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(state) and not state.startswith("Z")
+
+
+def stop_controllers(tmp):
+    """Shut every controller in the private home inside `tmp` down, and wait until they are gone.
+
+    A controller is gone when its process has ended, and not when its socket has: it takes the socket and
+    the pid file away first and goes on cleaning up. A folder removed meanwhile can be "not empty" by
+    the time it is asked to go, because the controller wrote in it once more. So the pid files are read
+    before the controllers are asked to leave, and then once more at every look, and the process ids
+    they name must be gone.
+    """
+    control = os.path.join(tmp, "home", "control")
+    if not os.path.isdir(control):
+        return
+    pids = _pids(control)
+    for name in os.listdir(control):
+        if name.endswith(".sock"):
+            try:
+                request(tmp, name[:-5], {"cmd": "shutdown"})
+            except OSError:
+                pass
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        pids |= _pids(control)
+        if not any(n.endswith(".sock") for n in os.listdir(control)) and not any(_running(pid) for pid in pids):
+            return
+        time.sleep(0.05)
+
+
+def spoken(tmp):
+    """The lines the stand-in received as text, without its argument lines."""
+    try:
+        log = read(os.path.join(tmp, "say.log"))
+    except OSError:
+        return []
+    return [line for line in log.splitlines()
+            if line and line not in ("-v", "-r", VOICE, "204")]
+
+
+def wait_until(predicate, timeout=8.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            if predicate():
+                return True
+        except Exception:
+            pass
+        time.sleep(0.05)
+    return False
+
+
+def python(*code_lines):
+    """The command that runs a few lines of Python against this checkout."""
+    prelude = "import sys; sys.path.insert(0, %r)\n" % ROOT
+    return [sys.executable, "-c", prelude + "\n".join(code_lines)]

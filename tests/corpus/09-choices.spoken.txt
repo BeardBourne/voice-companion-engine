@@ -1,0 +1,5 @@
+There are two ways to do this,
+[[slnc 450]] Rebase keeps the history linear but rewrites commit this.
+[[slnc 450]] Merge keeps every commit and adds one merge commit.
+[[slnc 700]] I recommend the rebase, since the branch is yours alone.
+[[slnc 200]] Which one do you want?

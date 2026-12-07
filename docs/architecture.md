@@ -1,0 +1,781 @@
+# Architecture
+
+Voice Companion turns text into speech you want to listen to. This repository is
+the engine and the reader: everything that prepares and speaks text, and the
+ways to hand it text from any app. Programs that read something specific, such
+as the replies of a coding agent, are separate repositories that sit on it.
+
+## Three layers
+
+```text
+front-ends        vc say, the Quick Action     the speak tool       other programs
+                         |                          |                    |
+core              prepare -> rules -> queue and playback -> one voice at a time
+                         |
+engines           say        AVFoundation (Siri)        Kokoro
+```
+
+**Front-ends** know where their text comes from. They hold no speech logic:
+they give text to `prepare` and hand what comes back to a playback controller.
+The four that live here are the `vc say` command, the Quick Action for
+selected text (`quick_action.py`), the speak tool server that an agent calls
+when it is asked to (`mcp_server.py`) and the reader bridge for a program that
+reads on its own (`bridge.py`). The server also has the unlock tool, which only
+answers: a front end that holds an agent's tools until the user confirms a
+request watches for its call, and the engine knows none of its rules.
+
+**The core** knows nothing about any front-end.
+
+- `prepare.py` is the one door text goes through. Today it runs the rulebook in
+  `render.py` and `languages.py`, a pure function that asks nobody: the same
+  text always gives the same speech, and the rulebook's few words of its own come
+  from the word list. Every front-end calls `prepare` and never the rulebook, and a test
+  keeps it so. This is where a different way of preparing text can be chosen
+  later, with the rules as the fallback, without any front-end changing.
+  A front-end that wants cues asks `prepare.segments` for a reading in pieces.
+- `words.py` is the word list: every fixed line Voice Companion says in words
+  of its own, from the rulebook's "this" to the prompt line and the words of a
+  step, in one file that a theme can replace. See [words.md](words.md).
+- `cues.py` holds the labels of the rulebook's blocks, the rule that fades the
+  hints, and an estimate of speaking time. The words of the parts of an agent
+  reply (brief, answer, update, final) are the front end's own: it composes
+  them with `cues.duration` and `cues.join`. See [rulebook.md](rulebook.md).
+- `microphone.py` tells the controller when a microphone is in use. See below.
+- `voices.py` picks the voice for a language.
+- `controller.py` and `client.py` are playback: one controller per session
+  that queues readings, speaks them sentence by sentence and takes pause,
+  resume, interrupt, previous and next.
+- `ownership.py` lets one session at a time have the voice, for front-ends that
+  read in sessions. `vc say` joins the queue of the session that has it, and starts
+  that session's controller when none runs: a controller of its own beside it could
+  talk over it. Its own controller (`vc-say`) reads only while nobody has the voice,
+  or while a reading begun there then still plays, is paused or has more waiting and
+  the owner's controller does not run; stopping (`--now`, the speak tool's
+  `stop_speaking`, a `read` of the bridge) ends what plays there too (`say.py`).
+- `bridge.py` is `vc bridge`: sentences handed over a batch at a time, and the
+  sentence being spoken told back. See below.
+- `cli.py` is the `vc` command.
+
+**Engines** make sound. The voices of macOS are reached through `say` and
+AVFoundation. An optional engine such as Kokoro runs as a small server that keeps
+its model in memory; see [engines.md](engines.md).
+
+## The shared entry
+
+Every front-end does the same thing: it gives text to the core.
+
+```sh
+vc say "any text, Markdown included"      # from a terminal, a key, another program
+```
+
+`voice_companion/say.py` is that entry as a function. Another program can call
+`say.read_aloud(text)`, or run the command. What it reads is read as a final reply
+(see "Kinds and priorities"): it is in the list that Previous and Next go through,
+and it cuts an update or a step that plays and drops the ones that wait.
+
+A front-end that carries its own settings, commands or checks passes a
+`cli.Profile` to `cli.main`. Its settings are saved in the same file as the
+engine's and are read back with `state.load_config` once the front-end has
+registered them with `state.add_settings`. A setting is a switch (`"switch"`), a
+whole number (the smallest it may be), one of a few words (a tuple of them, with
+a default that is one of them), or a list of phrases (`"phrases"`), typed with
+commas between them and read as its default when it has none; that default may be
+a function, such as one that reads a line of the word list. A word is checked when
+the file is read, where anything else reads as the default, and in `vc config`,
+which refuses it. When `vc config` saves one of these settings, it tells the
+front-end with `Profile.changed`, so that the front-end can act on it, as the
+plugin drops what Confirm holds when Confirm is turned off. Its commands, the notes
+in the state that `vc` shows and the checks in `vc doctor` appear beside the
+engine's, and its lines for `vc help` come after the engine's first two.
+The reader on its own adds nothing. A front-end that runs a command where the user
+types it another way, such as `/vc` inside an agent's session, sets `cli.TYPED`
+first: the help and every line that names a command are written that way. A line
+that cannot be run as typed is answered in one line that points to the help, never
+with argparse's usage.
+
+## The control socket
+
+A playback controller talks over a Unix socket that only the user can open, one
+line of JSON per request:
+
+| Request | Meaning |
+|---|---|
+| `enqueue` | add a reading of a `kind`: `final`, `update`, `prompt`, `step` or `ping` (see "Kinds and priorities"); `segments` says the same reading in pieces, some of them cues, and a piece of text may carry a `source`; a ping may name the session it speaks for in `sender`. The answer says `added`, and for a reading that was not (a step, or any reading while a microphone is in use), `why` |
+| `pause`, `resume`, `toggle`, `interrupt` | control what is playing; `interrupt` ends everything that plays or waits, except the readings of the kinds its `keep` lists: one of them that waits is said at once, and one that is being said is said to its end (the hush of a new message keeps the prompt lines of other sessions). With `hand_over`, those readings leave the controller instead, listed in the answer's `handed`, for the controller the voice moved to |
+| `end` | end the readings named in `readings` and no others: the one that waits is dropped, the one that plays is left as a skip leaves it, and what waits goes on |
+| `list` | make the list the session's own replies, `readings` oldest first, listed unheard (see "Pings and where things stand"); an older controller answers `unknown command` and keeps its list |
+| `previous`, `next` | a key press: once a sentence, twice quickly a reading |
+| `sentence_back`, `sentence_forward`, `reply_back`, `reply_forward` | the same steps, said outright |
+| `replay`, `back`, `forward` | move through the readings |
+| `status`, `history` | what is playing and what was read; the sentences counted, and the title, are those of the reading, never its cues. `status` also says `where` the voice is, see below |
+| `ping` | who are you: the session, the protocol, the version and the folder of the copy |
+| `retire` | finish what you are reading, then leave |
+| `shutdown` | leave now |
+| `off`, `on` | the master switch |
+| `heartbeat` | arm (`on` true) or end the heartbeat of a turn, "Still working." after a silence: see "The heartbeat" |
+
+### The protocol number
+
+A controller lives for hours and keeps the code it started with. Several copies
+of Voice Companion can share one home folder, so a copy cannot assume that what
+answers on a socket speaks its own version.
+
+Every controller answers `ping` and `status` with **protocol 4** today, with its
+version and with the folder it runs from. The number is in `protocol.py`. It is
+raised when a command, an argument or an answer changes meaning.
+
+- Three commands are understood by every version, for good: `ping`, `retire` and
+  `shutdown`. Nothing else is sent to a controller whose number is not ours.
+- A copy that finds a controller of another number, or one that gives none,
+  sends it `retire`. The controller finishes what it is reading and leaves. The
+  copy waits for it, up to two minutes, and starts a controller of its own. If
+  the other one is still reading by then, nothing is sent, and the caller is
+  told. A step, which is said at once or not at all, waits only a second: one
+  that is still reading goes on, and the step is turned away (`why` is
+  `version`).
+- `interrupt` and `off` end a controller of another version outright, so the
+  sound can always be stopped. Any other command is refused with an answer that
+  says whose controller it is.
+- A controller that is only slow to answer `ping` is never taken for one of
+  another version. It is sent no step either (`why` is `busy`): if it were one of
+  another version, it would read the step as a final reply that waits its turn.
+- An answer to `enqueue` with `ok` false and `unanswered` true was sent and not
+  answered in time: a controller that is alive but slow has the text and will read
+  it. Any other `ok` false means the reading was not taken.
+
+The servers of the speech engines follow the same rule with their own number,
+`ENGINE_SERVER`.
+
+Cues raised the number from 1 to 2. `enqueue` gained an optional field,
+`segments`, and a controller of number 1 takes it without a word: it reads `text`,
+which is always the reading without its cues and complete by itself, and says no
+cue. Nothing replaced such a controller while the number was the same, so the
+cues were lost for as long as it lived. With number 2 it is asked to retire at the
+next reading, and a controller of ours reads that reading with its cues.
+
+The microphone hold needed no number of its own. `status` gained two fields,
+`held` and `held_by`; a copy that does not know them ignores them.
+
+The reader bridge needed no number either. Three things went into number 2, which no
+copy has released or installed yet: a `source` on a text segment, `where` and `moves`
+in `status` (with `trail` for an asker that gives `since`), and `end`. A controller that
+lacks `end` refuses it like any command it does not know. `interrupt` is no fallback, for
+it ends the readings of other front ends too.
+
+The kinds of the plan of record raised the number from 2 to 3. `mid` became
+`update` and `alert` became `prompt`, `step` and `ping` are new, and
+`enqueue_if_idle` is gone: a step is said at once or not at all. A controller of
+number 2 reads a kind it does not know as a final reply, so it is asked to retire
+before a reading of a new kind reaches it. A controller of number 3 refuses a kind
+it does not know. Number 3 was not released yet when its rules changed after the
+review, so they changed within it: updates are kept out of the history, a reading
+that comes while a microphone is in use is answered `added` false with `why`
+`held` (a final reply with `listed`), and a replay gives way to anything new.
+
+Pings raised the number from 3 to 4. The `enqueue` of a ping may hold `reply`, the
+reply the ping announces, which Play reads when nothing plays (see "Pings and where
+things stand"). A controller of number 3 takes the field without a word, and Play would
+find nothing for as long as it lived; with number 4 it is asked to retire at the next
+reading. The answer of Next gained `standing`, which a copy that does not know it ignores.
+
+The servers of the engines stay at number 1. `volume`, the one new field in a
+request to them, is dropped by an old server, which plays a cue at its full level
+and says every word of it. All the copies on a Mac share one server for an engine,
+and a copy retires a server of another number and loads the model again, so two
+copies that differed by a number would do that to each other whenever they took
+turns. A server that nobody uses leaves after fifteen minutes.
+
+Three rules inside the controller changed after the kinds were installed, and none
+needed a number: `vc say`, the Quick Action and the reader bridge send a `final`
+where they sent a `prompt`; a `prompt` is kept out of the history, as an `update`
+is; and a microphone that comes into use ends a reading that the listener paused,
+which it had left paused. No command, field or answer changed meaning. A `final`
+from a copy that has the new rules goes into the list of an older controller, as any
+final reply does, and a `prompt` from an older copy is said by a newer controller
+and not listed.
+
+The replay became a plain playlist the same way, with no number: a replay ends the
+reading that played or was paused, where it had set it aside and handed back to it
+when the replay ended with nothing new. The answers say the same things; the reading
+that a replay ends says `interrupted` at once. A reader bridge whose reading is ended
+this way for another front end's reading says `stopped` with `replaced`, and follows
+its reading again when the list comes back to it.
+
+`continues` in an `enqueue` needed no number either. A final reply may name in it the
+reading whose text it goes on with, as the reader bridge's next batch does, and a
+replay of that reading does not give way to it. A controller that does not know the
+field is older than the plain playlist: it handed the reading that played back after
+a replay, and a batch added then waited behind it, as a final reply waits behind a
+live one.
+
+`follows` in an `enqueue` needed none either. A final reply may name in it the reading
+it is said right after (see "Kinds and priorities"); a controller that does not know
+the field puts it in line as any final reply, so a prompt line or a ping that comes
+meanwhile is said between the two, as before.
+
+The protocol is internal. It becomes a public contract when a second front-end
+needs it.
+
+## Cues on the way to the voice
+
+A cue is a label of our own ("Table on screen."), said a little quieter
+than the text, at the same speed. It travels as a flagged segment, beside the text and not
+inside it, because anything inside the text that a voice could obey is exactly
+what the guard on outgoing text exists to stop.
+
+```text
+{"text": "The table is below."}
+{"text": "Table on screen.", "cue": true, "before": 600, "after": 1200, "hint": "pause",
+ "with_hint": "Table on screen. Pause if you want to look."}
+{"text": "The next point follows."}
+```
+
+A cue is not a sentence of the reading. The previous and next keys do not stop at
+it, the count of sentences leaves it out, and it is not in the history or in the
+Now Playing title, which come from the first text of the reading. `text` stays the
+reading without its cues, for a controller that does not know them.
+
+How a front end passes a cue: it makes the label of its own part with its own
+word, `cues.duration` and `cues.hint`, builds a segment with `"cue": True`, and
+sends the segments beside the text.
+
+```python
+from voice_companion import client, cues
+label = "Answer" + cues.duration("en", 95) + "."    # "Answer, about two minutes."
+hint = cues.hint("skip", "en")                       # "Press next twice to skip."
+cue = {"text": label, "cue": True, "hint": "skip", "with_hint": cues.join(label, hint, "en")}
+client.enqueue(session, brief + " " + detail, reading_id, voice, rate, segments=[{"text": brief}, cue, {"text": detail}])
+```
+
+`hint` and `with_hint` are optional. The front end offers its hint every time and
+does not ask whether it is due: the controller decides when the cue is about to be
+said. While the hint is due (the first three times, and again after the media keys
+have gone unused for fourteen days) it says `with_hint` and counts it, once, in
+`~/.voice-companion/hints.json`. After that it says `text`. A reading that is never
+played, or is declined, uses up nothing. The name must be one of `cues.HINTS`. The
+time of the last media key press is the modification time of
+`~/.voice-companion/keys-used`; neither file holds any text.
+
+The renderer marks where a sentence introduced a block (`render.render_parts`).
+`prepare.segments` puts the label there, from the words of the language of the
+voice, and a front end that reads a reply in parts builds the labels of the parts
+itself, as the segment above shows. `client.enqueue` sends the segments beside
+`text`.
+
+The controller plays a cue as a chunk of its own, at 1.15 times the rate and at
+0.6 of the volume, with a beat of 300 ms before it, or `before` milliseconds when the
+cue asks for more (a block's label asks for 600), and `after` milliseconds of
+silence after it (1200 for a block's label). The silence leads the sentence that follows, where every voice
+honours a pause, and there is none after the last cue of a reading. It is said when
+that sentence follows the cue and not when a key jumps to it, so a press of the next
+key is never answered by a second of nothing. A cue belongs to the sentence before it,
+or to none at the start of a reading. So the keys step over it:
+
+- Next, from the sentence before a cue, goes to the sentence after it. Previous,
+  from the sentence after a cue, goes to the sentence before it. Neither stops at
+  the cue.
+- Heard in a cue, next goes to the sentence after it, and previous says the
+  sentence it follows again. The time that decides this counts from where that
+  sentence began. At the start of a reading, next goes to the first sentence.
+- Two quick presses of next leave the reading, as they do anywhere.
+
+That is why the hint says "Press next twice to skip." and not once. One press goes
+to the next sentence, and a detail is the rest of its reading.
+
+How the volume is lowered depends on the voice:
+
+| Voice | Rate | Volume |
+|---|---|---|
+| a Siri or other AVFoundation voice | `--rate` | `--volume`, which `speak.py` gives the utterance |
+| an engine voice | the speed | the samples are scaled by the server when the sound is played, so what it keeps for a sentence serves a quiet cue and a loud sentence alike |
+| a voice that `say` speaks | `-r` | none: `say` cannot, and an embedded volume command is exactly what must never be sent |
+
+An engine prepares the next sentence while this one plays, at the speed of this
+one. So nothing is prepared across the edge of a cue.
+
+What arrives as a cue is checked once more: control characters go and a pair of
+square brackets is opened up, as in the renderer. No pause is longer than two
+seconds.
+
+## Where the voice is
+
+A front end that follows the voice, such as a reader that marks the sentence being
+spoken, gives each text segment a `source` of its own: any JSON number or string, kept
+as it came. The controller keeps it for every chunk that comes from the segment (a
+segment may be cut into several sentences, and all of them have its source). A cue has
+none. `status` then says where the voice is:
+
+```text
+"where": {"reading": "r1", "chunk": 3, "chunks": 12, "source": 7, "paused": false}
+"moves": 41
+```
+
+`where` is null when nothing plays or is paused. `reading` is the id the front end gave
+the reading, which is how it tells its own readings from others. `chunk` counts from 0 and
+includes cues, `chunks` is how many there are, and `source` is that of the chunk being
+said, or null. While a replay is audible, it is the replay that is meant.
+
+A look now and then can miss a chunk that a fast voice says between two looks. So the
+controller counts the chunks it has started (`moves`) and keeps the latest 64 that had a
+source. `{"cmd":"status","since":41}` adds `"trail": [[42, "r1", 7], ...]`, the starts after
+number 41 as [number, reading, source], oldest first. A pause and a resume start the chunk
+again, and so do a key that says it again and a replay, and each is in the trail. A chunk
+counts as started when its words begin: one that a cut left unsaid is never in the trail.
+
+`end` takes `{"cmd":"end","readings":["r1","r2"]}` and ends those and no others. A front
+end that leaves, or that replaces its own reading, must not use `interrupt`, which ends the
+readings of other front ends as well.
+
+## The reader bridge
+
+`vc bridge` is for a program that reads on its own and stays connected: an app that finds
+the text a user selected, hands over the sentences from there on and marks the sentence
+being spoken. It is not for people. It talks JSON lines, one object per line on standard
+input and on standard output, each flushed at once. It starts no controller and no voice
+before the first `read`.
+
+```text
+{"cmd":"hello","client":"reader-mac","version":"0.1"}  ->  {"event":"hello","engine":"0.1.0","protocol":3}
+{"cmd":"read","batch":1,"language":null,"sentences":[{"id":1,"text":"First."},{"id":2,"text":"Second."}]}
+{"cmd":"append","batch":2,"sentences":[{"id":3,"text":"Third."}]}
+{"cmd":"stop"}    {"cmd":"quit"}
+
+{"event":"sentence","id":2}      the voice has started sentence 2, also after a key moved it there
+{"event":"paused"}   {"event":"resumed"}
+{"event":"finished"}             everything handed over so far has been spoken
+{"event":"stopped","reason":"stop"|"interrupted"|"replaced"|"off"}
+{"event":"error","message":"..."}
+```
+
+- **How it reads.** Each sentence goes through `prepare` as plain text and is a segment of
+  its own with its id as the `source`. A sentence the rules leave nothing to say of is
+  skipped, and the sentences around it are reported as they are. `language` null is found
+  as `vc say` finds it, from the text of the first batch; the voice is chosen as `vc say`
+  chooses it. An `append` goes into the same controller and takes its place in line as any
+  final reply does: right behind the batch that plays when nothing else waits, so that it
+  follows the sentences before it without a gap, and behind a reply of another front end
+  that was waiting already. It names the batch it goes on from (`continues`), so that a
+  replay of that batch, which gives way to anything new, does not give way to it: when a
+  key has sent the voice back and the list reads the batch again, the batch is read to its
+  end before the next one. A `read` or an `append` holds at most 5000 sentences and 200000
+  characters, as many as `vc say` takes; more is an `error`.
+- **One end for each `read`.** A `read`, with the `append`s that follow it, ends with exactly
+  one `finished` or `stopped`. A new `read` while one is going on ends it: the old reading
+  gets `stopped` with the reason `replaced`, and only then come the events of the new one.
+  `finished` comes a little after the last sentence, because the bridge waits about a third
+  of a second for an `append` that may be on its way. An `append` after the end is an
+  `error`: the next batch is a new `read`. A `read` with nothing to say ends with `finished`
+  at once. One that cannot start (the switch is off, no controller) gets an `error` and
+  then `stopped`.
+- **Where the voice is.** The bridge asks the controller about six times a second, with
+  `since`, so that it tells every sentence the voice started, in order, however fast the
+  voice is. `sentence` is written when the sentence changes. When a key brings the voice
+  back into a reading that had ended, it is followed again and ends again.
+- **Reasons.** `stop` is the front end's own `stop`, answered at once, and only when there
+  was a reading to end. `off` is the master switch. `replaced` is another front end's
+  reading having the voice. `interrupted` is anything else: a key, an interrupt, a
+  controller that went away.
+- **Other front ends.** The bridge joins the session that has the voice, as `vc say` does.
+  A `read` takes the voice as `vc say --now` does: it interrupts that session, and a
+  reading still going in `vc say`'s own controller, so what another front end was
+  reading there is ended and what it had waiting is dropped (the history keeps both).
+  Everything else the bridge does ends only the readings it added (`end`): `stop`,
+  `quit`, the end of its input and a signal leave the readings of others alone. The
+  bridge's readings are of the kind `final`, as `vc say` is: they are in the list,
+  which is how the bridge learns what became of them, and they cut an update or a
+  step that plays and drop the ones that wait, as a reply does. They go in the order the
+  readings came: a reply that another front end adds while the bridge reads waits for
+  the batch that plays and is read before a batch that is appended after it. A prompt
+  line, which needs the user now, is said between two of its batches.
+- **The end.** `quit`, the end of standard input and a signal end the bridge with status 0
+  after it has ended its own reading. Status 1 is a failure, written to standard error.
+  A line that is not JSON, or not a command, gets an `error` and the bridge goes on.
+
+## Kinds and priorities
+
+Every reading has a kind, and the kind decides where it waits, what it cuts and
+what it drops. The rules are those of the plan of record ("Priorities and cutting" and "True verbose").
+
+| Kind | What it is | It cuts, while it plays | It drops, while they wait |
+|---|---|---|---|
+| `final` | a final reply; also a reading the user asked for (`vc say`, the Quick Action, the bridge) | an update, a step, a ping | updates, steps |
+| `update` | what the agent writes between its tool calls | a step | updates, steps |
+| `prompt` | the prompt line: something waits for the user | an update, a step | steps |
+| `step` | what the agent is doing now: "Reading.", "Running the tests" | a step | steps |
+| `ping` | a line from another session: "Voice companion engine replied: the stream bug is fixed." | nothing | steps |
+
+- **What waits** is said in this order: prompt lines, then final replies, then
+  pings, then updates; within a kind, in the order they came. So a prompt line
+  follows a final reply that plays, and is said before anything else that waits.
+  The current session's reply goes before another session's ping, and a ping
+  before an update: a long turn sends update after update, and behind them a ping
+  would wait for the turn to end.
+- **An update waits for the update that plays.** It is said to its end, and of
+  the updates that come meanwhile only the newest waits: the voice falls behind
+  the agent by one update at most. A final reply still cuts an update.
+- **A reading that follows another is heard with it.** A final reply may name the
+  reading it is said right after (`follows`), such as the line of the answers a
+  question offers, which a front end says after the reply that asks it: "Choices:
+  yes read them, or not now." It goes first in line while that reading plays or is
+  paused, right after it while it waits, and nothing that comes later goes between
+  them, so a prompt line or a ping waits for both. When that reading is over and
+  something else was said after it, the reply is not said: heard then, it would
+  seem to answer what was heard last. It is in the list all the same, after the
+  reading it follows, and the answer says `added` false, `why` `late` and `listed`.
+  A replay of the reading it follows does not give way to it, as to its own rest.
+- **A cut is gentle.** The sentence being said finishes, then a pause of 300 ms,
+  then the reading that cut it. A reading cut on its last sentence was simply
+  played. A voice spoken one process a sentence is cut between two processes. A
+  stream (a Siri voice) is fed the rest of the reading at once, so it is asked to
+  stop after the sentence it is saying, with SIGINFO, a signal macOS ignores
+  unless a program listens for it (`speak.py` does from its start). An ask that
+  comes before the stream listens is lost and asked again after the next sentence.
+  A stream started while a cut stands is fed one sentence only. The stream says
+  `began` when the words of a chunk begin and `spoke` when the chunk is said, so a
+  chunk that a cut left unsaid is never counted as started.
+- **A prompt line is said in full.** Nothing cuts it but the listener: a key, an
+  interrupt, a microphone that comes into use.
+- **A step is said at once or never.** It is said only when nothing but a step
+  or a replay plays and nothing waits, nothing is paused and no microphone holds
+  speech; otherwise the answer says `added` false and `why`: `playing`,
+  `waiting`, `paused` or `held` (and from the client, `busy` or `version`, see
+  "The protocol number"). A step that comes while a step plays cuts it, and a newer one
+  replaces the one that waits for that cut: the newest wins, and the voice never
+  falls behind the agent. A step that waits for that cut is dropped when the
+  listener pauses, when a microphone comes into use and when a replay starts: it
+  can no longer be said at once. The same words as the step said last, with nothing
+  else said since, are not said again (`why` is `repeat`). A step is said a little
+  quieter, at the same speed, as a cue is.
+- **A ping waits for the pause between two readings** and never cuts one. A final
+  reply cuts a ping that plays, after its sentence: the reply the ping announces was
+  announced when the ping began, so Play reads it all the same. Pings
+  that pile up are said one after another. When three wait, the next ones merge
+  into one line of the word list, "One more session finished.", then "Two more
+  sessions finished." and so on, and the answer says `merged`. A ping may name the
+  session it speaks for (`sender`): a newer ping of that session takes the place
+  of the one that waits, so a session that finishes twice before its ping is said
+  is announced once, with its newest reply, and the answer says `replaced`. When
+  the older one was merged, the line counts the session once and takes the newer
+  reply.
+- **Updates, prompt lines, steps and pings play live only.** The list, which the
+  history, the replays and the previous and next keys go through, holds final
+  replies, and with them what the user asked for: `vc say`, the Quick Action (it runs
+  `vc say --now`) and the reader bridge read as final replies, so Previous and Next
+  go through them too, and they cut and drop what a reply does. An update, a prompt
+  line, a step or a ping is never in it: the keys never come back to one. While one
+  plays, Previous acts from where the voice stopped last, and Next skips it and what
+  waits plays: Next never goes back into the list from one, not even into a reply
+  that was cut off before it (the owner: play what
+  comes, by priority). A replay ends one that plays or that the listener paused, and
+  it is gone (see below).
+- **The list is a plain playlist.** A key that moves to a reading in the list plays
+  it from there, and the readings after it follow in order to the end of the list;
+  then the voice stops. Nothing remembers where the voice was before (the owner,
+): whatever plays or is paused when a replay starts
+  ends there, whatever its kind, and is not taken up again. A final reply cut off
+  that way is in the list, so the list reads it from its start when it comes to it.
+  What already waited when the run began (a prompt line, a ping, an update) is not
+  new: it neither cuts the run nor ends it, and is said in its turn when the list
+  has played to its end, or when Next leaves the newest reading of the list, which
+  ends the run the same way. A reading of the list that still waits to be read has never
+  been heard, so the list does not replay it: the run ends there, and the reading is
+  read as it would have been anyway, live, after a prompt line or a ping that waits.
+  From there on what comes waits or cuts by the rules above.
+- **A replay gives way to anything new.** A replay is the listener's look back
+  with the keys. A reading of any kind that comes while one plays, a step and a
+  ping included, cuts it gently: the replayed sentence finishes, the short pause,
+  then the new reading. Neither the replay nor the list it would have gone on
+  with is taken up again; the keys bring them back. What already waited when the
+  replay began does not cut it, and neither does the rest of the replayed reading's
+  own text: a final reply that names it in `continues` (the reader bridge's next
+  batch, see below) waits for its end, as it does behind a live reading.
+- **A replay is spoken as the live reading is.** A Siri voice speaks a replay
+  through one stream, so its sentences do not tick; a voice of `say` speaks it one
+  process a sentence. Pause, the keys and the cuts work on it as on a live one.
+
+```python
+answer = client.enqueue(session, "Running the tests.", reading_id, voice, rate, kind="step")
+if not answer["added"]:
+    print(answer.get("why"))    # playing, waiting, paused, held or repeat; busy or version
+```
+
+The look and the taking are one step of the controller, so no other reading can
+come between them. A reading whose id was seen before is not taken again
+(`duplicate`).
+
+### The heartbeat
+
+No hook fires while an agent thinks or a long command runs, so the line for a
+silence, "Still working." (`step.still_working` in the word list), comes from the
+controller's own timer. A front end arms it when a turn starts and renews it as
+the turn goes on, and ends it when the turn ends:
+
+```python
+client.command(session, "heartbeat", on=True, after=20, turn=prompt_id, voice=voice, rate=rate)
+client.command(session, "heartbeat", on=False, turn=prompt_id)   # the turn ended
+```
+
+- The line comes once the voice has been quiet for `after` seconds (twenty unless
+  the front end says otherwise), counted from the arming or from the end of the
+  last reading. It is a step: a little quieter, said at once or never,
+  and the same words twice in a row are said once, so a long silence hears it
+  once, until something else is said.
+- Never while anything plays, waits or is paused, while a microphone holds speech
+  back, while the voice is off, or in a session that does not have the voice. The
+  silence is counted again after each.
+- A prompt line means that something waits for the user: the heartbeat keeps
+  quiet from then until the front end renews it, once the user has answered.
+- `interrupt` (a double press, a new prompt's hush, `off`) ends it, and so does an
+  arming that is not renewed for `lasts` seconds (ten minutes): a turn that the
+  user stops can end with no word to the front end.
+- A turn the user stops is seen sooner when the front end says how: `watch` names
+  a file the agent writes to and `ends_on` the texts it writes there then (an
+  agent's transcript, say, and the line it writes there when the user stops a
+  turn). Before the line is said, the controller looks at what the file gained
+  since the turn was first armed; once one of those texts is there, the turn is
+  over and nothing is said. The controller only searches the file for the front
+  end's texts: what they mean is the front end's. So a front end names each text
+  whole: an agent may copy a stopped turn's line into what it writes for the next
+  turn, after that turn was armed, in a form that differs only at its end (with a
+  newline, say), and a text that matched the copy too would end the next turn's
+  heartbeat unheard.
+- `turn` names the turn. Once a turn is ended, a renewal of it that comes late
+  arms nothing (`why` is `ended`), so a hook that runs after the end of its turn
+  cannot start the heartbeat again.
+- `status` says `heartbeat`: whether it is armed.
+- `chime` true on an arming plays a short, quiet system sound (Tink, at 0.3 of
+  full volume) that says the user's message arrived, the plan's "Your message
+  received"; the answer says `chimed`. Never with the voice off, in a session
+  that does not have the voice, or while a microphone is in use. `afplay` plays
+  it, or the program named in `VC_SOUND`; with a stand-in for `say` (`VC_SAY`)
+  and none for the player, nothing plays, so no test makes a sound.
+
+## Pings and where things stand
+
+One session owns the voice: the session the user last sent a message in (see
+`ownership.py`). The front end moves it there with `move` the moment the user sends
+one, silently, marks that session current (`state.set_current`), so that the media
+keys follow at once, and stops what the session it left was reading. A controller
+marks its session current too when it starts a reading. Each writer writes the
+pointer through a temporary file of its own, and a pointer that cannot be written
+leaves the keys where they were and stops nothing else. Every other
+session pings through the owner's controller, with the kind `ping`: one line when its
+turn ends, "Voice companion engine replied: the stream bug is fixed.", then what the
+user needs to do. A ping may carry the reply it announces, prepared as a final reply
+is:
+
+```python
+client.enqueue(owner, line, reading_id, voice, rate, kind="ping",
+               reply={"reading_id": reply_id, "text": text, "segments": segments, "language": "en"})
+```
+
+- **Play with nothing to take up reads the reply the last ping announced**,
+  whichever session it came from: `resume` or `toggle` when nothing plays, nothing
+  is paused and nothing waits. A ping announces its reply when it starts to be
+  said; one that was dropped before that announced nothing. The merged line ("Two
+  more sessions finished.") announces the reply of the newest ping it took in. The
+  reply is read as a final reply is, in the voice of the ping, but live: it belongs
+  to the list of its own session, not to this one. Play again reads it again.
+- **Each session's list is its own replies.** When the voice moves to a session,
+  its front end sends that session's latest replies with `list`, oldest first, and
+  they become the list, unheard: the keys start from the newest, and Previous and
+  Next go through that session's replies, those it finished while another session
+  had the voice included. What was in the list goes. While a reply of the list
+  plays, is paused or waits, the list stays as it is and the answer says `why`
+  busy.
+- **Next with nothing newer says where things stand.** When Next finds nothing
+  playing, nothing waiting and nothing newer in the list, or an empty list, the
+  controller says one line, made by rules from the word list and the records of
+  `standing.py`. It is said at once as a prompt line is, never put in the list, and
+  the answer holds it as `standing`. First the session that owns the voice (or the
+  controller's own, when nobody owns it): "Working for about three minutes. Last
+  step: Running the tests.", "Waiting for you. Approval needed: run the tests." or
+  "Done."; then the others: "Two other sessions are working. Voice companion engine
+  waits for you. Question: push it?" (one other session that waits says what for;
+  several are only named, and several of one name counted: "Docs and two web app
+  sessions wait for you."). With nothing to say of anybody: "Nothing is running."
+  No hook tells of a turn stopped with Esc, so a session that works and has sent no
+  event for ten minutes says "No news for about forty minutes." instead of how long
+  it works, and among the others it is not counted as working.
+- **The records** are one small JSON file per session in `VC_HOME/status`, which
+  the front end writes again at each event of the session and removes when it
+  ends: `name`, `state` (`working`, `waiting` or `done`), `since` (the user's last
+  message), `step` (the words of its last step), `waits` (the line of what waits for
+  the user) and `at`. They hold no reply. A record nobody wrote for a day, or one
+  written before the Mac started, is from a session that ended without a word: it
+  is left out and removed.
+- `vc next` starts a controller for the session that owns the voice when none
+  runs, so that the line can be said. Like a press of Play that has something to
+  read, a press of Next wins over a microphone that holds speech back.
+
+## A microphone in use
+
+A voice that talks while its listener dictates, joins a call or records talks
+over them, and the microphone can pick it up. So while something is playing,
+paused, waiting or held, the controller looks at the audio system five times a
+second, and once when a reading arrives (`microphone.py`; an idle controller
+asks nobody otherwise). It reads properties of CoreAudio and libproc through
+`ctypes`. It never opens a microphone, needs no permission and records nothing.
+
+The rule is the owner's ("the microphone interrupts anything"): the user is
+speaking, so what plays would be talked over, and what waits, was paused or comes
+meanwhile is stale once they have finished.
+
+- **A microphone comes into use:** what plays or is paused ends at once, a replay
+  included, and what waits is dropped. A final reply stays in the history, so the
+  previous key brings it back (what `vc say` read is one); an update, a prompt line,
+  a step or a ping plays live only and is gone. A reading the listener paused ends
+  too: a pause is no shelter, and Play has nothing left to take up.
+- **While it is in use,** nothing new is taken: the answer says `added` false and
+  `why` `held`. A final reply still goes into the history, unheard (`dropped`),
+  and the keys start from it, so Previous or Next, pressed once or twice, reads it
+  from its start once the user has spoken; the answer says `listed`. An update, a
+  prompt line, a step or a ping is dropped.
+- **When it has been free for about a second,** readings are taken again. Nothing
+  was kept for that moment, so nothing plays then. A controller that could not look
+  for a while, because the Mac slept or it stood still, has forgotten what it saw
+  before: it ends the hold once its looks have found no microphone in use for two
+  and a half seconds. The built-in dictation, on a headset the only signal, needs a
+  second to be recognised again, and then counts as it always does.
+- **If the listener presses a key that starts speech while it is in use,** the
+  listener wins: the hold ends, and what the key starts plays (Previous says the
+  last reading again).
+- **There is no setting** for it: the rule is always on. `vc` and `vc doctor` say
+  when speech is held and name the program.
+
+### What counts as a microphone
+
+Measured on one Mac with silent watchers that logged the signals beside our own
+playback, and kept as the reasons in `microphone.py`:
+
+1. **A program records.** The default input device is running ('gone' on it).
+   In the capture it ran only while the Claude app's dictation recorded and never
+   while we played. A call or a browser that opens the microphone shows here too.
+2. **One device for input and output,** as a headset can be. The device then runs
+   whenever we speak, so its state means nothing. The programs whose own input flag
+   is on are listed instead ('prs#' and 'piri'). The list leaves out Apple's speech
+   service and every process of ours: the controller, what it started, the engine
+   server and the media helper.
+3. **The Mac's built-in dictation.** It does not run the microphone's device. The
+   service behind it is `com.apple.CoreSpeech`. Its input flag is on, and its
+   process (`corespeechd`) is busy. In a 27 second dictation it used at least
+   0.03 s of CPU in every half second. In the twelve minutes around it, it used
+   none. The CPU is read with `proc_pidinfo`, as a share of one core over half a
+   second. Busy in two readings in a row is a dictation. About one and a half
+   seconds without work is the end of it.
+
+The input flag of `com.apple.CoreSpeech` alone never counts. It is on for the whole
+of every reading by a voice of ours, and for a second or two after the sound stops.
+A controller that took it for a microphone would pause itself the moment it began
+to speak, drop the reading, start the next and pause again. A test reproduces that
+trap.
+
+### Limits
+
+- The built-in dictation rule rests on two dictations and some minutes of our own
+  playback. So every hold, and the reason for it, is written to
+  `~/.voice-companion/voice-companion.log` (never spoken), which lets daily use
+  produce the evidence.
+- A program that already uses the microphone when the controller first looks, in
+  its first two seconds, is taken for background listening and ignored until it
+  has stopped once. A Mac that keeps `corespeechd` busy all the time, for a spoken
+  wake word, loses the dictation detector in the same way. A dictation that is
+  already running at that first look is not held either.
+- No hold lasts longer than ten minutes with nothing about it changed. After that
+  the held readings are released, the log says so, and the program is ignored until
+  it has stopped once. Apple's speech service stayed listed for two minutes after one
+  dictation; a noise filter keeps the microphone open for hours.
+- A microphone that a program opens on a device other than the default is not seen.
+- macOS itself silences other sound while its dictation listens. The owner heard the
+  voice go quiet the moment a dictation started. The controller had not been told to
+  pause, so it went on reading into that silence until the reading was over. Part of
+  a reading was spoken unheard. That is one more reason for the pause.
+- Not tested here: a headset that is one device for input and output, a call, a
+  Mac without a microphone, and a Mac that listens for a wake word.
+
+### In the tests
+
+The tests never look at the real audio system, which would make them depend on what
+this Mac is doing. `VC_MIC` names a file that stands in for it, one line for each
+thing that is true: `input running`, `same device`, `program 900 com.example.Rec`,
+`dictation flag`, `dictation busy`. A missing file is a quiet Mac. With `VC_SAY` set
+and no `VC_MIC`, the controller sees a quiet Mac too. `VC_MIC_FIRST_LOOK` and
+`VC_MIC_CEILING` shorten the two waits that would be too long to test. One test, in
+`tests/test_microphone.py`, does read the real audio system. It checks that every
+call works, that the values are of the right kind and that a look is quick enough
+to be made five times a second. It decides nothing from what it finds.
+
+## Two copies on one Mac
+
+The standalone reader keeps its copy of the engine in `~/.voice-companion/engine`.
+A program that carries a pinned copy of the engine, such as a plugin, keeps it in
+its own folder and records that folder in `~/.voice-companion/plugin-root`. Both
+share the rest of `~/.voice-companion`.
+
+**Which copy answers.** One small script at `~/.voice-companion/bin/vc` runs
+`vc`, the Quick Action, the speak tool and the Now Playing app. The
+standalone reader answers when it is installed. Otherwise the copy named in
+`plugin-root` answers, so a Mac that has only a plugin keeps its `vc`. The
+script carries a number, and a copy never writes over a script with a higher
+one. `vc doctor` says which copy answers.
+
+**What is shared.** The settings file, the master switch, the owner of the voice,
+the private Python environment, the engines, the Now Playing app and the log.
+A copy that does not know a setting keeps it when it saves another. The Now
+Playing app in the home folder is only replaced by a bundle with a higher
+`CFBundleVersion`.
+
+**Playback.** A controller belongs to the copy that started it. A copy never
+sends commands to a controller of another protocol: see above.
+
+**Removing one.** `./install.sh --uninstall` stops the helpers that run the
+standalone copy and removes `~/.voice-companion/engine`. If a plugin is still
+recorded and present, the shared script goes on answering with the plugin's copy,
+and the settings, the Quick Action and the downloads stay. If none
+is left, everything under `~/.voice-companion` goes, unless `--keep-data` keeps the
+settings and the downloads. Removing a plugin needs nothing from the reader: its
+recorded folder stops counting once it is gone.
+
+| In `~/.voice-companion` | Made by | Used by |
+|---|---|---|
+| `engine/` | the installer | the reader |
+| `bin/vc` | whichever copy ran last, if its number is not lower | every copy |
+| `plugin-root` | a plugin | the shared script |
+| `config.json`, `disabled`, `owner.json`, `sessions.json`, `current` | any copy | every copy |
+| `hints.json`, `keys-used` | the controllers | every copy |
+| `control/` | the controllers | every copy |
+| `venv/`, `engines/` | `vc setup` | every copy |
+| `VoiceCompanionMedia.app`, `media.*` | the controllers | every copy |
+
+## Adding a front-end
+
+A front-end needs a moment when it has text, and a way to say who owns the voice:
+
+1. Take the text and call `prepare.languages_of` and `prepare.prepare`.
+2. Call `client.enqueue(session, text, reading_id, voice, rate, kind, language)`.
+   It starts the controller of the session when none is running. The `kind` is
+   one of "Kinds and priorities" above. To have cues, pass the reading as
+   `segments=` (see "Cues on the way to the voice"); `text` stays the reading
+   without its cues. A line of Voice Companion's own words comes from the word
+   list: `words.say(key, **fields)` (see [words.md](words.md)).
+3. If it reads in sessions, call `ownership.is_owner` first, so that only one
+   session speaks.
+
+A program that does this inside another project carries a pinned copy of the
+engine, because an installer such as a plugin manager takes exactly one
+repository.
+
+## The family
+
+One focused repository per front-end, so each has a page for its own users:
+
+| Repository | For | State |
+|---|---|---|
+| `voice-companion` (this one) | text read from any app, the engine | works |
+| `voice-companion-for-agents` | people who code with agents | works; carries a pinned copy of this engine |
+| a browser extension | reading chat and web pages | planned |
+| a Mac app | reading any app's window | planned |
+
+Kokoro was chosen with this in mind: it runs on macOS, Linux and Windows through
+ONNX Runtime, and in a browser through WebAssembly, so one voice can follow the
+user to every front-end.

@@ -1,0 +1,9 @@
+The service is healthy.
+[[slnc 200]] It listens on this
+[[slnc 300]] and the load balancer at this
+[[slnc 300]] forwards to it.
+[[slnc 700]] Throughput is 850 requests per second at 45 megabytes per second, with a p95 of 120 milliseconds.
+[[slnc 200]] The pod has 512Mi of memory and restarted once, 3 hours 20 minutes ago, because of an OOM Killed event.
+[[slnc 200]] The image is this.
+[[slnc 700]] Raise the limit in this,
+[[slnc 300]] key this.

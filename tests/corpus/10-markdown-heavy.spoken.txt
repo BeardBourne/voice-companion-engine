@@ -1,0 +1,10 @@
+Release notes
+[[slnc 900]] What changed
+[[slnc 450]] Heads up,
+[[slnc 250]] the v2 A P I is deprecated.
+[[slnc 700]] The cache layer is now optional.
+[[slnc 200]] Set CACHE U R L to enable it, for example this.
+[[slnc 900]] Breaking
+[[slnc 450]] this
+[[slnc 300]] moved to this.
+[[slnc 200]] The old path still works, only until v3.0.0.

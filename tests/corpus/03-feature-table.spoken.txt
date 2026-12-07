@@ -1,0 +1,2 @@
+Here is how the three options compare.
+[[slnc 900]] sequel lite is the simplest choice for a single-user tool.

@@ -1,0 +1,6 @@
+The table below shows 4 checks,
+[[slnc 250]] 3 passed, 1 failed.
+[[slnc 900]] The end to end failure is a timeout in this,
+[[slnc 300]] not a product bug.
+[[slnc 200]] It waits 30 seconds for this
+[[slnc 300]] and the staging database answered after 41 seconds.

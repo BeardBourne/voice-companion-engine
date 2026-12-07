@@ -1,0 +1,8 @@
+I found two problems in this.
+[[slnc 700]] First, Handle Upload reads the whole body into memory, so a 2 gigabytes upload uses 2 gigabytes of ram.
+[[slnc 200]] Second, the error on line 88 is logged but not returned,
+[[slnc 250]] the client gets a 200 OK with an empty body.
+[[slnc 700]] Compare this
+[[slnc 300]] before using resp.
+[[slnc 200]] See this
+[[slnc 300]] for the size limit.

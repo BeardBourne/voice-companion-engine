@@ -1,0 +1,5 @@
+Install the dependencies first.
+[[slnc 900]] Then start the server with this
+[[slnc 300]] and open this.
+[[slnc 200]] This
+[[slnc 300]] flag restarts it on every change, not for production.

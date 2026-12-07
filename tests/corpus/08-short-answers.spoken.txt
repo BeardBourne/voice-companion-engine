@@ -1,0 +1,2 @@
+Yes. main is 3 commits ahead of this,
+[[slnc 300]] and nothing is staged.

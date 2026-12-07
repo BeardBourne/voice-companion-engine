@@ -1,0 +1,42 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Voice Companion needs macOS: the tests use the system Python and `say`.
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show the tools
+        run: |
+          sw_vers
+          /usr/bin/python3 --version
+      - name: Unit tests
+        run: /usr/bin/python3 -W error::ResourceWarning -m unittest discover -s tests
+      - name: Unit tests without packages of the user
+        run: PYTHONNOUSERSITE=1 /usr/bin/python3 -W error::ResourceWarning -m unittest discover -s tests
+
+  test-linux:
+    # The engines and the Linux sound path. The tests that need macOS voices
+    # or AVFoundation skip themselves; the engine tests use a silent stand-in.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show the tools
+        run: python3 --version
+      - name: Unit tests
+        run: python3 -W error::ResourceWarning -m unittest discover -s tests

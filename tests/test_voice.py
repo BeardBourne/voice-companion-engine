@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Tests for voice selection and the AVFoundation pause conversion."""
+import contextlib
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from voice_companion import speak  # noqa: E402
+from voice_companion import voices  # noqa: E402
+from unittest import mock  # noqa: E402
+
+V = voices.Voice
+INSTALLED = (
+    V("com.apple.ttsbundle.siri_Martha_en-GB_premium", "Martha (Enhanced)", "en-GB", 2, True),
+    V("com.apple.siri.natural.en-GB-C", "Voice 3", "en-GB", 2, True),
+    V("com.apple.voice.premium.en-GB.Serena", "Serena", "en-GB", 3, False),
+    V("com.apple.voice.compact.en-US.Samantha", "Samantha", "en-US", 1, False),
+    V("com.apple.siri.natural.zh-CN-D", "Voice 4", "zh-CN", 2, True),
+    V("com.apple.siri.natural.zh-CN-C", "Voice 3", "zh-CN", 2, True),
+    V("com.apple.voice.compact.zh-TW.Meijia", "Meijia", "zh-TW", 1, False),
+    V("com.apple.voice.compact.ja-JP.Kyoko", "Kyoko", "ja-JP", 1, False),
+    V("com.apple.voice.enhanced.ja-JP.Otoya", "Otoya", "ja-JP", 2, False),
+    V("com.apple.voice.compact.fr-FR.Thomas", "Thomas", "fr-FR", 1, False),
+    V("com.apple.voice.compact.fr-CA.Amelie", "Amélie", "fr-CA", 1, False),
+)
+SAY_TABLE = {
+    "samantha (english (us))": ("Samantha (English (US))", "en-US"),
+    "serena (premium)": ("Serena (Premium)", "en-GB"),
+    "kyoko (japanese (japan))": ("Kyoko (Japanese (Japan))", "ja-JP"),
+    "otoya (enhanced)": ("Otoya (Enhanced)", "ja-JP"),
+    "meijia": ("Meijia", "zh-TW"),
+    "thomas": ("Thomas", "fr-FR"),
+    "amélie": ("Amélie", "fr-CA"),
+    "mónica (spanish (spain))": ("Mónica (Spanish (Spain))", "es-ES"),
+    "paulina": ("Paulina", "es-MX"),
+    "zarvox": ("Zarvox", "en-US"),
+}
+
+
+@contextlib.contextmanager
+def machine(installed=INSTALLED, say=SAY_TABLE, default=None):
+    """Pretend this Mac has exactly these voices.
+
+    The platform is part of the pretence: on Linux there is no `say` ladder,
+    and these tests are about the ladder macOS runs.
+    """
+    with mock.patch.object(voices, "installed", return_value=tuple(installed)), \
+            mock.patch.object(voices, "say_voices", return_value=dict(say)), \
+            mock.patch.object(voices, "_system_default", return_value=default), \
+            mock.patch.object(voices.sys, "platform", "darwin"):
+        yield
+
+
+class LadderTest(unittest.TestCase):
+    def test_siri_voice_comes_first_and_voice_3_before_others(self):
+        with machine():
+            self.assertEqual(voices.resolve_voice("auto", "en"), "com.apple.siri.natural.en-GB-C")
+            self.assertEqual(voices.resolve_voice("auto", "zh"), "com.apple.siri.natural.zh-CN-C")
+            self.assertTrue(voices.siri_available("zh"))
+
+    def test_without_siri_the_best_quality_wins_and_say_speaks_it(self):
+        with machine():
+            self.assertEqual(voices.resolve_voice("auto", "ja"), "Otoya (Enhanced)")
+            self.assertFalse(voices.siri_available("ja"))
+            self.assertEqual(voices.speech_command("auto", 204, "ja")[0], voices.SAY)
+
+    def test_traditional_chinese_prefers_its_own_region(self):
+        with machine():
+            self.assertEqual(voices.resolve_voice("auto", "zh-Hant"), "Meijia")
+
+    def test_system_default_breaks_a_tie(self):
+        with machine(default="com.apple.voice.compact.fr-FR.Thomas"):
+            self.assertEqual(voices.resolve_voice("auto", "fr"), "Thomas")
+        with machine(default="com.apple.voice.compact.fr-CA.Amelie"):
+            self.assertEqual(voices.resolve_voice("auto", "fr"), "Amélie")
+
+    def test_without_pyobjc_say_voices_are_used(self):
+        with machine(installed=()):
+            self.assertEqual(voices.resolve_voice("auto", "es"), "Mónica (Spanish (Spain))")
+            self.assertEqual(voices.resolve_voice("auto", "ja"), "Otoya (Enhanced)")
+            self.assertEqual(voices.resolve_voice("auto", "en"), "Serena (Premium)")
+            self.assertEqual(voices.resolve_voice("auto", "sw"), voices.FALLBACK_VOICE)
+
+    def test_a_chosen_voice_is_used_for_its_own_language_only(self):
+        with machine():
+            samantha = "Samantha (English (US))"
+            self.assertEqual(voices.resolve_voice(samantha, "en"), samantha)
+            self.assertEqual(voices.resolve_voice(samantha, "ja"), "Otoya (Enhanced)")
+
+    def test_a_voice_chosen_for_one_language_wins_there(self):
+        with machine():
+            chosen = {"ja": "Kyoko (Japanese (Japan))"}
+            self.assertEqual(voices.resolve_voice("auto", "ja", chosen), "Kyoko (Japanese (Japan))")
+            self.assertEqual(voices.resolve_voice("auto", "en", chosen), "com.apple.siri.natural.en-GB-C")
+
+    def test_a_voice_speaks_the_language_of_its_tag_and_of_nothing_it_only_contains(self):
+        for tag, language, expected in (
+            ("en-GB", "en", True), ("en_US", "EN", True), ("en-GB", "en-GB", True), ("en-US", "en-GB", False),
+            ("de-DE", "en", False), ("ja-JP", "ja", True), ("zh-CN", "zh", True), ("zh-TW", "zh", True),
+            ("zh-TW", "zh-Hant", True), ("zh-HK", "zh-Hant", True), ("zh-CN", "zh-Hant", False),
+            ("zh-CN", "zh-Hans", True), ("zh-TW", "zh-Hans", False), ("", "en", False), ("en-US", "", False),
+        ):
+            self.assertEqual(voices.speaks(tag, language), expected, (tag, language))
+
+    def test_fallback_is_the_plainest_voice_of_the_same_language(self):
+        with machine():
+            self.assertEqual(voices.fallback_voice("en"), voices.FALLBACK_VOICE)
+            self.assertEqual(voices.fallback_voice("zh"), "Meijia")
+            self.assertEqual(voices.fallback_voice("ja"), "Otoya (Enhanced)")
+
+    def test_describe_says_what_would_be_better(self):
+        with machine():
+            self.assertEqual(voices.describe("zh"), ("Siri Voice 3 (zh-CN)", ""))
+            label, hint = voices.describe("fr")
+            self.assertIn("basic", label)
+            self.assertIn("would sound better", hint)
+            self.assertEqual(voices.describe("sw")[0], None)
+
+    def test_novelty_voices_are_never_chosen(self):
+        with machine(installed=(), say={"zarvox": ("Zarvox", "en-US")}):
+            self.assertEqual(voices.resolve_voice("auto", "en"), voices.FALLBACK_VOICE)
+
+
+class SpeechCommandTest(unittest.TestCase):
+    def test_siri_voice_uses_the_av_helper(self):
+        with machine():
+            command = voices.speech_command("auto", 204, "en")
+        self.assertEqual(command[0], sys.executable)
+        self.assertTrue(command[1].endswith("speak.py"))
+        self.assertIn("com.apple.siri.natural.en-GB-C", command)
+
+    def test_named_voice_uses_say_and_takes_no_text_argument(self):
+        with machine():
+            command = voices.speech_command("Samantha (English (US))", 204)
+        self.assertEqual(command, [voices.SAY, "-v", "Samantha (English (US))", "-r", "204"])
+
+    def test_a_volume_reaches_the_voices_that_can_take_one_and_never_say(self):
+        with machine():
+            quiet = voices.speech_command("auto", 204, "en", None, 0.6)
+            self.assertEqual(quiet[-2:], ["--volume", "0.60"])
+            self.assertNotIn("--volume", voices.speech_command("auto", 204, "en"))
+            # `say` has no volume, and an embedded volume command is exactly what must never be sent.
+            say = voices.speech_command("Samantha (English (US))", 204, "en", None, 0.6)
+            self.assertEqual(say, [voices.SAY, "-v", "Samantha (English (US))", "-r", "204"])
+
+    def test_unknown_name_is_rejected_with_a_suggestion(self):
+        with machine():
+            ok, problem = voices.check_voice("Samantah (English (US))")
+            self.assertFalse(ok)
+            self.assertIn("Samantha (English (US))", problem)
+            self.assertEqual(voices.check_voice("Meijia"), (True, ""))
+            self.assertEqual(voices.check_voice("auto"), (True, ""))
+
+
+class ChosenVoiceTest(unittest.TestCase):
+    def test_a_name_no_voice_has_is_not_used(self):
+        # `say` would not fail on it: it would read with the system voice.
+        with machine():
+            self.assertEqual(voices.resolve_voice("Samantah", "en"), "com.apple.siri.natural.en-GB-C")
+            self.assertEqual(voices.resolve_voice("com.apple.voice.gone", "en"), "com.apple.siri.natural.en-GB-C")
+
+    def test_a_voice_for_a_language_must_be_able_to_read_it(self):
+        with machine():
+            wrong = {"ja": "Samantha (English (US))"}
+            self.assertEqual(voices.resolve_voice("auto", "ja", wrong), "Otoya (Enhanced)")
+            right = {"ja": "Kyoko (Japanese (Japan))"}
+            self.assertEqual(voices.resolve_voice("auto", "ja", right), "Kyoko (Japanese (Japan))")
+            self.assertEqual(voices.resolve_voice("auto", "ja", {"ja": "auto"}), "Otoya (Enhanced)")
+
+    def test_setting_a_voice_for_the_wrong_language_is_refused(self):
+        with machine():
+            ok, problem = voices.check_voice("Samantha (English (US))", "ja")
+            self.assertFalse(ok)
+            self.assertIn("en-US", problem)
+            self.assertEqual(voices.check_voice("Kyoko (Japanese (Japan))", "ja"), (True, ""))
+            self.assertEqual(voices.check_voice("Samantha (English (US))", "en"), (True, ""))
+
+    def test_a_short_name_is_taken_for_the_voice_say_lists(self):
+        table = dict(SAY_TABLE)
+        table["eddy (english (us))"] = ("Eddy (English (US))", "en-US")
+        table["eddy (japanese (japan))"] = ("Eddy (Japanese (Japan))", "ja-JP")
+        with machine(say=table):
+            # `say` takes "Kyoko" for "Kyoko (Japanese (Japan))", and so do we.
+            self.assertEqual(voices.resolve_voice("Kyoko", "ja"), "Kyoko (Japanese (Japan))")
+            self.assertEqual(voices.resolve_voice("samantha", "en"), "Samantha (English (US))")
+            self.assertEqual(voices.resolve_voice("Samantha", "ja"), "Otoya (Enhanced)")
+            self.assertEqual(voices.check_voice("Kyoko", "ja"), (True, ""))
+            self.assertFalse(voices.check_voice("Kyoko", "en")[0])
+            # A name that exists for several languages reads each of them.
+            self.assertEqual(voices.resolve_voice("Eddy", "ja"), "Eddy (Japanese (Japan))")
+            self.assertEqual(voices.resolve_voice("Eddy", "en"), "Eddy (English (US))")
+            self.assertEqual(voices.check_voice("Eddy", "ja"), (True, ""))
+            ok, problem = voices.check_voice("Samantah")
+            self.assertFalse(ok)
+            self.assertIn("Samantha (English (US))", problem)
+
+    def test_where_voices_cannot_be_listed_a_name_is_trusted(self):
+        with machine(installed=(), say={}):
+            self.assertEqual(voices.resolve_voice("Some Voice", "en"), "Some Voice")
+
+    def test_a_stand_in_for_say_gets_every_system_voice(self):
+        with machine(), mock.patch.object(voices, "STUBBED", True):
+            self.assertEqual(voices.speech_command("auto", 204, "en")[0], voices.SAY)
+            self.assertEqual(voices.speech_command("Test Voice", 204, "en"),
+                             [voices.SAY, "-v", "Test Voice", "-r", "204"])
+
+
+class SpeakHelperTest(unittest.TestCase):
+    def test_a_long_sentence_in_any_language_gets_the_time_it_needs(self):
+        # A slow voice says two or three Japanese characters a second.
+        self.assertGreaterEqual(speak.patience("あ" * 300), 300 / 2.0)
+        self.assertGreaterEqual(speak.patience("Short."), 30)
+
+    def test_a_pause_is_never_endless(self):
+        pieces = list(speak.segments("One. [[slnc 99999999]] Two."))
+        self.assertEqual(pieces[1], ("pause", speak.MAX_PAUSE_MS))
+
+    def test_say_rate_maps_to_av_rate(self):
+        self.assertAlmostEqual(speak.av_rate(204), 0.53)
+        self.assertGreater(speak.av_rate(240), speak.av_rate(204))
+
+    def test_pause_markers_become_real_pauses(self):
+        pieces = list(speak.segments("First. [[slnc 450]] Second."))
+        self.assertEqual(
+            pieces,
+            [("text", "First. "), ("pause", 450), ("text", " Second.")],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
