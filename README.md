@@ -1,11 +1,13 @@
 # Voice Companion
 
-Voice Companion reads text aloud on your Mac. Select text in any app, press a
-key, and hear it. It also reads from a terminal, and it is the speech engine that
-the coding-agent front ends build on.
+Voice Companion reads text aloud on your Mac or on Linux. Select text in any
+app, press a key, and hear it; on Linux the same is a command you bind to a key.
+It also reads from a terminal, and it is the speech engine that the coding-agent
+front ends build on.
 
-It is free, has no time limit, and runs entirely on your machine. Speech comes
-from the voices macOS already has, including Siri voices. A small set of fixed
+It is free, has no time limit, and runs entirely on your machine. On macOS the
+speech comes from the voices macOS already has, including Siri voices; on Linux,
+from a speech engine you install once, Piper, eSpeak NG or Kokoro. A small set of fixed
 rules turns code, tables, paths and links into something worth hearing; no model
 is asked and nothing is sent anywhere. There is no account, no server and no API
 key.
@@ -17,14 +19,15 @@ spoken    The fix is in this. It took 350 milliseconds, down from 1.2 seconds.
 
 ## What works today
 
-- Read selected text in any app, from the Services menu, with a key you choose.
+- Read selected text in any app, from the Services menu, with a key you choose;
+  on Linux, `vc say --selection --now`, bound to a shortcut.
 - Read text from a terminal, a clipboard or a pipe: `vc say`.
 - Rules for Markdown, code, tables, paths, links, numbers and units.
 - A voice of the right language for each text, found by looking at the text.
 - Play, pause, stop, previous and next, from the media keys of your
   keyboard or from the command. Next, with nothing newer, says where things stand.
 - Speech that stops while a program records from your microphone.
-- An optional neural voice, Kokoro, that runs on your Mac.
+- An optional neural voice, Kokoro, that runs on your Mac or on your Linux machine.
 - A speak tool, `vc mcp`, that an agent calls when it is asked to, as the plugin's
   Brief mode does. The same server has an unlock tool for a front end that holds an
   agent's tools until you confirm a request, as the plugin's Confirm does.
@@ -34,7 +37,7 @@ spoken    The fix is in this. It took 350 milliseconds, down from 1.2 seconds.
 
 If you want a coding agent's replies read aloud as they arrive, see
 [voice-companion-for-agents](https://github.com/BeardBourne/voice-companion-for-agents).
-It carries its own copy of this engine, and the two can share a Mac.
+It carries its own copy of this engine, and the two can share a machine.
 
 ## Install
 
@@ -307,7 +310,7 @@ names the program; see [docs/architecture.md](docs/architecture.md).
 
 ## Privacy
 
-- Everything happens on your Mac. There is no server, account or API key.
+- Everything happens on your machine. There is no server, account or API key.
 - Text is not stored. The history used for replay lives in memory and is gone
   when the playback process ends.
 - While a reading plays, its first sentence is its title in macOS Now Playing,
@@ -324,7 +327,7 @@ names the program; see [docs/architecture.md](docs/architecture.md).
   a microphone, needs no permission and records nothing.
 - Nothing is downloaded unless you ask: PyObjC from PyPI when you run
   `vc setup`, and the Kokoro engine when you run `vc setup kokoro`. An engine
-  speaks on your Mac too; no text leaves it.
+  speaks on your machine too; no text leaves it.
 
 ## Next to another copy
 
@@ -352,8 +355,8 @@ which copy answers `vc`.
   microphone is in use (it names the program, and speech returns about a second
   after it stops), or a controller of another version is reading.
 - **A voice sounds robotic.** That language has only a basic voice. `vc voice`
-  shows it; download a better one in System Settings.
-- **Kokoro is chosen but a Mac voice reads.** The engine failed and Voice
+  shows it; on macOS, download a better one in System Settings.
+- **Kokoro is chosen but a system voice reads.** The engine failed and Voice
   Companion fell back, so you are never left in silence. `vc` shows
   the last error and `vc doctor` says whether the engine is installed.
 - **The media keys do nothing.** Run `vc setup`. Another app that is playing
@@ -373,7 +376,7 @@ which copy answers `vc`.
 That stops what is running, takes away the Quick Action if you added it, and
 removes `~/.voice-companion`, with your settings, the private Python environment
 and the Kokoro engine if you installed it. Add `--keep-data` to keep the settings
-and the downloads. It changes no setting of your Mac.
+and the downloads. It changes no setting of your machine.
 
 ## Development
 
