@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Spanish readings get their cues
+
+- A Spanish reading said nothing of its own after a block: the labels, the two
+  hints and the duration had no Spanish words. A Spanish reply now says "Tabla
+  en pantalla.", "Código en pantalla.", "Diagrama en pantalla." and "Fórmula en
+  pantalla." after a block, "Pausa si quieres mirar." with the first label,
+  "Pulsa Siguiente dos veces para saltar." with a part that can be skipped, and
+  a duration as "un minuto" or "unos 2 minutos", as the Japanese and Chinese
+  words say it.
+- The wording is new and has no native speaker behind it yet: it should be
+  checked by one before it is trusted.
+
 ### The IT words of the Japanese pack are said in katakana in the prose too
 
 - "エヌピーエム test を実行" reached the voice with "test" in Latin, which Kyoko

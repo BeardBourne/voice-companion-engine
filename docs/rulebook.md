@@ -216,15 +216,17 @@ neither does a command whose head was read. The parts of a reply have labels too
 made by the front end that reads replies in parts: it composes its own words with
 the duration and the hints of this module.
 
-| Label | English | Japanese | Chinese |
-|---|---|---|---|
-| table, code, diagram (`mermaid`, `plantuml`, `dot`, `graphviz`), formula | Table on screen. Code on screen. Diagram on screen. Formula on screen. | 画面に表があります。 画面にコードがあります。 画面に図があります。 画面に数式があります。 | 屏幕上有表格。 屏幕上有代码。 屏幕上有图表。 屏幕上有公式。 |
+| Label | English | Japanese | Chinese | Spanish |
+|---|---|---|---|---|
+| table, code, diagram (`mermaid`, `plantuml`, `dot`, `graphviz`), formula | Table on screen. Code on screen. Diagram on screen. Formula on screen. | 画面に表があります。 画面にコードがあります。 画面に図があります。 画面に数式があります。 | 屏幕上有表格。 屏幕上有代码。 屏幕上有图表。 屏幕上有公式。 | Tabla en pantalla. Código en pantalla. Diagrama en pantalla. Fórmula en pantalla. |
 
 A language without these words gets no cues. Two hints go with the labels. "Press
-next twice to skip." (次へを2回押すと、スキップできます。 按两次“下一个”可以跳过。) goes with
+next twice to skip." (次へを2回押すと、スキップできます。 按两次“下一个”可以跳过。
+Pulsa Siguiente dos veces para saltar.) goes with
 a part a listener may want to skip: one press of next goes to the next sentence,
 two quick ones to the next reading, and a detail is the rest of its reading. "Pause
-if you want to look." goes with the first label of a block in a reading. A hint is
+if you want to look." (見たいときは一時停止してください。 想看的话请暂停。 Pausa si
+quieres mirar.) goes with the first label of a block in a reading. A hint is
 said the first three times, then never, and three more times when the media keys
 have gone unused for fourteen days. Cues are always on, and the reader (`vc say`) says
 the block labels and the pause hint. How a cue

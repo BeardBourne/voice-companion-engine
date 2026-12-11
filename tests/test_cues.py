@@ -19,13 +19,14 @@ DAY = 86400.0
 
 
 class WordsTest(unittest.TestCase):
-    def test_labels_in_the_three_languages(self):
+    def test_labels_in_each_language(self):
         # The labels of the rulebook's blocks. The labels of the parts of a reply are
         # the words of the front end that reads replies, and live in the plugin.
         expected = {
             "en": ["Table on screen.", "Code on screen.", "Diagram on screen.", "Formula on screen."],
             "ja": ["画面に表があります。", "画面にコードがあります。", "画面に図があります。", "画面に数式があります。"],
             "zh": ["屏幕上有表格。", "屏幕上有代码。", "屏幕上有图表。", "屏幕上有公式。"],
+            "es": ["Tabla en pantalla.", "Código en pantalla.", "Diagrama en pantalla.", "Fórmula en pantalla."],
         }
         for language, labels in expected.items():
             self.assertEqual([cues.label(name, language) for name in cues.LABELS], labels, language)
@@ -36,10 +37,12 @@ class WordsTest(unittest.TestCase):
         self.assertEqual(cues.label("table", "ja-JP"), "画面に表があります。")
         for tag in ("zh", "zh-CN", "zh-Hans"):
             self.assertEqual(cues.label("table", tag), "屏幕上有表格。", tag)
+        for tag in ("es", "es-ES", "es-MX"):
+            self.assertEqual(cues.label("table", tag), "Tabla en pantalla.", tag)
 
     def test_a_language_without_cue_words_gets_no_cues(self):
         # Traditional Chinese is not Simplified: its words are not these.
-        for tag in ("zh-Hant", "zh-TW", "es", "fr", "de", "ko", "ru", "", None):
+        for tag in ("zh-Hant", "zh-TW", "fr", "de", "ko", "ru", "", None):
             for name in cues.LABELS:
                 self.assertEqual(cues.label(name, tag), "", (tag, name))
             for name in cues.HINTS:
@@ -63,6 +66,9 @@ class WordsTest(unittest.TestCase):
             self.assertEqual(cues.duration("en", seconds), expected, seconds)
         self.assertEqual(cues.duration("ja", 130), "、約2分")
         self.assertEqual(cues.duration("zh", 130), "，约2分钟")
+        self.assertEqual(cues.duration("es", 60), ", un minuto")
+        self.assertEqual(cues.duration("es", 130), ", unos 2 minutos")
+        self.assertEqual(cues.duration("es", 720), ", unos 12 minutos")
         # A front end composes its own label: its word, the duration, the stop.
         self.assertEqual("Answer" + cues.duration("en", 130) + ".", "Answer, about two minutes.")
         self.assertEqual("Answer" + cues.duration("en", 59) + ".", "Answer.")
@@ -73,7 +79,9 @@ class WordsTest(unittest.TestCase):
         self.assertEqual(cues.hint("skip", "en"), "Press next twice to skip.")
         self.assertEqual(cues.hint("skip", "ja"), "次へを2回押すと、スキップできます。")
         self.assertEqual(cues.hint("skip", "zh"), "按两次“下一个”可以跳过。")
+        self.assertEqual(cues.hint("skip", "es"), "Pulsa Siguiente dos veces para saltar.")
         self.assertEqual(cues.hint("pause", "en"), "Pause if you want to look.")
+        self.assertEqual(cues.hint("pause", "es"), "Pausa si quieres mirar.")
         for language in ("ja", "zh"):
             self.assertTrue(cues.hint("pause", language))
         self.assertEqual(cues.hint("label", "en"), "")
@@ -87,8 +95,8 @@ class WordsTest(unittest.TestCase):
 
     def test_no_word_carries_a_control_sequence(self):
         everything = []
-        self.assertEqual(sorted(cues.WORDS), ["ja", "zh"])  # English comes from the word list
-        for language in ("en", "ja", "zh"):
+        self.assertEqual(sorted(cues.WORDS), ["es", "ja", "zh"])  # English comes from the word list
+        for language in ("en", "ja", "zh", "es"):
             for name in cues.LABELS + cues.HINTS:
                 everything.append(cues.label(name, language) if name in cues.LABELS else cues.hint(name, language))
             everything.append(cues.duration(language, 400))
@@ -271,8 +279,14 @@ class SegmentsTest(unittest.TestCase):
 
     def test_a_language_without_cue_words_gets_the_plain_text(self):
         text = "La tabla está abajo.\n\n" + self.TABLE + "\nY eso es todo."
+        made = prepare.segments(text, "fr", "fr", self.CONFIG, hint="pause")
+        self.assertEqual(made, [{"text": prepare.prepare(text, "fr", "fr", {})}])
+
+    def test_a_spanish_reading_gets_its_label(self):
+        text = "Mira la tabla.\n\n" + self.TABLE + "\nY eso es todo."
         made = prepare.segments(text, "es", "es", self.CONFIG, hint="pause")
-        self.assertEqual(made, [{"text": prepare.prepare(text, "es", "es", {})}])
+        self.assertEqual(made[1]["text"], "Tabla en pantalla.")
+        self.assertEqual(made[1]["with_hint"], "Tabla en pantalla. Pausa si quieres mirar.")
 
     def test_the_label_is_in_the_language_of_the_voice(self):
         text = "次の表を見てください。\n\n" + self.TABLE + "\n以上です。"
@@ -293,7 +307,8 @@ class SegmentsTest(unittest.TestCase):
         self.assertEqual(prepare.cue("table", "en", hint="pause", after=300),
                          [{"text": "Table on screen.", "cue": True, "hint": "pause", "after": 300,
                            "with_hint": "Table on screen. Pause if you want to look."}])
-        self.assertEqual(prepare.cue("table", "es"), [])
+        self.assertEqual(prepare.cue("table", "fr"), [])
+        self.assertEqual(prepare.cue("table", "es"), [{"text": "Tabla en pantalla.", "cue": True}])
         self.assertEqual(prepare.cue("code", "ja", after=300),
                          [{"text": "画面にコードがあります。", "cue": True, "after": 300}])
 
