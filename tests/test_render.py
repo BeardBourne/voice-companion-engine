@@ -1195,7 +1195,7 @@ class ClauseMarkTest(unittest.TestCase):
             ("Dice: perché sì.", "it"): "Dice, perché sì.",
             ("Тест: проверка.", "ru"): "Тест, проверка.",
             ("완료: 다음", "ko"): "완료, 다음.",
-            ("結果: key: value を表示", "ja"): "結果：key, value を表示。",
+            ("結果: key: value を表示", "ja"): "結果：キー, バリュー を表示。",
         }
         for (source, language), expected in cases.items():
             self.assertEqual(self.say(source, language), expected, (source, language))
@@ -1966,6 +1966,46 @@ class ChineseNumbersTest(unittest.TestCase):
         }
         for (source, language), expected in cases.items():
             self.assertEqual(self.say(source, language), expected, (source, language))
+
+
+class JapaneseWordListTest(unittest.TestCase):
+    """The IT words of the Japanese pack are said in katakana in the prose, as in code marks."""
+
+    def say(self, source):
+        return plain(render.render(source, "ja"))
+
+    def test_a_latin_it_word_in_the_prose_is_said_in_katakana(self):
+        cases = {
+            "エヌピーエム test を実行": "エヌピーエム テスト を実行。",
+            "deploy します": "デプロイ します。",
+            "branch を切ります": "ブランチ を切ります。",
+            "commit して push します": "コミット して プッシュ します。",
+            "JSON を読む": "ジェイソン を読む。",
+            "API を呼ぶ": "エーピーアイ を呼ぶ。",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(self.say(source), expected, source)
+
+    def test_a_lowercase_entry_matches_in_any_case_and_a_capital_one_as_written(self):
+        self.assertEqual(self.say("Tests を実行"), "テスト を実行。")
+        self.assertEqual(self.say("Git を更新"), "ギット を更新。")
+        self.assertEqual(self.say("json を読む"), "json を読む。")
+
+    def test_a_word_in_code_marks_an_address_or_a_path_is_left_to_those_rules(self):
+        self.assertEqual(self.say("`test` を実行"), "テストを実行。")
+        self.assertEqual(self.say("詳しくは https://example.com/test を"), "詳しくは これ を。")
+        self.assertEqual(self.say("src/test.py を修正"), "これ を修正。")
+
+    def test_a_latin_word_that_is_part_of_another_token_stays(self):
+        cases = {
+            "test.py を修正": "test.py を修正。",
+            "test-run を実行": "test-run を実行。",
+            "sha256 で署名": "sha256 で署名。",
+            "tests を実行": "テスト を実行。",
+            "app です": "アプリ です。",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(self.say(source), expected, source)
 
 
 if __name__ == "__main__":

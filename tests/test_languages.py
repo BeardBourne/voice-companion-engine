@@ -96,6 +96,11 @@ class DetectTest(unittest.TestCase):
         self.assertEqual(languages.pack("en")["about"], "")
         self.assertEqual(languages.pack("zh")["range"], "到")
         self.assertEqual(languages.pack("zh-Hant")["range"], "到")
+        # The Japanese pack says about a hundred common IT words in katakana.
+        words = languages.pack("ja")["words"]
+        self.assertGreater(len(words), 90)
+        self.assertEqual(words["deploy"], "デプロイ")
+        self.assertEqual(words["JSON"], "ジェイソン")
         # A language without a pack says nothing of its own.
         self.assertEqual(languages.pack("sw")["code"], "")
         self.assertEqual((languages.pack("sw")["this"], languages.pack("sw")["these"]), ("", ""))

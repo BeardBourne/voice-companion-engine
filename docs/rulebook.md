@@ -186,7 +186,7 @@ differently or skip them. Figures and signs are said in words:
 | Minus | -5度 is マイナス5度. So is the triangle that stands for minus in accounts, when it touches a figure: ▲3.2% is マイナス3.2%. Before a date or a word a triangle is a bullet. In a share price table a white triangle can mean a rise, and there the reading is wrong. |
 | Signs | ㈱ ㎏ ㎡ ℡ ℃ and ms, the money signs $ € ¥, and + are said in words. A numbered item, 1. or ①, is said as its number and a break. A tab, as in a table copied from a page, is a break. |
 | Colon, comma | An ASCII colon or comma followed by a space, next to Japanese, is a break, as the full-width marks are. A time and a ratio keep theirs. Between Latin words it is a comma, as in every language. |
-| Paths, IT words | A path or an address in the prose is left out, as in code: src/auth/session.py is これ, and Japanese text right after it is not taken along. IT words in a plain literal are said in katakana where that is clearer: npm install. |
+| Paths, IT words | A path or an address in the prose is left out, as in code: src/auth/session.py is これ, and Japanese text right after it is not taken along. The pack's IT words are said in katakana in a plain literal and in the prose alike: `npm install` and "test を実行" are エヌピーエム インストール and テスト を実行. A lowercase entry matches in any case, one with capitals (JSON) as written; a word that touches a letter, a figure, a point or a hyphen (test.py, test-run) is not one. |
 
 Spanish has a few rules for figures, because the voices read a comma
 decimal and the unit letters their own way:

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### The IT words of the Japanese pack are said in katakana in the prose too
+
+- "エヌピーエム test を実行" reached the voice with "test" in Latin, which Kyoko
+  reads as English. The pack's list of IT words, until now said in katakana only
+  in a plain literal in code marks, is said in katakana in the prose as well:
+  about a hundred words common in agent replies, from branch and deploy to
+  database and kubernetes, plus the acronyms a reply writes most (API, HTTP,
+  URL, JSON, SQL and the like). A lowercase entry matches its word in any case,
+  an acronym as written.
+- A word that touches a letter, a figure, a point or a hyphen (test.py,
+  test-run, sha256) is no word of the list, and a path or an address is left
+  out before the words run, as it was. Code marks say the words as before.
+- The list is a judgment call: a wrong loanword is worse than Latin text, so it
+  keeps to words a Japanese listener would clearly hear wrong and is easy to
+  trim.
+
 ### Chinese figures: ranges say 到, thousands join, units are said in words
 
 - Between two figures that rise, a range mark now says 到: 3-5, 3~5 and 3〜5
