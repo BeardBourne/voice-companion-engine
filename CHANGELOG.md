@@ -52,6 +52,17 @@ moment every half second, while the MacBook's speakers played it smoothly.
 - A stand-in for PortAudio's ring, which takes one bite at a time and plays
   nothing, shows the old settings leaving a hole in every bite on such a device
   and none with the new ones.
+### A long Japanese or Chinese sentence is made part by part too
+
+- The engine server cut a sentence of more than about 220 characters at a comma, a
+  semicolon or a colon with a space after it. Japanese and Chinese write 、，；：
+  with none, so a long sentence of theirs was made in one go, and 220 of its
+  characters take several times as long to say as 220 Latin ones. The full-width
+  marks end a clause now, with or without a space after them, and a Japanese,
+  Chinese or Korean character counts three against the limit.
+- A part is the sentence as it was written: no space is put between two parts
+  that had none. English is cut as before, and 12,500 and 3,5 stay whole.
+
 ### A hash or a long id in the prose is "this"
 
 - "Commit a1b289a adds the fix; see 123e4567-e89b-12d3-a456-426614174000." reached

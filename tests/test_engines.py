@@ -98,6 +98,37 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(server.plan("It works \u2014 3 tests pass."), [
             ("say", "It works,"), ("pause", server.DASH_PAUSE_MS), ("say", "3 tests pass.")])
 
+    CHINESE_CLAUSE = "这个句子说了很多但是没有说出什么重要的事情"
+
+    def test_a_long_chinese_or_japanese_sentence_is_cut_at_its_full_width_commas(self):
+        # A wide character counts three against the limit, about the time it takes to say, and a
+        # full-width comma ends a clause with no space after it. The pieces are the sentence as written.
+        chinese = "\uff0c".join([self.CHINESE_CLAUSE] * 8) + "\u3002"
+        japanese = "\u3001".join(["この文はかなり長く続きますがあまり多くを言いません"] * 8) + "\u3002"
+        for sentence in (chinese, japanese):
+            steps = server.plan(sentence)
+            self.assertGreater(len(steps), 1, sentence)
+            for kind, text in steps:
+                self.assertEqual(kind, "say")
+                self.assertLessEqual(3 * len(text), server.LONG_PHRASE, text)
+            self.assertEqual("".join(text for _kind, text in steps), sentence)
+        for short in ("这个句子很短，但是有逗号。", "短い文、ですが読点があります。"):
+            self.assertEqual(server.plan(short), [("say", short)])
+
+    def test_a_full_width_semicolon_or_colon_ends_a_clause_and_a_cut_adds_no_space(self):
+        clause = self.CHINESE_CLAUSE
+        sentence = clause + "\uff1b" + clause + "\uff1a" + clause + "\uff0c " + clause + "\u3002"
+        self.assertEqual([text for _kind, text in server.plan(sentence)],
+                         [clause + "\uff1b" + clause + "\uff1a" + clause + "\uff0c", clause + "\u3002"])
+
+    def test_a_comma_inside_a_number_cuts_nothing(self):
+        clause = "this clause goes on for a good while and says rather little"
+        sentence = ", ".join([clause] * 3) + ", with 12,500 rows at 3,5 each and " + clause + "."
+        pieces = [text for _kind, text in server.plan(sentence)]
+        self.assertGreater(len(pieces), 1)
+        self.assertEqual(" ".join(pieces), sentence)
+        self.assertTrue(any("with 12,500 rows at 3,5 each" in piece for piece in pieces), pieces)
+
 
 class ScaleTest(unittest.TestCase):
     def test_the_sound_of_a_quiet_request_is_scaled_sample_by_sample(self):

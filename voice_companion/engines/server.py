@@ -54,9 +54,17 @@ DASH_PAUSE_MS = 220
 FIGURE = re.compile(r"\d")
 # One long sentence would be made in one go: nothing is heard until all of it
 # exists, and nothing newer can be made meanwhile. Past this length a sentence
-# is made part by part, cut where it has a comma.
+# is made part by part, cut where a clause ends.
 LONG_PHRASE = 220
-CLAUSE = re.compile(r"(?<=[,;:])\s+")
+# A clause ends at a comma, a semicolon or a colon with white space after it, so
+# that 12,500 and 3,5 stay whole, and at a full-width one (、，；：), which
+# Japanese and Chinese write with none.
+CLAUSE = re.compile(r"(?<=[,;:])\s+|(?<=[\u3001\uff0c\uff1b\uff1a])\s*")
+# A Japanese, Chinese or Korean character (kana, han, hangul, the full-width
+# forms) takes about as long to say as three Latin ones, so it counts three
+# against LONG_PHRASE: the limit means about the same time in every script.
+WIDE = re.compile(r"[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\ufe30-\ufe4f"
+                  r"\uff00-\uffef\U00020000-\U0003ffff]")
 IDLE_EXIT = float(os.environ.get("VC_ENGINE_IDLE") or "900")
 # A server asked to retire leaves when nothing has happened for this long. The
 # gap between two sentences of one reading is far shorter.
@@ -81,19 +89,30 @@ DEVICE_REFRESH_SECONDS = 3.0
 MAC_LATENCY_SECONDS = 0.1
 
 
+def _spoken_length(text):
+    """The length of text as LONG_PHRASE counts it: a wide character is three."""
+    return len(text) + 2 * len(WIDE.findall(text))
+
+
 def _parts(phrase):
-    """Cut a long phrase at its commas into pieces that are quick to make."""
-    if len(phrase) <= LONG_PHRASE:
+    """Cut a long phrase where its clauses end into pieces that are quick to make.
+
+    Each piece is the phrase as it was written; the white space at a cut is no
+    piece's, and none is added where there was none.
+    """
+    if _spoken_length(phrase) <= LONG_PHRASE:
         return [phrase]
-    pieces, current = [], ""
-    for clause in CLAUSE.split(phrase):
-        if current and len(current) + 1 + len(clause) > LONG_PHRASE:
-            pieces.append(current)
-            current = clause
-        else:
-            current = (current + " " + clause).strip()
-    if current:
-        pieces.append(current)
+    pieces = []
+    start = end = 0  # the piece being made is phrase[start:end]
+    clause = 0  # where the next clause starts
+    for cut in list(CLAUSE.finditer(phrase)) + [None]:
+        stop, after = (cut.start(), cut.end()) if cut else (len(phrase), len(phrase))
+        if end > start and _spoken_length(phrase[start:stop]) > LONG_PHRASE:
+            pieces.append(phrase[start:end])
+            start = clause
+        end, clause = stop, after
+    if end > start:
+        pieces.append(phrase[start:end])
     return pieces
 
 
