@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Piper learns a Spanish voice, Davefx
+
+- Piper spoke English only. The table now holds es_ES-davefx-medium, a Spanish
+  voice pinned by revision, size and SHA-256 like the others, and a Spanish
+  text gets it by default once Piper is installed. An installed engine adds
+  it alone with `vc setup piper`.
+- Its gain is measured with the same script as the English voices: its speech
+  reads 3.0 dB louder than Lessac, so the gain is -3.0 dB, which keeps its
+  peak, at -0.2 dBFS without the gain, safely below full scale.
+
 ### Spanish readings get their cues
 
 - A Spanish reading said nothing of its own after a block: the labels, the two

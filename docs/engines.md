@@ -159,9 +159,10 @@ recordings of the voices that come with macOS.
 
 ## Languages
 
-Piper offers three English voices in this copy: Lessac (American), Alba (a
+Piper offers four voices in this copy: Lessac (American), Alba (a
 Scottish speaker) and Cori (an English one), a pair of British voices that
-differ a little, for the voice of all and the voice of other sessions. Each
+differ a little, for the voice of all and the voice of other sessions, and
+Davefx, the voice a Spanish text gets. Each
 has its own license, named in its MODEL_CARD: Alba's recordings are the Alba
 speech corpus of the University of Edinburgh, and Cori's are those of Cori
 Samuel, a LibriVox reader, in NVIDIA's Hi-Fi TTS dataset, both CC BY 4.0. Its
