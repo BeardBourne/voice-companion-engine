@@ -1287,8 +1287,11 @@ def add_pauses(text, stop=".", ends=".!?"):
 # stands before it (3 - 5, $20 - $5: a range or a subtraction) or it is a single hyphen (n - 1
 # may be a minus, and a sign is never changed). The figure may be anywhere in the word next to
 # the dash. After "this" and its pause the comma comes before the pause, as it does where the
-# comma is written. A dash that opens a line or follows a stop parts nothing and is left alone.
+# comma is written. A dash that opens a line or follows a stop parts nothing and is left alone,
+# also where a closing quote or bracket stands after the stop: a quote and its source,
+# "Great value." \u2014 Dana. A comma there would follow the stop.
 _ENDS_OR_PAUSES = re.escape(_AFTER_COMMA) + "\u2026"  # marks after which, or before which, a dash parts nothing
+_STOP_CLOSED_RE = re.compile("[.!?\u2026\u3002\uff01\uff1f][\"'\u201d\u2019\u00bb)\u300d\u300f\uff09]+$")
 _CLAUSE_RE = re.compile(
     r"(?P<reference>&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);)"
     r"|(?<![ \t])[ \t]*(?P<semicolon>;)(?=\s|$)"
@@ -1309,8 +1312,10 @@ def _word_before(text, end):
 
 
 def _dash_stays(match):
-    """True for a dash that is a range, a subtraction or a minus: see above."""
+    """True for a dash that parts nothing, or is a range, a subtraction or a minus: see above."""
     text = match.string
+    if _STOP_CLOSED_RE.search(text[max(0, match.start() - 8):match.start()]):
+        return True
     if not _FIGURE_RE.search(_WORD_AFTER_RE.match(text, match.end()).group(0)):
         return False
     return match.group("dash") == "-" or bool(_FIGURE_RE.search(_word_before(text, match.start())))

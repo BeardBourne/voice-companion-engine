@@ -1257,8 +1257,11 @@ class ClauseMarkTest(unittest.TestCase):
             self.assertEqual(self.say(source), source, source)
         for source in ("A well-known fix.", "It is -3 degrees.", "Pages 10-12 here.", "GPT-4 works."):
             self.assertEqual(self.say(source), source, source)
-        # A dash that opens a line or follows a stop parts nothing.
-        self.assertEqual(self.say("Done. \u2014 Next."), "Done. \u2014 Next.")
+        # A dash that opens a line or follows a stop parts nothing, also with a closing quote or bracket
+        # after the stop: a quote and its source.
+        for source in ("Done. \u2014 Next.", "\u201cGreat value.\u201d \u2014 Dana, 5 stars.",
+                       "\"It works!\" \u2014 the tester.", "Great value for \u00a334.99.\" \u2014 Dana, 5 stars."):
+            self.assertEqual(self.say(source), source, source)
 
     def test_a_dash_with_spaces_follows_the_same_rule_in_another_language(self):
         cases = {

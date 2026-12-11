@@ -51,9 +51,10 @@ _LETTER_HINTS = (
     ("es", "ñ¿¡"), ("pt", "ãõ"), ("de", "ßäöü"), ("fr", "œêèàùâîôûë"), ("it", "ìò"),
 )
 _MIN_FUNCTION_WORDS = 3
-# A short text has too few words for that: "Le test est vert." holds two. Two function words
-# of one language and none of English's decide it, so a single word (Los Angeles) or a letter
-# (Müller's) never takes an English sentence to another language.
+# A short text has too few words for that: "Le test est vert." holds two. Two different
+# function words of one language and none of English's decide it, so a single word (Los
+# Angeles), a word said twice (Come, come.) or a letter (Müller's) never takes an English
+# sentence to another language.
 _MIN_SHORT_TEXT_WORDS = 2
 
 
@@ -70,10 +71,12 @@ def _latin(prose):
     if not words:
         return DEFAULT
     found = {language: 0 for language in _FUNCTION_WORDS}  # function words only
+    different = {language: set() for language in _FUNCTION_WORDS}  # each one once
     for word in words:
         for language, known in _FUNCTION_WORDS.items():
             if word in known:
                 found[language] += 1
+                different[language].add(word)
     scores = dict(found)
     lowered = prose.lower()
     for language, letters in _LETTER_HINTS:
@@ -84,7 +87,7 @@ def _latin(prose):
     if best != DEFAULT and scores[best] >= _MIN_FUNCTION_WORDS and scores[best] > scores[DEFAULT]:
         return best
     if not found[DEFAULT]:
-        short = [language for language in found if found[language] >= _MIN_SHORT_TEXT_WORDS]
+        short = [language for language in different if len(different[language]) >= _MIN_SHORT_TEXT_WORDS]
         if short:
             return max(short, key=lambda language: scores[language])
     return DEFAULT

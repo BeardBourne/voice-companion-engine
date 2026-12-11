@@ -91,7 +91,8 @@ stop, so the voice does not hang on a comma before the label of the block.
 | `12:30`, `16:9`, a;b, well-known, -3, 3 - 5, $20 - $5, n - 1, a range with an en dash, &copy; | as written |
 
 Not touched: a mark with no space after it, a full-width one, the semicolon of a
-character reference, a dash that opens a line or follows a stop, and a dash with a
+character reference, a dash that opens a line or follows a stop (also after a closing
+quote: "Great value." — Dana), and a dash with a
 figure after it and one before it (3 - 5, $20 - $5: a range or a subtraction) or a
 hyphen with a figure after it (n - 1 may be a minus). A semicolon that ends the text
 is its full stop. A bracket or a bullet takes one pause from a voice whatever it is:
@@ -158,9 +159,9 @@ phrase pack in [`voice_companion/languages.py`](../voice_companion/languages.py)
 language without a pack gets a pause instead of an English phrase, because an
 English phrase read by a Japanese voice helps nobody. The language is found from the
 text alone: its script, and in the Latin script the short common words of each
-language, whole words only. Two of them and none of English's are enough for a short
-text ("Le test est vert." is French); one word or one letter is not (Los Angeles,
-Müller's). To add a language, add its pack and a detection test in
+language, whole words only. Two different ones and none of English's are enough for a
+short text ("Le test est vert." is French); one word, a word said twice or one letter
+is not (Los Angeles, "Come, come.", Müller's). To add a language, add its pack and a detection test in
 `tests/test_languages.py`.
 
 | Every language | Rule |

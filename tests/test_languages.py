@@ -74,6 +74,12 @@ class DetectTest(unittest.TestCase):
                      "Tests pass.", "Fix el bug.", "De test is groen."):
             self.assertEqual(languages.detect(text), "en", text)
 
+    def test_a_word_said_twice_is_one_word(self):
+        # English words that are function words elsewhere: y, come, do, die, con.
+        for text in ("Set y = x + y", "Come, come.", "Do push, do merge.", "Processes die, die again.",
+                     "Con man, con job."):
+            self.assertEqual(languages.detect(text), "en", text)
+
     def test_only_a_whole_word_counts(self):
         # The letters of y_i, or of ce inside a digest, are no word of Spanish or French.
         for text in ("$$\\sum_{i=1}^{n} (y_i - \\hat{y}_i)^2$$",

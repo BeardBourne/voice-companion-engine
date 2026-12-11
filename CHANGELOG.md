@@ -2,6 +2,73 @@
 
 ## Unreleased
 
+### A long Japanese or Chinese sentence is made part by part too
+
+- The engine server cut a sentence of more than about 220 characters at a comma, a
+  semicolon or a colon with a space after it. Japanese and Chinese write 、，；：
+  with none, so a long sentence of theirs was made in one go, and 220 of its
+  characters take several times as long to say as 220 Latin ones. The full-width
+  marks end a clause now, with or without a space after them, and a Japanese,
+  Chinese or Korean character counts three against the limit.
+- A part is the sentence as it was written: no space is put between two parts
+  that had none. English is cut as before, and 12,500 and 3,5 stay whole.
+
+### A hash or a long id in the prose is "this"
+
+- "Commit a1b289a adds the fix; see 123e4567-e89b-12d3-a456-426614174000." reached
+  the voice character by character. A hash or a long id that stands alone in the
+  prose is left out now, as an address or a path is: "Commit this adds the fix, see
+  this." Several in a row are "these", and the word before gives way as it does
+  there. In code marks such a literal was "this" already.
+- Three shapes: seven or more hex characters that change between a letter and a
+  figure at least twice (a1b289a, a digest), a UUID, and twenty or more letters,
+  figures, `_` and `-` that change between a letter and a figure at least four
+  times (the id of a call, a key).
+- What a word or a word joined to a number can be stays as it was: ed25519,
+  deadbeef, 20261212, sha256sum, x86_64, 1080p, utf8mb4, a phone number, a date,
+  a version. Every language follows the rule, as it does for addresses.
+
+### A number with two or more points says "point" in the prose too
+
+- v2.4.1, 10.15.7 and 192.168.1.10 in the prose were left to the voice, and each
+  engine read them its own way. They say "point" between their parts now, as a
+  literal in code marks does: "v 2 point 4 point 1", "python 3 point 12 point 1".
+  A stop after one is still the stop. A decimal (3.14), a time and a ratio are as
+  they were, and so is what is left out as "this".
+- Chinese says 点 between the parts, as Japanese does (點 in Traditional
+  Chinese), from a new word of the pack, `point`. A pack without one leaves the
+  points to the voice: Spanish writes the thousands of a number with points.
+
+### A dash with spaces is a comma beside a figure too
+
+- A dash with spaces around it (` - `, ` -- `, an en dash, an em dash) was a comma
+  only between two letters, so "Step 1 - install the tool." and "It failed — 3
+  tests are red." reached the voice with the dash. It is a comma now unless a figure
+  follows it and either a figure stands before it (3 - 5, $20 - $5: a range or a
+  subtraction) or it is a single hyphen (n - 1 may be a minus). A figure on one
+  side only is no range: "Step 1, install the tool."
+- After "this" the comma comes before its pause, as it does where the comma is
+  written: "See `src/x.py` — the fix is there." is "See this, the fix is there."
+- A dash after a stop parts nothing and stays, also with a closing quote between
+  them, as in a quote and its source: "Great value." — Dana.
+- Other languages take the same rule where it reaches them, the en dash; a hyphen
+  or an em dash with spaces was a pause there already.
+- The engine server no longer cuts a phrase at a dash between two figures, so 3 – 5
+  is said in one go.
+
+### A short text in another language is read in it
+
+- A text in the Latin script was English unless it held three common words of
+  another language. A short one now needs two different ones, and none of
+  English's: "Edita el archivo `config.json` y ejecuta `npm test`." is Spanish and
+  "Le test est vert." French. One such word ("Los Angeles timezone fixed."), a word
+  said twice ("Come, come.") or a letter ("Müller's fix merged.") still leaves a
+  text English.
+- Only whole words count: the letters of `y_i` in a formula, or of a hex digest,
+  are no word of any language.
+- The tests of language detection run again; the other tests of other languages
+  stay skipped.
+
 ### The Play key reads the selection in the reader app
 
 The owner asked for the media Play key to start a reading in the reader app,
@@ -52,70 +119,6 @@ moment every half second, while the MacBook's speakers played it smoothly.
 - A stand-in for PortAudio's ring, which takes one bite at a time and plays
   nothing, shows the old settings leaving a hole in every bite on such a device
   and none with the new ones.
-### A long Japanese or Chinese sentence is made part by part too
-
-- The engine server cut a sentence of more than about 220 characters at a comma, a
-  semicolon or a colon with a space after it. Japanese and Chinese write 、，；：
-  with none, so a long sentence of theirs was made in one go, and 220 of its
-  characters take several times as long to say as 220 Latin ones. The full-width
-  marks end a clause now, with or without a space after them, and a Japanese,
-  Chinese or Korean character counts three against the limit.
-- A part is the sentence as it was written: no space is put between two parts
-  that had none. English is cut as before, and 12,500 and 3,5 stay whole.
-
-### A hash or a long id in the prose is "this"
-
-- "Commit a1b289a adds the fix; see 123e4567-e89b-12d3-a456-426614174000." reached
-  the voice character by character. A hash or a long id that stands alone in the
-  prose is left out now, as an address or a path is: "Commit this adds the fix, see
-  this." Several in a row are "these", and the word before gives way as it does
-  there. In code marks such a literal was "this" already.
-- Three shapes: seven or more hex characters that change between a letter and a
-  figure at least twice (a1b289a, a digest), a UUID, and twenty or more letters,
-  figures, `_` and `-` that change between a letter and a figure at least four
-  times (the id of a call, a key).
-- What a word or a word joined to a number can be stays as it was: ed25519,
-  deadbeef, 20261212, sha256sum, x86_64, 1080p, utf8mb4, a phone number, a date,
-  a version. Every language follows the rule, as it does for addresses.
-
-### A number with two or more points says "point" in the prose too
-
-- v2.4.1, 10.15.7 and 192.168.1.10 in the prose were left to the voice, and each
-  engine read them its own way. They say "point" between their parts now, as a
-  literal in code marks does: "v 2 point 4 point 1", "python 3 point 12 point 1".
-  A stop after one is still the stop. A decimal (3.14), a time and a ratio are as
-  they were, and so is what is left out as "this".
-- Chinese says 点 between the parts, as Japanese does (點 in Traditional
-  Chinese), from a new word of the pack, `point`. A pack without one leaves the
-  points to the voice: Spanish writes the thousands of a number with points.
-
-### A dash with spaces is a comma beside a figure too
-
-- A dash with spaces around it (` - `, ` -- `, an en dash, an em dash) was a comma
-  only between two letters, so "Step 1 - install the tool." and "It failed — 3
-  tests are red." reached the voice with the dash. It is a comma now unless a figure
-  follows it and either a figure stands before it (3 - 5, $20 - $5: a range or a
-  subtraction) or it is a single hyphen (n - 1 may be a minus). A figure on one
-  side only is no range: "Step 1, install the tool."
-- After "this" the comma comes before its pause, as it does where the comma is
-  written: "See `src/x.py` — the fix is there." is "See this, the fix is there."
-- Other languages take the same rule where it reaches them, the en dash; a hyphen
-  or an em dash with spaces was a pause there already.
-- The engine server no longer cuts a phrase at a dash between two figures, so 3 – 5
-  is said in one go.
-
-### A short text in another language is read in it
-
-- A text in the Latin script was English unless it held three common words of
-  another language. A short one now needs two, and none of English's: "Edita el
-  archivo `config.json` y ejecuta `npm test`." is Spanish and "Le test est vert."
-  French. One such word ("Los Angeles timezone fixed.") or a letter ("Müller's fix
-  merged.") still leaves a text English.
-- Only whole words count: the letters of `y_i` in a formula, or of a hex digest,
-  are no word of any language.
-- The tests of language detection run again; the other tests of other languages
-  stay skipped.
-
 ### The reader app can pause, step and change the speed
 
 For the reader app's small floating controller: back, pause, forward and speed.
