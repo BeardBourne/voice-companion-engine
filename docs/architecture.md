@@ -335,17 +335,18 @@ input and on standard output, each flushed at once. It starts no controller and 
 before the first `read`.
 
 ```text
-{"cmd":"hello","client":"reader-mac","version":"0.1"}
+{"cmd":"hello","client":"reader-mac","version":"0.1","keys":["play"]}
     ->  {"event":"hello","engine":"0.1.0","protocol":6,"commands":[...],"rate":204,"rates":[90,400]}
 {"cmd":"read","batch":1,"language":null,"rate":null,"sentences":[{"id":1,"text":"First."},{"id":2,"text":"Second."}]}
 {"cmd":"append","batch":2,"sentences":[{"id":3,"text":"Third."}]}
 {"cmd":"pause"}   {"cmd":"resume"}   {"cmd":"toggle"}
 {"cmd":"back"}    {"cmd":"forward"}  {"cmd":"rate","rate":250}
-{"cmd":"stop"}    {"cmd":"quit"}
+{"cmd":"pass"}    {"cmd":"stop"}     {"cmd":"quit"}
 
 {"event":"sentence","id":2}      the voice has started sentence 2, also after a key moved it there
 {"event":"paused"}   {"event":"resumed"}
 {"event":"rate","rate":250}      the speed of this bridge's readings from now on
+{"event":"play"}                 Play was pressed with nothing to read: read the selection, or pass
 {"event":"finished"}             everything handed over so far has been spoken
 {"event":"stopped","reason":"stop"|"interrupted"|"replaced"|"off"}
 {"event":"error","message":"..."}
@@ -364,6 +365,22 @@ before the first `read`.
   is the speed of that reading; null or none is the speed of the setting. A speed is held
   to the range. The events that follow come from the looks, as for a key: `paused`,
   `resumed`, `sentence`. Without a reading going on, each of these is an `error`.
+- **The Play key, with nothing to read.** A front end that names `"keys": ["play"]` in its
+  `hello` takes the Play key whenever the voice has nothing to read, so that Play reads
+  what the user selected, as the front end's own shortcut does. Its bridge listens on a
+  datagram socket of its own and leaves an entry beside it in `readers/` in the state
+  folder (readers.py). A controller told `resume` or `toggle` with nothing playing,
+  paused or waiting sends the key there, to the newest such bridge, and does nothing
+  else; the bridge writes `play`. The front end reads its selection with a `read`, or
+  answers `pass` when nothing is selected; the bridge then tells the controller
+  `passed`, and Play does what it does without a reader: it reads the reply the last
+  ping announced. A front end that does not answer loses that press. Only the name of
+  the key and the session are sent, never text. A later `hello` changes the keys, and
+  one without `keys` takes none. The key reaches the engine only while its Now Playing
+  helper is the app that macOS sends the media keys to: after music or a video played
+  in another app, Play goes there, and the front end's own shortcut is the way to start.
+  An older controller never sends `play`, and an older bridge ignores `keys`: Play then
+  does what it did.
 
 - **How it reads.** Each sentence goes through `prepare` as plain text and is a segment of
   its own with its id as the `source`. A sentence the rules leave nothing to say of is
@@ -589,7 +606,8 @@ client.enqueue(owner, line, reading_id, voice, rate, kind="ping",
 
 - **Play with nothing to take up reads the reply the last ping announced**,
   whichever session it came from: `resume` or `toggle` when nothing plays, nothing
-  is paused and nothing waits. A ping announces its reply when it starts to be
+  is paused and nothing waits, and no reader front end takes the key (see the reader
+  bridge: one that does reads the selection, and hands the key back when there is none). A ping announces its reply when it starts to be
   said; one that was dropped before that announced nothing. The merged line ("Two
   more sessions finished.") announces the reply of the newest ping it took in. The
   reply is read as a final reply is, in the voice of the ping, but live: it belongs

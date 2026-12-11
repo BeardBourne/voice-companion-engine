@@ -460,6 +460,98 @@ class SteeringTest(BridgeCase):
         self.assertEqual((event["event"], event.get("cmd")), ("error", "rate"))
 
 
+class PlayKeyTest(BridgeCase):
+    """Play pressed with nothing to read goes to a front end that takes the key (readers.py)."""
+
+    SLEEP = "0.1"
+
+    def readers(self):
+        folder = os.path.join(self.home, "readers")
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+    def idle_controller_with_a_ping(self):
+        """A controller with nothing to read, and a ping that announced a reply: Play reads that reply without a reader."""
+        self.first_reading_of_another_front_end(SESSION, "first", "A first reply.")  # starts the controller
+        self.control({"cmd": "enqueue", "kind": "ping", "text": "Alpha replied: done.", "reading_id": "p1",
+                      "voice": support.VOICE, "rate": 204,
+                      "reply": {"reading_id": "reply-p1", "text": "The whole reply.", "language": "en"}})
+        self.wait_spoken("Alpha replied: done.")
+        self.assertTrue(support.wait_until(lambda: not self.control({"cmd": "status"})["playing"], 5))
+
+    def test_a_front_end_that_takes_play_says_so_in_its_hello(self):
+        front = self.start()
+        front.send({"cmd": "hello", "client": "test", "keys": ["play", "eject"]})
+        hello = front.get()
+        self.assertIn("pass", hello["commands"])
+        self.assertEqual(self.readers(), ["%d.json" % front.proc.pid, "%d.sock" % front.proc.pid])
+        with open(os.path.join(self.home, "readers", "%d.json" % front.proc.pid), encoding="utf-8") as handle:
+            entry = json.load(handle)
+        self.assertEqual(entry["keys"], ["play"])  # keys it cannot take are left out
+        front.send({"cmd": "hello", "client": "test"})  # a later hello without keys takes none
+        front.get()
+        self.assertEqual(self.readers(), [])
+
+    def test_play_with_nothing_to_read_is_handed_to_the_front_end_which_reads(self):
+        front = self.start()
+        front.send({"cmd": "hello", "client": "test", "keys": ["play"]})
+        front.get()
+        self.idle_controller_with_a_ping()
+        self.control({"cmd": "toggle"})  # the Play key
+        front.expect({"event": "play"})
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0), spoke(1), FINISHED)
+        self.assertNotIn("The whole reply.", self.spoken())
+
+    def test_pass_hands_the_key_back(self):
+        front = self.start()
+        front.send({"cmd": "hello", "client": "test", "keys": ["play"]})
+        front.get()
+        self.idle_controller_with_a_ping()
+        self.control({"cmd": "resume"})
+        front.expect({"event": "play"})
+        front.send({"cmd": "pass"})
+        self.wait_spoken("The whole reply.")
+        front.quiet(0.5)  # nothing to say about it: the reply is another front end's
+
+    def test_a_pass_with_no_play_before_it_does_nothing(self):
+        front = self.start()
+        front.send({"cmd": "hello", "client": "test", "keys": ["play"]})
+        front.get()
+        self.idle_controller_with_a_ping()
+        front.send({"cmd": "pass"})
+        front.quiet(0.5)
+        self.assertNotIn("The whole reply.", self.spoken())
+
+    def test_without_keys_play_does_what_it_did(self):
+        front = self.start()
+        front.send({"cmd": "hello", "client": "test"})
+        front.get()
+        self.assertEqual(self.readers(), [])
+        self.idle_controller_with_a_ping()
+        self.control({"cmd": "resume"})
+        self.wait_spoken("The whole reply.")
+        front.quiet(0.5)
+
+    def test_play_while_the_front_end_reads_is_the_key_as_ever(self):
+        front = self.start()
+        front.send({"cmd": "hello", "client": "test", "keys": ["play"]})
+        front.get()
+        front.send(read(1, 0, 1, 2))
+        front.expect(spoke(0))
+        self.control({"cmd": "toggle"})  # pauses the reading
+        front.expect({"event": "paused"})
+        self.control({"cmd": "toggle"})
+        front.expect({"event": "resumed"})
+
+    def test_a_bridge_that_ends_takes_its_entry_and_socket_away(self):
+        front = self.start()
+        front.send({"cmd": "hello", "client": "test", "keys": ["play"]})
+        front.get()
+        self.assertEqual(len(self.readers()), 2)
+        self.assertEqual(front.finish(), 0)
+        self.assertEqual(self.readers(), [])
+
+
 class StopTest(BridgeCase):
     SLEEP = "30"
 

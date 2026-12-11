@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### The Play key reads the selection in the reader app
+
+The owner asked for the media Play key to start a reading in the reader app,
+in place of its shortcut.
+
+- A front end of the bridge can take the Play key for the times the voice has
+  nothing to read: it names `"keys": ["play"]` in its `hello`. Then Play,
+  pressed with nothing playing, paused or waiting, is handed to it (the event
+  `play`) instead of being done here. It reads what the user selected, or
+  answers `pass` when nothing is selected, and Play does what it did before:
+  it reads the reply the last ping announced.
+- The bridge listens for the key on a datagram socket of its own and leaves an
+  entry in `readers/` of the state folder, so that the controller of any
+  session finds it. Only the name of the key and the session are sent. A
+  bridge that ends removes both; a controller removes those of a bridge that
+  was killed.
+- While a microphone holds speech back, Play with a reader front end listening
+  wins over the hold, as it does when there is a reply to read.
+- The key reaches the engine only while its Now Playing helper is the app that
+  macOS sends the media keys to. After music or a video played in another app,
+  Play goes there, and the front end's own shortcut starts a reading.
+- An older controller never hands the key over, and an older bridge ignores
+  `keys`: Play then does what it did.
+
 ### No gap every half second on Bluetooth headphones
 
 The owner's report: on Bluetooth headphones the Piper voice stopped for a

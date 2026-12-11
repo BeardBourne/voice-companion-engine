@@ -13,6 +13,7 @@ The controller runs with the gated stand-in for `say` of test_priorities: nothin
 """
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -338,6 +339,135 @@ class HoldTest(PingCase):
         self.assertTrue(wait_until(lambda: self.request({"cmd": "status"})["held"], timeout=5))
         self.request({"cmd": "resume"})
         wait_for(self.say_log, "The whole reply.")
+        os.unlink(self.mic_file)
+        self.quiet()
+
+
+class ReaderKeyCase(PingCase):
+    """Play with nothing to read goes to a reader front end that takes the key (readers.py).
+
+    The test plays the bridge: it leaves an entry in readers/ and listens on the socket the entry names.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.folder = os.path.join(self.home_dir, "readers")
+        os.makedirs(self.folder, mode=0o700, exist_ok=True)
+        self.socket_path = os.path.join(self.folder, "%d.sock" % os.getpid())
+        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.listener.bind(self.socket_path)
+        self.listener.settimeout(3)
+        self.entry = os.path.join(self.folder, "%d.json" % os.getpid())
+        self.register(os.getpid(), self.socket_path, ["play"])
+
+    def tearDown(self):
+        self.listener.close()
+        super().tearDown()
+
+    def register(self, pid, path, keys, at=None):
+        with open(os.path.join(self.folder, "%d.json" % pid), "w", encoding="utf-8") as handle:
+            json.dump({"pid": pid, "socket": path, "keys": keys, "at": at or time.time()}, handle)
+
+    def handed(self):
+        """The key a controller handed over, as the bridge would read it."""
+        return json.loads(self.listener.recv(4096).decode("utf-8"))
+
+
+class ReaderKeyTest(ReaderKeyCase):
+    def test_play_with_nothing_to_read_goes_to_the_reader_and_nothing_else_plays(self):
+        self.ping("g", "Engine replied: done.", reply="The whole reply.")
+        self.quiet()
+        self.request({"cmd": "resume"})
+        self.assertEqual(self.handed(), {"key": "play", "session": "test"})
+        self.quiet()
+        self.assertEqual(self.said(), ["Engine replied: done."])  # the reply the ping announced is not read
+        self.request({"cmd": "toggle"})  # the key as most keyboards send it
+        self.assertEqual(self.handed()["key"], "play")
+
+    def test_passed_reads_the_reply_the_ping_announced(self):
+        self.ping("g", "Engine replied: done.", reply="The whole reply.")
+        self.quiet()
+        self.request({"cmd": "resume"})
+        self.handed()
+        self.request({"cmd": "passed", "key": "play"})
+        self.quiet()
+        self.assertEqual(self.said(), ["Engine replied: done.", "The whole reply."])
+
+    def test_passed_leaves_what_started_in_the_meantime_alone(self):
+        self.ping("g", "Engine replied: done.", reply="The whole reply.")
+        self.quiet()
+        self.request({"cmd": "resume"})
+        self.handed()
+        self.add("f", "A reply that came first.")
+        wait_for(self.say_log, "A reply that came first.")
+        self.request({"cmd": "passed", "key": "play"})
+        self.quiet()
+        self.assertNotIn("The whole reply.", self.said())
+
+    def test_play_with_something_paused_takes_it_up_and_asks_nobody(self):
+        self.add("f", "One sentence. Two sentences.")
+        wait_for(self.say_log, "One sentence.")
+        self.request({"cmd": "pause"})
+        self.request({"cmd": "resume"})
+        self.listener.settimeout(0.5)
+        with self.assertRaises(socket.timeout):
+            self.listener.recv(4096)
+        self.quiet()
+
+    def test_a_reader_that_is_gone_is_forgotten_and_play_does_what_it_did(self):
+        self.listener.close()
+        os.unlink(self.socket_path)  # nobody listens there any more
+        self.ping("g", "Engine replied: done.", reply="The whole reply.")
+        self.quiet()
+        self.request({"cmd": "resume"})
+        self.quiet()
+        self.assertEqual(self.said(), ["Engine replied: done.", "The whole reply."])
+        self.assertFalse(os.path.exists(self.entry))
+
+    def test_the_entry_of_a_process_that_ended_is_removed(self):
+        os.unlink(self.entry)
+        gone = os.path.join(self.folder, "999999.json")
+        self.register(999999, self.socket_path, ["play"])  # no such process
+        self.ping("g", "Engine replied: done.", reply="The whole reply.")
+        self.quiet()
+        self.request({"cmd": "resume"})
+        self.quiet()
+        self.assertIn("The whole reply.", self.said())
+        self.assertFalse(os.path.exists(gone))
+
+    def test_the_newest_reader_is_asked(self):
+        older = os.path.join(self.dir, "older.sock")
+        other = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        other.bind(older)
+        other.settimeout(0.5)
+        try:
+            self.register(os.getppid(), older, ["play"], at=time.time() - 60)
+            self.request({"cmd": "resume"})
+            self.assertEqual(self.handed()["key"], "play")
+            with self.assertRaises(socket.timeout):
+                other.recv(4096)
+        finally:
+            other.close()
+
+    def test_the_switch_off_asks_nobody(self):
+        self.request({"cmd": "off"})
+        self.request({"cmd": "resume"})
+        self.listener.settimeout(0.5)
+        with self.assertRaises(socket.timeout):
+            self.listener.recv(4096)
+
+
+class ReaderKeyHoldTest(ReaderKeyCase):
+    EXTRA_ENV = {"VC_MIC_FIRST_LOOK": "0"}  # a microphone in use is found at once
+
+    def test_play_wins_over_a_microphone_hold_when_a_reader_takes_it(self):
+        with open(self.mic_file, "w", encoding="utf-8") as handle:
+            handle.write("input running\n")
+        self.add("x", "Held back.", "prompt")  # a look at the microphone: it is in use
+        self.assertTrue(wait_until(lambda: self.request({"cmd": "status"})["held"], timeout=5))
+        self.request({"cmd": "resume"})
+        self.assertEqual(self.handed()["key"], "play")
+        self.assertFalse(self.request({"cmd": "status"})["held"])
         os.unlink(self.mic_file)
         self.quiet()
 
