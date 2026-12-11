@@ -178,6 +178,11 @@ class PlayerCase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.module = FakeModule()
+        # The Mac's default output is the stand-in's, so no test reads the
+        # hardware, and a move is told by patching it for a moment.
+        uid = mock.patch.object(server, "_default_output_uid", return_value="uid-test")
+        uid.start()
+        self.addCleanup(uid.stop)
 
     def player(self, settings=(0, server.MAC_LATENCY_SECONDS), module=None, rate=RATE):
         """A player opened with these stream settings; the Mac's unless a test says otherwise."""
@@ -365,6 +370,77 @@ class OpeningTest(PlayerCase):
         self.assertNotIn("latency", stream.kwargs)
         # The buffer, the block the device took last, and a moment.
         self.assertAlmostEqual(player.ahead, (stream.ring + 11025) / float(RATE) + 0.05)
+
+
+class MovedOutputTest(PlayerCase):
+    def test_the_player_remembers_the_output_it_opened_on(self):
+        player = self.player()
+        self.assertFalse(player.moved())  # the default is the one it opened on
+        with mock.patch.object(server, "_default_output_uid", return_value="uid-headphones"):
+            self.assertTrue(player.moved())  # the user has picked another output
+
+    def test_a_mac_that_cannot_say_never_moves_a_reading(self):
+        with mock.patch.object(server, "_default_output_uid", return_value=None):
+            player = self.player()
+            self.assertFalse(player.moved())
+
+
+class _MovablePlayer(server._NullPlayer):
+    """A stand-in output that says when the user changed the default device."""
+
+    def __init__(self, rate):
+        super().__init__(rate)
+        self.changed = False
+        self.closed = 0
+
+    def moved(self):
+        return self.changed
+
+    def close(self):
+        self.closed += 1
+
+
+class _FollowingSink:
+    def __init__(self):
+        self.opens = []  # (rate, refresh) of each output opened
+        self.players = []
+
+    def open(self, rate, refresh=False):
+        player = _MovablePlayer(rate)
+        self.opens.append((rate, refresh))
+        self.players.append(player)
+        return player
+
+
+class FollowingTest(PlayerCase):
+    def test_a_changed_default_is_replaced_before_the_next_piece(self):
+        sink = _FollowingSink()
+        engine = server.Server("fake", server.FakeBackend(), sink)
+        first = engine._player(RATE)
+        self.assertIs(engine._player(RATE), first)  # kept while the default stays
+        first.changed = True
+        second = engine._player(RATE)
+        self.assertIsNot(second, first)
+        self.assertEqual(first.closed, 1)
+        # The device list is read again for the new output, so a headset that
+        # has just been connected is known to PortAudio.
+        self.assertEqual(sink.opens, [(RATE, False), (RATE, True)])
+        engine._drop_player()
+        self.assertEqual(second.closed, 1)
+
+
+class DeviceSinkTest(PlayerCase):
+    def test_a_changed_default_reads_the_device_list_again_at_once(self):
+        module = mock.Mock()
+        module.OutputStream.side_effect = lambda **kwargs: FakeStream(**kwargs)
+        with mock.patch.dict(sys.modules, {"sounddevice": module}):
+            sink = server.DeviceSink()
+        first = sink.open(RATE)
+        self.assertEqual(module._terminate.call_count, 0)  # the list was read a moment ago
+        first.close()
+        second = sink.open(RATE, refresh=True)  # the player it replaces found the default moved
+        self.assertEqual((module._terminate.call_count, module._initialize.call_count), (1, 1))
+        second.close()
 
 
 class RingTest(PlayerCase):

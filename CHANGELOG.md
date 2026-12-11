@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### The voice follows you to headphones turned on in the middle of a reading
+
+The owner's report: a reading kept playing on the speakers after Bluetooth
+headphones were turned on, because it had started before they became the
+Mac's output, and the quiet spell at its end was its first chance to move.
+
+- Between two pieces of a reading, the sound output is closed and opened again
+  on the Mac's current default when the default has moved since it opened, so
+  the rest of the reading is heard on the new device, at most one sentence
+  later. The device list is read again at once, so a headset that has just
+  appeared is known to PortAudio.
+- Nothing moves while the default stays: two audio-system reads per piece,
+  no threads and no listeners, and elsewhere it is never asked.
+- This is the macOS path. A Linux desktop through paplay or pw-play opens its
+  player for every sentence, so it takes the default as it is then anyway.
+
+
 ### A long Japanese or Chinese sentence is made part by part too
 
 - The engine server cut a sentence of more than about 220 characters at a comma, a

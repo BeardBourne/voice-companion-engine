@@ -196,7 +196,7 @@ class PlayerReuseTest(unittest.TestCase):
             self.opens = []
             self.closed = 0
 
-        def open(self, rate):
+        def open(self, rate, refresh=False):
             self.opens.append(rate)
             sink = self
 
