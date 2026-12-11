@@ -52,6 +52,21 @@ moment every half second, while the MacBook's speakers played it smoothly.
 - A stand-in for PortAudio's ring, which takes one bite at a time and plays
   nothing, shows the old settings leaving a hole in every bite on such a device
   and none with the new ones.
+### A hash or a long id in the prose is "this"
+
+- "Commit a1b289a adds the fix; see 123e4567-e89b-12d3-a456-426614174000." reached
+  the voice character by character. A hash or a long id that stands alone in the
+  prose is left out now, as an address or a path is: "Commit this adds the fix, see
+  this." Several in a row are "these", and the word before gives way as it does
+  there. In code marks such a literal was "this" already.
+- Three shapes: seven or more hex characters that change between a letter and a
+  figure at least twice (a1b289a, a digest), a UUID, and twenty or more letters,
+  figures, `_` and `-` that change between a letter and a figure at least four
+  times (the id of a call, a key).
+- What a word or a word joined to a number can be stays as it was: ed25519,
+  deadbeef, 20261212, sha256sum, x86_64, 1080p, utf8mb4, a phone number, a date,
+  a version. Every language follows the rule, as it does for addresses.
+
 ### A number with two or more points says "point" in the prose too
 
 - v2.4.1, 10.15.7 and 192.168.1.10 in the prose were left to the voice, and each

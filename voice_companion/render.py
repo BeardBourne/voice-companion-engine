@@ -924,17 +924,41 @@ def _gap(left, right, written):
 # ./ or ../, or ends in a slash, or ends in a file name. Words with a slash stay as they are:
 # and/or, TCP/IP, km/h, 24/7, input/output. Only ASCII belongs to either, so that Japanese
 # or Chinese text right after it is not taken along.
+#
+# So is a hash or a long id: a token that stands alone (no letter, figure, "_", "-" or "/"
+# touches it, and no point that joins it to a word) and has one of three shapes. Seven or more
+# hex characters that change between a letter and a figure at least twice: a1b289a, a digest.
+# Once is a word joined to a number, which the rulebook reads (ed25519, like python3), and
+# letters or figures alone are a word or a number (deadbeef, 20261212). A UUID: hex groups of
+# 8, 4, 4, 4 and 12 joined by hyphens. Twenty or more letters, figures, "_" and "-" that change
+# between a letter and a figure at least four times: the id of a call or a key.
 _BARE_RE = re.compile(
     r"(?P<address><?(?:(?<![\w+.-])[a-z][\w+.-]*://|(?<![\w.-])www\.)[^\s<>\u0080-\U0010ffff]+>?)"
-    r"|(?P<slashed>(?<![\w/.~@<>$+-])[\w.@~+$-]*(?:/[\w.@~+$-]*)+)",
+    r"|(?P<slashed>(?<![\w/.~@<>$+-])[\w.@~+$-]*(?:/[\w.@~+$-]*)+)"
+    r"|(?P<token>(?<![\w/-])(?<!\w\.)[\w-]{7,}(?![\w/-]|\.\w))",
     re.A | re.I,
 )
 _PATH_SHAPE = re.compile(r"^(?:~|\.{1,2})?/[\w.@~+$-]|/[^/]*\.[a-z]\w*$", re.A | re.I)
+_HEX_RE = re.compile(r"[0-9a-f]+", re.A | re.I)
+_UUID_RE = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.A | re.I)
+_LETTER_FIGURE_RE = re.compile(r"(?<=[a-z])(?=[0-9])|(?<=[0-9])(?=[a-z])", re.A | re.I)  # a change between them
+
+
+def _is_id(token):
+    """True for a hash or a long id (see above), which is left out like an address."""
+    if _UUID_RE.fullmatch(token):
+        return True
+    changes = len(_LETTER_FIGURE_RE.findall(token))
+    if _HEX_RE.fullmatch(token):
+        return changes >= 2
+    return len(token) >= 20 and changes >= 4
 
 
 def _replace_bare(text):
-    """Leave out each web address and each path in the prose; words with a slash stay."""
+    """Leave out each web address, each path, each hash and each long id in the prose; words with a slash stay."""
     def repl(match):
+        if match.group("token") is not None:
+            return _mark(_OMIT) if _is_id(match.group("token")) else match.group(0)
         body = match.group(0).strip("<>")
         said = body.rstrip(".,;:!?)]}'\"")  # what ends a sentence or an aside is not part of it
         if match.group("slashed") is not None:

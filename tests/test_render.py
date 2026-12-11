@@ -943,6 +943,49 @@ class LiteralTest(unittest.TestCase):
         for source, expected in cases.items():
             self.assertEqual(self.say(source), expected, source)
 
+    # Hashes and long ids in the prose.
+
+    DIGEST = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+    def test_a_hash_or_a_long_id_in_the_prose_is_this(self):
+        self.assertEqual(render.render("Commit a1b289a adds the fix."), "Commit this [[slnc 300]] adds the fix.")
+        cases = {
+            "Commit a1b289a adds the fix; see 123e4567-e89b-12d3-a456-426614174000.":
+                "Commit this adds the fix, see this.",
+            "Commits a1b289a and 8a00bb8 fix it.": "Commits these fix it.",
+            "See the a1b289a commit.": "See this commit.",
+            "The digest is %s here." % self.DIGEST: "The digest is this here.",
+            "The nil id is 00000000-0000-0000-0000-000000000000 here.": "The nil id is this here.",
+            "The call is toolu_01A2b3C4d5E6f7G8h9J0kLmN here.": "The call is this here.",
+            "Revoke key-v1-AbC123xyz456DEF789ghi012 now.": "Revoke this now.",
+            "Use AB12CD34EF56 here.": "Use this here.",
+            "Done (see 8a00bb8).": "Done.",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(self.say(source), expected, source)
+
+    def test_a_word_or_a_number_that_only_looks_like_a_hash_stays(self):
+        # Hex letters alone or figures alone, a word joined to a number (fewer than two changes between
+        # a letter and a figure), fewer than seven characters, a short or a plain long token, joined words.
+        for word in ("20261212", "deadbeef", "decade", "1080p", "sha256sum", "utf8mb4", "x86_64", "ed25519", "abc1234",
+                     "chacha20poly1305", "base64url", "python3", "a1b2c3", "0x1F", "face-2-face", "well-known",
+                     "2026-12-12", "10-12", "GPT-4", "+1-555-123-4567", "x86_64-linux-gnu-gcc12-v3",
+                     "a1b289a.txt", "docs-a1b289a"):
+            self.assertNotIn("this", self.say("Use %s now." % word), word)
+        for source in ("Use 12MB and 350ms now.", "Use #ff8800 now.", "Use v2.4.1 now.", "Call 555 123 4567 now."):
+            self.assertNotIn("this", self.say(source), source)
+
+    def test_a_hash_is_left_out_in_every_language_as_an_address_is(self):
+        cases = {
+            ("提交 a1b289a 修复了问题。", "zh"): "提交 这个 修复了问题。",
+            ("提交a1b289a修复了问题。", "zh"): "提交 这个 修复了问题。",
+            ("コミット a1b289a で直しました。", "ja"): "コミット これ で直しました。",
+            ("El commit a1b289a lo arregla.", "es"): "El commit esto lo arregla.",
+            ("Коммит a1b289a всё исправил.", "ru"): "Коммит всё исправил.",
+        }
+        for (source, language), expected in cases.items():
+            self.assertEqual(self.say(source, language), expected, (source, language))
+
     def test_words_with_a_slash_stay_as_they_are(self):
         cases = {
             "It supports TCP/IP and/or 24/7 input/output at 90 km/h.":

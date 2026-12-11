@@ -43,7 +43,11 @@ as `https://` or starts with `www.`. A path starts with `/`, `~/`, `./` or `../`
 or ends in a slash, or ends in a file name. Words with a slash stay (and/or,
 TCP/IP, km/h, 24/7, input/output), and so does a path with none of those marks,
 such as src/auth. A Markdown link says its text and never its address, unless the
-text is an address itself.
+text is an address itself. A hash or a long id that stands alone in the prose is
+"this" as well: seven or more hex characters that change between a letter and a
+figure at least twice (a1b289a, a digest; not ed25519, deadbeef or 20261212), a
+UUID, or twenty or more letters, figures, `_` and `-` that change between a letter
+and a figure at least four times (the id of a call, a key).
 
 | Written | Spoken |
 |---|---|
@@ -51,6 +55,7 @@ text is an address itself.
 | `` `12MB` `` and `` `v0.1.0` ``; python3.12.1 in the prose | 12 megabytes and v 0 point 1 point 0; python 3 point 12 point 1 |
 | `` `src/auth/session.py` ``, `` `--force` ``, `` `123e4567-e89b-12d3-a456` `` | this |
 | `` `\|` `` and `` `&&` ``; `src/auth/` and `https://example.com/docs` in the prose | these |
+| Commit a1b289a adds it. (in the prose) | Commit this adds it. |
 
 Pieces that are left out and stand in a row, with nothing between them but spaces,
 commas, "and" or "or", are said once, as "these". The word right before gives way
