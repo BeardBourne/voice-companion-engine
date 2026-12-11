@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### No gap every half second on Bluetooth headphones
+
+The owner's report: on Bluetooth headphones the Piper voice stopped for a
+moment every half second, while the MacBook's speakers played it smoothly.
+
+- On macOS PortAudio keeps the sound of a blocking stream in a ring of its
+  own, and the device takes it from there one bite at a time. The player asked
+  for half-second bites, but the ring's size comes from the latency and the
+  device's own buffer, not from the bite. The headphones got a ring of 8192
+  frames, less than one bite of 11025, so every bite ended in an eighth of a
+  second of silence, and `engine-underruns.log` counted one every half second.
+  The speakers' larger buffer gave a ring of 16384 frames, which is why they
+  were smooth.
+- The device now chooses the bite, at most a third of the ring, and a latency
+  of 0.1 s sets the ring: 8192 frames at the voices' rates, a third of a
+  second. It outlasts the longest wait a busy interpreter was measured to
+  cause (20 ms while a sentence is made, 100 ms while Piper loads a voice),
+  and on the speakers the voice starts about half a second sooner than with
+  their old ring.
+- The end of a sentence is timed from the latency PortAudio reports instead
+  of the old half-second bite, so the next sentence follows the voice's own
+  pause rather than up to half a second after it.
+- Other systems keep the settings they had.
+- A stand-in for PortAudio's ring, which takes one bite at a time and plays
+  nothing, shows the old settings leaving a hole in every bite on such a device
+  and none with the new ones.
+
 ### The reader app can pause, step and change the speed
 
 For the reader app's small floating controller: back, pause, forward and speed.

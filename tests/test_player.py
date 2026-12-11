@@ -3,7 +3,9 @@
 
 A stand-in for sounddevice records what was written and can say when the
 device's buffer ran dry, so a hole inside a piece is told from the silence
-between pieces. Nothing here makes sound.
+between pieces. A second one plays PortAudio's blocking stream on macOS in
+miniature: a ring sized as PortAudio sizes it, and a device that takes one
+bite from it at a time. Nothing here makes sound.
 """
 import os
 import sys
@@ -26,9 +28,13 @@ BLOCK = int(RATE * server.BLOCK_SECONDS)  # frames in one write() block
 class FakeStream:
     """Stands in for sounddevice's blocking stream: records frames, plays nothing."""
 
-    def __init__(self, samplerate, channels, dtype, blocksize):
+    DEVICE_SECONDS = 0.05  # what the device itself holds, past the ring
+
+    def __init__(self, samplerate, channels, dtype, blocksize, **options):
+        self.kwargs = dict(options, samplerate=samplerate, blocksize=blocksize)
         self.sample_rate = samplerate
-        self.ring = int(blocksize)
+        self.ring = 4096  # PortAudio sizes its ring itself, whatever the blocksize
+        self.latency = self.ring / float(samplerate) + self.DEVICE_SECONDS
         self.buffered = 0
         self.calls = 0
         self.dry_on = set()  # write call numbers whose write reports an empty buffer
@@ -67,13 +73,94 @@ class FakeStream:
 
 
 class FakeModule:
-    def __init__(self):
+    def __init__(self, stream=FakeStream, **device):
+        self.stream = stream
+        self.device = device  # what the stand-in device is like
         self.streams = []
 
     def OutputStream(self, **kwargs):
-        stream = FakeStream(**kwargs)
+        stream = self.stream(**dict(kwargs, **self.device))
         self.streams.append(stream)
         return stream
+
+
+SPEAKERS_HIGH_LATENCY = 0.0403  # sounddevice's default latency on a MacBook's speakers
+
+
+def portaudio_mac_sizes(rate, blocksize, latency, device_max, fixed=0, device_min=14):
+    """The device buffer and the ring, in frames, that PortAudio 19.7 gives a
+    blocking output stream on macOS: CalculateOptimalBufferSize,
+    setBestFramesPerBuffer and computeRingBufferSize in its CoreAudio code.
+
+    `device_max` and `device_min` bound the device's own buffer, and `fixed` is
+    its latency in frames. With the speakers' default latency, a half-second
+    blocksize and a 4096-frame device buffer this gives the 16384-frame ring the
+    speakers have; a quiet probe that wrote only zeros measured them.
+    """
+    latency = SPEAKERS_HIGH_LATENCY if latency is None else latency
+    host = max(int(latency * rate) - fixed, 1)
+    if blocksize:
+        host = -(-host // blocksize) * blocksize  # the next multiple of the blocksize
+    host = max(device_min, min(device_max, host))
+    ring = max(int(latency * rate * 2 + 0.5), 3 * host, 4)
+    return host, 1 << (ring - 1).bit_length()  # rounded up to a power of two
+
+
+class RingStream:
+    """PortAudio's blocking stream on macOS in miniature, playing nothing.
+
+    What is written goes into a ring, sized as PortAudio sizes it and full of
+    silence at the start, as PortAudio's is. The device takes one bite at each
+    tick(): the blocksize when the stream has one, else one device buffer. A bite
+    the ring cannot fill is made up with silence and raises the underflow flag,
+    which the next write reports.
+    """
+
+    def __init__(self, samplerate, channels, dtype, blocksize, latency=None, device_max=2048):
+        self.host, self.ring = portaudio_mac_sizes(samplerate, blocksize, latency, device_max)
+        self.bite = blocksize or self.host
+        self.latency = (self.host + self.ring) / float(samplerate)
+        self.content = self.ring
+        self.flag = False
+        self.running = True
+        self.cond = threading.Condition()
+
+    @property
+    def write_available(self):
+        with self.cond:
+            return self.ring - self.content
+
+    def write(self, chunk):
+        left = len(chunk)
+        with self.cond:
+            while left:
+                while self.running and self.content >= self.ring:
+                    self.cond.wait(0.05)
+                if not self.running:
+                    raise RuntimeError("the stream was stopped")
+                put = min(left, self.ring - self.content)
+                self.content += put
+                left -= put
+            flag, self.flag = self.flag, False
+        return flag
+
+    def tick(self):
+        with self.cond:
+            if self.content < self.bite:
+                self.flag = True
+            self.content -= min(self.content, self.bite)
+            self.cond.notify_all()
+
+    def start(self):
+        with self.cond:
+            self.running = True
+
+    def stop(self):
+        with self.cond:
+            self.running = False
+            self.cond.notify_all()
+
+    abort = close = stop
 
 
 def pcm(blocks):
@@ -92,9 +179,10 @@ class PlayerCase(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.module = FakeModule()
 
-    def player(self):
-        player = server._DevicePlayer(self.module, RATE)
-        player.blocksize = 441  # the tail wait of finish(), shortened for the test
+    def player(self, settings=(0, server.MAC_LATENCY_SECONDS), module=None, rate=RATE):
+        """A player opened with these stream settings; the Mac's unless a test says otherwise."""
+        with mock.patch.object(server, "_stream_settings", return_value=settings):
+            player = server._DevicePlayer(module or self.module, rate)
         self.addCleanup(player.close)
         return player
 
@@ -130,21 +218,43 @@ class FeedingTest(PlayerCase):
         time.sleep(0.1)
         self.assertEqual(stream.calls, 2)
 
-    def test_finish_waits_until_the_device_has_taken_the_sound(self):
+    def test_finish_waits_until_the_buffered_sound_has_been_heard(self):
         player = self.player()
         stream = self.module.streams[0]
         player.write(pcm(2), lambda: False)
         support.wait_until(lambda: stream.calls == 2)
-        stream.hold.clear()  # the device is not taking frames
-
-        def release():
-            time.sleep(0.15)
-            stream.hold.set()
-
-        threading.Thread(target=release, daemon=True).start()
+        # Two blocks wait in the buffer, and the device holds its own moment after them.
+        heard = 2 * BLOCK / float(RATE) + FakeStream.DEVICE_SECONDS
         started = time.monotonic()
         self.assertTrue(player.finish())
-        self.assertGreaterEqual(time.monotonic() - started, 0.1)
+        took = time.monotonic() - started
+        self.assertGreaterEqual(took, heard - 0.01)
+        self.assertLess(took, heard + 0.15)
+
+    def test_finish_counts_a_write_still_under_way(self):
+        player = self.player()
+        stream = self.module.streams[0]
+        player.write(pcm(1), lambda: False)
+        support.wait_until(lambda: stream.calls == 1)
+        stream.hold.clear()  # the next write waits inside PortAudio
+        self.addCleanup(stream.hold.set)
+        player.write(pcm(1), lambda: False)
+        self.assertTrue(support.wait_until(lambda: player.in_flight == BLOCK))
+        heard = 2 * BLOCK / float(RATE) + FakeStream.DEVICE_SECONDS
+        started = time.monotonic()
+        self.assertTrue(player.finish())
+        self.assertGreaterEqual(time.monotonic() - started, heard - 0.01)
+        stream.hold.set()
+
+    def test_finish_ends_soon_once_the_device_has_taken_everything(self):
+        player = self.player()
+        stream = self.module.streams[0]
+        player.write(pcm(2), lambda: False)
+        support.wait_until(lambda: stream.calls == 2)
+        stream.buffered = 0  # the device took it all a while ago
+        started = time.monotonic()
+        self.assertTrue(player.finish())
+        self.assertLess(time.monotonic() - started, FakeStream.DEVICE_SECONDS + 0.1)
 
     def test_finish_stops_waiting_when_the_reading_is_stopped(self):
         player = self.player()
@@ -202,6 +312,101 @@ class LifecycleTest(PlayerCase):
         player.close()
         self.assertFalse(player.writer.is_alive())
         self.assertEqual((stream.stopped, stream.closed), (1, 1))
+
+
+class SettingsTest(unittest.TestCase):
+    """What the stream asks for, held against PortAudio's own sizing on macOS."""
+
+    def test_on_a_mac_the_device_chooses_the_bite_and_the_latency_sets_the_ring(self):
+        for rate in (22050, 24000):
+            self.assertEqual(server._stream_settings(rate, "darwin"), (0, server.MAC_LATENCY_SECONDS))
+
+    def test_elsewhere_the_settings_stay_as_they_were(self):
+        self.assertEqual(server._stream_settings(22050, "linux"), (11025, None))
+
+    def test_every_bite_fits_the_ring_with_room_to_spare(self):
+        # The voices' rates (Piper and eSpeak 22050, Kokoro 24000), device buffers
+        # from small to large, and device latencies from none to a headset's.
+        for rate in (22050, 24000):
+            blocksize, latency = server._stream_settings(rate, "darwin")
+            for device_max in (512, 1024, 2048, 4096, 8192):
+                for fixed in (0, 300, 2000, 8000):
+                    host, ring = portaudio_mac_sizes(rate, blocksize, latency, device_max, fixed)
+                    case = (rate, device_max, fixed, host, ring)
+                    self.assertLessEqual(3 * (blocksize or host), ring, case)
+                    # Making a long sentence keeps the feeding thread waiting for
+                    # 20 ms at worst (measured with Piper and Kokoro): the ring
+                    # outlasts that many times over, and the voice still starts soon.
+                    self.assertGreaterEqual(ring / float(rate), 0.3, case)
+                    self.assertLessEqual(ring / float(rate), 0.75, case)
+
+    def test_a_half_second_bite_outgrew_the_ring_of_a_small_device_buffer(self):
+        # Bluetooth headphones: the log showed a ring of 8192 frames, emptied by
+        # one bite every half second. The speakers' 4096-frame buffer gave twice that.
+        _host, ring = portaudio_mac_sizes(22050, 11025, None, device_max=2048)
+        self.assertEqual(ring, 8192)
+        self.assertGreater(11025, ring)
+        _host, ring = portaudio_mac_sizes(22050, 11025, None, device_max=4096)
+        self.assertEqual(ring, 16384)
+
+
+class OpeningTest(PlayerCase):
+    def test_a_mac_stream_counts_the_latency_portaudio_reports(self):
+        player = self.player()
+        stream = self.module.streams[0]
+        self.assertEqual(stream.kwargs["blocksize"], 0)
+        self.assertEqual(stream.kwargs["latency"], server.MAC_LATENCY_SECONDS)
+        self.assertEqual(player.ahead, stream.latency)
+
+    def test_elsewhere_the_stream_is_opened_as_before(self):
+        player = self.player(settings=(11025, None))
+        stream = self.module.streams[0]
+        self.assertEqual(stream.kwargs["blocksize"], 11025)
+        self.assertNotIn("latency", stream.kwargs)
+        # The buffer, the block the device took last, and a moment.
+        self.assertAlmostEqual(player.ahead, (stream.ring + 11025) / float(RATE) + 0.05)
+
+
+class RingTest(PlayerCase):
+    """A two-second piece through the miniature of PortAudio's ring, one bite at a time."""
+
+    def play(self, settings, device_max, rate=RATE):
+        module = FakeModule(stream=RingStream, device_max=device_max)
+        player = self.player(settings=settings, module=module, rate=rate)
+        device = module.streams[0]
+        self.assertTrue(player.write(pcm(40), lambda: False))
+
+        def state():
+            with player.cond:
+                idle = player.frames_pending == 0 and not player.in_flight
+            return idle, idle or device.write_available == 0
+
+        bites = 0
+        while True:
+            # Before each bite the feeding thread fills the ring, or has nothing left to give.
+            deadline = time.monotonic() + 5.0
+            while not state()[1]:
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.001)
+            if state()[0] and device.content == 0:
+                return player, bites
+            device.tick()
+            bites += 1
+
+    def test_a_bite_larger_than_the_ring_leaves_a_hole_every_bite(self):
+        # The old settings, on headphones whose own buffer is at most 2048 frames.
+        player, bites = self.play((int(RATE * 0.5), None), device_max=2048)
+        self.assertGreaterEqual(player.underflows, 3)
+        self.assertGreaterEqual(player.underflows, bites - 2)  # all but the first and the last
+        self.assertEqual(len(self.log()), player.underflows)
+
+    def test_with_the_mac_settings_no_bite_finds_the_ring_short(self):
+        for rate in (22050, 24000):
+            for device_max in (512, 2048, 4096):
+                player, bites = self.play(server._stream_settings(rate, "darwin"), device_max, rate)
+                self.assertGreater(bites, 5)
+                self.assertEqual(player.underflows, 0, (rate, device_max))
+        self.assertEqual(self.log(), [])
 
 
 if __name__ == "__main__":
