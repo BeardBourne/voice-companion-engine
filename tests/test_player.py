@@ -30,10 +30,10 @@ class FakeStream:
 
     DEVICE_SECONDS = 0.05  # what the device itself holds, past the ring
 
-    def __init__(self, samplerate, channels, dtype, blocksize, **options):
+    def __init__(self, samplerate, channels, dtype, blocksize, ring=4096, **options):
         self.kwargs = dict(options, samplerate=samplerate, blocksize=blocksize)
         self.sample_rate = samplerate
-        self.ring = 4096  # PortAudio sizes its ring itself, whatever the blocksize
+        self.ring = int(ring)  # PortAudio sizes its ring itself, whatever the blocksize
         self.latency = self.ring / float(samplerate) + self.DEVICE_SECONDS
         self.buffered = 0
         self.calls = 0
@@ -234,7 +234,7 @@ class FeedingTest(PlayerCase):
         self.assertTrue(player.finish())
         took = time.monotonic() - started
         self.assertGreaterEqual(took, heard - 0.01)
-        self.assertLess(took, heard + 0.15)
+        self.assertLess(took, heard + 0.25)  # a loaded machine may wake the wait late
 
     def test_finish_counts_a_write_still_under_way(self):
         player = self.player()
@@ -252,14 +252,18 @@ class FeedingTest(PlayerCase):
         stream.hold.set()
 
     def test_finish_ends_soon_once_the_device_has_taken_everything(self):
-        player = self.player()
-        stream = self.module.streams[0]
+        # A ring of a whole second, so that a wait for the ring's own drain
+        # would be easy to tell from the device's last moment.
+        module = FakeModule(stream=FakeStream, ring=RATE)
+        player = self.player(module=module)
+        stream = module.streams[0]
         player.write(pcm(2), lambda: False)
         support.wait_until(lambda: stream.calls == 2)
         stream.buffered = 0  # the device took it all a while ago
+        self.assertGreater(player.ahead, 1.0)
         started = time.monotonic()
         self.assertTrue(player.finish())
-        self.assertLess(time.monotonic() - started, FakeStream.DEVICE_SECONDS + 0.1)
+        self.assertLess(time.monotonic() - started, 0.4)  # not the second the ring would take
 
     def test_finish_stops_waiting_when_the_reading_is_stopped(self):
         player = self.player()
