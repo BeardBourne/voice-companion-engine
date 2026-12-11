@@ -365,7 +365,7 @@ class SteeringTest(BridgeCase):
 
     def test_the_hello_lists_what_the_bridge_takes(self):
         self.assertEqual(bridge.COMMANDS, ("hello", "read", "append", "pause", "resume", "toggle", "back",
-                                           "forward", "rate", "stop", "quit"))
+                                           "forward", "rate", "pass", "stop", "quit"))
 
     def test_pause_resume_and_toggle_steer_the_voice_and_come_back_as_events(self):
         front = self.start()
