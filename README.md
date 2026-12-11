@@ -107,7 +107,8 @@ x86_64 or arm64 with glibc 2.28 or newer. While it speaks it holds about
 Spanish, French, Italian, Portuguese and Hindi here.
 
 [Piper](https://github.com/OHF-Voice/piper1-gpl) is the lighter neural voice:
-about 0.7 GB with two English voices, and fast enough to keep up with the
+about 0.7 GB with three English voices (Lessac, American; Alba, Scottish;
+Cori, English), and fast enough to keep up with the
 reading on a modest machine. It is the first engine `auto` picks on Linux.
 eSpeak NG is the smallest of all and needs only its program; it speaks every
 language, robotically. `vc setup <engine> --remove` deletes it.
@@ -286,7 +287,7 @@ its turn ends and a line when something waits there. Those lines can have a voic
 of their own, so you hear at once that they come from elsewhere:
 
 ```sh
-vc voice others piper:en_US-lessac-medium
+vc voice others piper:en_GB-cori-medium
 vc voice others auto
 ```
 

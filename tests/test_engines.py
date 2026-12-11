@@ -571,6 +571,7 @@ class NewEngineTableTest(unittest.TestCase):
         self.assertEqual(engines.default_voice("piper", "en"), "piper:en_US-lessac-medium")
         self.assertEqual(engines.label("piper:en_US-lessac-medium"), "Piper Lessac (en-US)")
         self.assertEqual(engines.language_of("piper:en_GB-alba-medium"), "en-GB")
+        self.assertEqual(engines.label("piper:en_GB-cori-medium"), "Piper Cori (en-GB)")
         self.assertEqual({row["language"] for row in engines.voices("piper", "en")}, {"en-US", "en-GB"})
         self.assertIsNone(engines.default_voice("piper", "ja"))
 
@@ -685,7 +686,118 @@ class PiperFilesTest(unittest.TestCase):
             plan = install.piper_plan()
         self.assertEqual(len(plan), 3)
         self.assertIn("Python", plan[0][0])
-        self.assertIn("2 English voices", plan[2][0])
+        self.assertIn("3 English voices", plan[2][0])
+
+    def test_every_voice_has_a_measured_gain(self):
+        from voice_companion.engines import piper_engine
+        self.assertEqual(set(piper_engine.VOICE_GAIN_DB), set(engines.PIPER_VOICES))
+        self.assertEqual(piper_engine.VOICE_GAIN_DB["en_GB-cori-medium"], 3.5)
+
+
+class PiperVoicesAddedTest(unittest.TestCase):
+    """A voice that joins the table after Piper was installed: it is not used until `vc setup piper` adds it."""
+
+    CORI = ["en/en_GB/cori/medium/en_GB-cori-medium.onnx", "en/en_GB/cori/medium/en_GB-cori-medium.onnx.json"]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = os.path.join(self.tmp.name, "piper")
+        self.voices = os.path.join(self.home, "voices")
+        os.makedirs(self.voices)
+        self.files = {"repository": "rhasspy/piper-voices", "revision": "a" * 40, "files": {
+            "en/en_GB/alba/medium/en_GB-alba-medium.onnx": {"size": 5, "sha256": "1" * 64},
+            "en/en_GB/alba/medium/en_GB-alba-medium.onnx.json": {"size": 2, "sha256": "2" * 64},
+            self.CORI[0]: {"size": 4, "sha256": "3" * 64},
+            self.CORI[1]: {"size": 2, "sha256": "4" * 64}}}
+        self.write("en_GB-alba-medium.onnx", b"alba!")
+        self.write("en_GB-alba-medium.onnx.json", b"{}")
+        for patch in (mock.patch.object(engines, "home", return_value=self.home),
+                      mock.patch.object(engines, "installed", return_value=True),
+                      mock.patch.object(engines, "ENGINES_DIR", self.tmp.name),
+                      mock.patch.object(install, "piper_files", return_value=self.files)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def write(self, name, content):
+        with open(os.path.join(self.voices, name), "wb") as handle:
+            handle.write(content)
+
+    @staticmethod
+    def fetch(url, target, sha256, size=None, say=None):
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "wb") as handle:
+            handle.write(b"x" * size)
+        return target
+
+    def test_a_voice_that_is_not_downloaded_is_not_used_and_setup_is_named(self):
+        self.assertTrue(engines.usable("piper:en_GB-alba-medium"))
+        self.assertFalse(engines.usable("piper:en_GB-cori-medium"))
+        ok, problem = engines.check("piper:en_GB-cori-medium")
+        self.assertFalse(ok)
+        self.assertIn("Piper Cori (en-GB) is not on this machine yet", problem)
+        self.assertIn("vc setup piper", problem)
+
+    def test_setup_downloads_only_the_files_of_the_voices_it_lacks(self):
+        self.assertEqual([path for path, _entry in install.piper_missing()], self.CORI)
+        said = []
+        with mock.patch.object(install, "fetch", side_effect=self.fetch) as fetch:
+            self.assertEqual(install.add_piper_voices(say=said.append), 0)
+        self.assertEqual([call[0][0] for call in fetch.call_args_list],
+                         ["https://huggingface.co/rhasspy/piper-voices/resolve/%s/%s" % ("a" * 40, path)
+                          for path in self.CORI])
+        self.assertIn("Adding the voices it lacks: Cori", said[0])
+        self.assertEqual(said[-1], "Added Cori.")
+        self.assertEqual(install.piper_missing(), [])
+        self.assertTrue(engines.usable("piper:en_GB-cori-medium"))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "downloads")))  # nothing is left behind
+        with open(os.path.join(self.voices, "en_GB-alba-medium.onnx"), "rb") as handle:
+            self.assertEqual(handle.read(), b"alba!")  # the voices it had are untouched
+        with mock.patch.object(install, "fetch") as fetch:
+            self.assertEqual(install.add_piper_voices(say=said.append), 0)  # nothing more to add
+        fetch.assert_not_called()
+
+    def test_a_download_that_fails_changes_nothing(self):
+        def fetch(url, target, sha256, size=None, say=None):
+            if url.endswith(".json"):
+                raise install.SetupError("Could not download %s: offline" % url)
+            return self.fetch(url, target, sha256, size, say)
+
+        with mock.patch.object(install, "fetch", side_effect=fetch):
+            with self.assertRaises(install.SetupError):
+                install.add_piper_voices(say=lambda line: None)
+        self.assertEqual(sorted(os.listdir(self.voices)), ["en_GB-alba-medium.onnx", "en_GB-alba-medium.onnx.json"])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "downloads")))
+
+    def test_a_download_that_broke_off_counts_as_missing(self):
+        self.write("en_GB-cori-medium.onnx", b"xy")  # 2 bytes of 4
+        self.write("en_GB-cori-medium.onnx.json", b"{}")
+        self.assertEqual([path for path, _entry in install.piper_missing()], self.CORI[:1])
+
+    def test_vc_setup_piper_on_an_installed_engine_adds_the_voices_it_lacks(self):
+        import argparse
+        from voice_companion import cli
+        args = argparse.Namespace(target="piper", remove=False, force=False, dry_run=False)
+        out = io.StringIO()
+        with mock.patch.object(install, "fetch", side_effect=self.fetch), mock.patch("sys.stdout", out):
+            self.assertEqual(cli.setup_engine(args), 0)
+        self.assertIn("Added Cori.", out.getvalue())
+        self.assertIn("vc voice piper", out.getvalue())
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out):
+            self.assertEqual(cli.setup_engine(args), 0)
+        self.assertIn("Piper is already installed.", out.getvalue())
+
+    def test_a_dry_run_says_what_it_would_add_and_downloads_nothing(self):
+        import argparse
+        from voice_companion import cli
+        args = argparse.Namespace(target="piper", remove=False, force=False, dry_run=True)
+        out = io.StringIO()
+        with mock.patch.object(install, "fetch") as fetch, mock.patch("sys.stdout", out):
+            self.assertEqual(cli.setup_engine(args), 0)
+        fetch.assert_not_called()
+        self.assertIn("Adding the voices it lacks: Cori", out.getvalue())
+        self.assertEqual(len(install.piper_missing()), 2)
 
 
 class LinuxVoiceTest(unittest.TestCase):

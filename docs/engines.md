@@ -18,7 +18,8 @@ Three engines are included:
 ## Using an engine
 
 ```text
-vc setup piper                  install it (about 0.7 GB, English voices)
+vc setup piper                  install it (about 0.7 GB, English voices); again later,
+                                add the voices a newer copy offers, and nothing else
 vc setup kokoro                 install it (about 1 GB)
 vc setup espeak                 use the espeak-ng program already installed
 vc voice piper                  list its voices
@@ -153,9 +154,16 @@ recordings of the voices that come with macOS.
 
 ## Languages
 
-Piper offers English (American and British) in this copy; its own catalogue
-has many more voices, which can be added to `piper-files.json` and the voice
-table. eSpeak NG reads every language in `ESPEAK_VOICES`, in its own robotic
+Piper offers three English voices in this copy: Lessac (American), Alba (a
+Scottish speaker) and Cori (an English one), a pair of British voices that
+differ a little, for the voice of all and the voice of other sessions. Each
+has its own license, named in its MODEL_CARD: Alba's recordings are the Alba
+speech corpus of the University of Edinburgh, and Cori's are those of Cori
+Samuel, a LibriVox reader, in NVIDIA's Hi-Fi TTS dataset, both CC BY 4.0. Its
+own catalogue has many more voices. One is added to `piper-files.json`, the
+voice table and the gains of `piper_engine.py`, measured with
+`scripts/dev/piper_level.py`; an engine installed before then gets it with
+`vc setup piper`, which downloads that voice alone. eSpeak NG reads every language in `ESPEAK_VOICES`, in its own robotic
 voice; it is the fallback when no neural engine is installed.
 
 Kokoro reads English (American and British), Spanish, French, Italian,

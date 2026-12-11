@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Cori, a second British voice for Piper
+
+The owner's request: a woman's British English voice on the same engine as
+Alba, a little different from it, for the voice of other sessions.
+
+- Piper offers Cori, `piper:en_GB-cori-medium`: the voice of Cori Samuel, a
+  LibriVox reader, from NVIDIA's Hi-Fi TTS dataset (CC BY 4.0), pinned at the
+  revision of the other voices. Alba is a Scottish speaker and Cori an English
+  one, so the two differ a little.
+- Cori plays at +3.5 dB, measured with the new `scripts/dev/piper_level.py`,
+  which gives Alba's +6 back too: her speech lands between Lessac's and
+  Alba's, and her peaks stay under full scale.
+- `vc setup piper` on an installed engine adds the voices it lacks, here
+  Cori's 63 MB, and nothing else; `--force` still installs it all again. A
+  Piper voice whose files are not on the machine is not used: `vc voice` says
+  to run `vc setup piper`, and the text keeps the voice it had.
+- A fresh setup downloads about 305 MB with the three voices.
+
 ### Other sessions can speak in a voice of their own
 
 The owner's request: one voice for the session you are in, another for the
