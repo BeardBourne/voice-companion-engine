@@ -1141,6 +1141,82 @@ def _numbers_es(text):
     return _ES_UNIT_RE.sub(unit, text)
 
 
+# --- Chinese figures ---------------------------------------------------------
+# A hyphen after a Han character joins a name to its number and is no minus:
+# 苏-27, 行为-3820. It is a minus only where a unit, a percent sign, 万 or 亿,
+# or a decimal follows the figure: 净利润为-3820万美元. The unit letters are the
+# ones Chinese says in words (see _numbers_zh); MB, GB and KB stay as letters.
+_ZH_HAN = "㐀-䶿一-鿿豈-﫿々〆"
+_ZH_MINUS_TAIL = (
+    r"[0-9０-９](?:[0-9０-９,，]*[%％℃万萬亿億兆千百円元圆件名点個个台回次本枚位分秒時时間间週周日年月倍度]"
+    r"|[0-9０-９,，]*[.．][0-9０-９]"
+    r"|[0-9０-９]*(?:ms|kg|km|s|h|min)(?![\w]))"
+)
+# Units said in words after a figure, the ones a Chinese reply writes in Latin
+# letters. No singular or plural: 350ms is 350毫秒. MB, GB and KB stay letters.
+_ZH_UNITS = {"°C": "摄氏度", "ms": "毫秒", "kg": "千克", "km": "千米"}
+_ZH_UNIT_RE = re.compile(
+    r"(?<![0-9A-Za-z.０-９Ａ-Ｚａ-ｚ])([+-]?[0-9０-９]+(?:[.．][0-9０-９]+)?)\s*("
+    + "|".join(re.escape(unit) for unit in sorted(_ZH_UNITS, key=len, reverse=True))
+    + r")(?!\w)"
+)
+# A comma that groups three figures is never said, so the voice does not pause
+# at it: 12,500 is 12500, 1,234,567 is 1234567. A comma with one or two figures
+# after it (3,5) is another shape and stays.
+_ZH_THOUSANDS_RE = re.compile(r"(?<![\d.,])(\d{1,3}(?:,\d{3})+)(?![\d,])")
+
+
+def _minus_zh(text, word):
+    """Say the minus sign before a figure in Chinese, where there is one.
+
+    A hyphen after a Han character joins a name to its number and is no minus:
+    苏-27, 行为-3820. There it is a minus only where a unit, a percent sign, 万
+    or 亿, or a decimal follows the figure: 净利润为-3820万美元 is 净利润为负3820
+    万美元. Anywhere else, a hyphen right before a figure with no figure, Latin
+    letter or Han character before it is a minus, as in every language; a hyphen
+    after a figure or a Latin letter is a join and stays (GPT-4).
+    """
+    text = re.sub(r"(?<=[%s])[-－−](?=%s)" % (_ZH_HAN, _ZH_MINUS_TAIL), word, text)
+    return re.sub(r"(?<![0-9０-９A-Za-zＡ-Ｚａ-ｚ%s])[-－−](?=[0-9０-９])" % _ZH_HAN, word, text)
+
+
+_ZH_RANGE_RE = re.compile(
+    r"(?<!%s)(?<!%s%s)(%s{1,2})\s*([〜～~–－\-ー])\s*(%s{1,2})(?!%s|%s%s)"
+    % ("[0-9０-９]", "[0-9０-９]", "[-－‐]", "[0-9０-９]", "[0-9０-９]", "[0-9０-９]", "[-－‐]", "[0-9０-９]")
+)
+
+
+def _ranges_zh(text, word):
+    """Between two figures that rise, a range mark is said with 到: 3-5, 3~5, 3〜5.
+
+    The same shapes as the Japanese range rule, so one shape serves both languages:
+    the mark may have spaces around it, and a figure may be one or two digits. A
+    hyphen is a range only where the figures rise: 96-91 is a score or a section
+    and stays. A chain (1-2-3) and a hyphen between a Han character and a figure
+    (苏-27) are no range.
+    """
+    def pair(match):
+        first, mark, second = match.group(1), match.group(2), match.group(3)
+        if re.fullmatch("[-－‐]", mark) and int(second) <= int(first):
+            return match.group(0)  # 96-91 is a score or a section, never a range
+        return first + word + second
+
+    return _ZH_RANGE_RE.sub(pair, text)
+
+
+def _numbers_zh(text, word):
+    """Chinese figures: ranges say the pack's word, thousands join, units are said in words.
+
+    A comma that joins a three-figure group is never said, so the voice does not
+    pause at it: 12,500 is 12500. After a figure, ms, °C, kg and km are said in
+    words, with no letter before the figure's start: 5ms works, x5ms does not.
+    """
+    if word:
+        text = _ranges_zh(text, word)
+    text = _ZH_THOUSANDS_RE.sub(lambda match: match.group(0).replace(",", ""), text)
+    return _ZH_UNIT_RE.sub(lambda match: "%s%s" % (match.group(1), _ZH_UNITS[match.group(2)]), text)
+
+
 def _about_other(text, pack):
     """A tilde right before a figure says the pack's word for "about": ~3s, ~5秒.
 
@@ -1723,8 +1799,10 @@ def _render_other(text, language):
         text = _numbered_items_other(text)
     text = _checklists(text, pack)
     text = _strip_markdown(text)
-    if pack["range"]:
-        # Before the brackets are read: a weekday in brackets follows the date.
+    if pack["range"] and base == "ja":
+        # Japanese only: before the brackets are read, a weekday in brackets
+        # follows the date. Chinese says its range between two figures in
+        # _numbers_zh, where a word next to a wave dash is "about", not a range.
         text = _dates_other(text)
     text = _accounting(text, pack["minus"], pack["comma"].endswith(" "))
     if pack["caveat"]:
@@ -1732,11 +1810,14 @@ def _render_other(text, language):
         # that warns could be dropped, so every aside is read.
         text = _asides_other(text, pack)
     # Before the decorations, which would make a pause of a hyphen.
-    text = _minus_other(text, pack)
+    if base == "zh":
+        text = _minus_zh(text, pack["minus"])
+    else:
+        text = _minus_other(text, pack)
     for pattern, words in pack["signs"]:
         # The space after a sign is layout: "5㎏ で" is "5キログラムで".
         text = re.sub("(?:%s)\\s*" % pattern, words, text)
-    if pack["range"]:
+    if pack["range"] and base == "ja":
         text = _ranges_other(text, pack["range"])
     if pack["point"]:
         # The wide point of a decimal was measured on the Japanese voices only.
@@ -1747,6 +1828,8 @@ def _render_other(text, language):
     text = _about_other(text, pack)
     if base == "es":
         text = _numbers_es(text)
+    if base == "zh":
+        text = _numbers_zh(text, pack["range"])
     text = re.sub("・{2,}", "…", text)  # Siri says the dots of "・・・", Kyoko skips them
     text = _decorations(text, pack["comma"])
     if base in ("ja", "zh"):

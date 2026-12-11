@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Chinese figures: ranges say 到, thousands join, units are said in words
+
+- Between two figures that rise, a range mark now says 到: 3-5, 3~5 and 3〜5
+  are 3到5, in the same shapes as the Japanese range rule (spaces around the
+  mark allowed, figures of one or two digits). A falling pair (96-91) is a
+  score and stays, so does a chain (1-2-3), and a hyphen between a Han
+  character and a figure (苏-27) is no range.
+- A hyphen right before a figure is said 负 as before, except after a Han
+  character, where it joins a name to its number: 苏-27 and 行为-3820 were
+  heard as 苏负27 and 行为负3820 and now stay as written. There it is a minus
+  only where a unit, a percent sign, 万 or 亿, or a decimal follows the
+  figure: 净利润为-3820万美元 is still 净利润为负3820万美元.
+- A comma that groups three figures is never said, so the voice does not
+  pause at it: 12,500 is 12500, 1,234,567 is 1234567. A comma with one or two
+  figures after it (3,5) stays.
+- After a figure, ms, °C, kg and km are said in words: 350ms is 350毫秒, 30°C
+  is 30摄氏度. MB, GB and KB stay as letters, and a unit without a figure, or
+  with a Latin letter before the figure (x5ms), stays.
+
 ### Spanish numbers and units are said in words
 
 - Spanish writes the decimal with a comma, and a voice reads 3,5 its own way.

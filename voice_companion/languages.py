@@ -160,7 +160,8 @@ def is_english(language):
 #           that an aside is read. Without one, no aside is dropped at all.
 # warning   the word said for a warning sign, ⚠; empty where a pause will do
 # numbered  a numbered item is said as its number, and a pause follows it
-# range     the word said between two figures or two words: 3〜5, 東京〜大阪
+# range     the word said between two figures or two words: 3〜5, 東京〜大阪. In
+#           Chinese it is said between two figures only: 3〜5 is 3到5.
 # about     the word said for a tilde right before a figure: ~3, ~5秒; empty
 #           where the language has none, and the tilde is left to the voice
 # point     the word said between the parts of a number with two or more points: v2点4点1.
@@ -245,6 +246,7 @@ PACKS = {
         "comma": "，",
         "caveat": _CHINESE_CAVEAT,
         "warning": "注意",
+        "range": "到",
         "about": "约",
         "point": "点",
     },
@@ -264,6 +266,7 @@ PACKS = {
         "comma": "，",
         "caveat": _CHINESE_CAVEAT,
         "warning": "注意",
+        "range": "到",
         "about": "約",
         "point": "點",
     },

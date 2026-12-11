@@ -197,6 +197,15 @@ decimal and the unit letters their own way:
 | Percent | A figure followed by % or ％, with or without a space, says por ciento: 12 % is 12 por ciento, 100% is 100 por ciento. |
 | Units | After a figure, ms, s, min, h, hs, km/h, MB, GB, KB, kg, km, m and °C are said in words, with the singular for 1: 1 segundo, 2 segundos, 1 grado Celsius, 90 kilómetros por hora. The figure must stand right before the unit and no letter before it (5ms works, x5s does not, ssh never). A unit without a figure stays, and so do unknown units. Versions and the points of thousands (1.234.567) are left to the voice. |
 
+Chinese has a few rules for figures too:
+
+| Chinese | Rule |
+|---|---|
+| Ranges | Between two figures that rise, a range mark says 到: 3-5, 3~5 and 3〜5 are 3到5, in the same shapes as the Japanese range rule (spaces around the mark allowed, figures of one or two digits). A falling pair (96-91) is a score and stays, so does a chain (1-2-3), and a hyphen between a Han character and a figure (苏-27) is no range and no minus. |
+| Minus | A hyphen right before a figure is said 负, as in every language, except after a Han character, where it joins a name to its number: 苏-27, 行为-3820. There it is a minus only where a unit, a percent sign, 万 or 亿, or a decimal follows the figure: 净利润为-3820万美元 is 净利润为负3820万美元. |
+| Thousands | A comma that groups three figures is never said, so the voice does not pause at it: 12,500 is 12500, 1,234,567 is 1234567. A comma with one or two figures after it (3,5) is another shape and stays. |
+| Units | After a figure, ms, °C, kg and km are said in words: 350ms is 350毫秒, 30°C is 30摄氏度. MB, GB and KB stay as letters, and a unit without a figure stays. No letter may stand before the figure's start (5ms works, x5ms does not). |
+
 ## Cues
 
 A cue is a short label that Voice Companion says itself, in the language of the

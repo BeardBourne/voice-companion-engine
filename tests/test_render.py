@@ -1895,5 +1895,78 @@ class SpanishNumbersTest(unittest.TestCase):
             self.assertEqual(self.say(source), expected, source)
 
 
+class ChineseNumbersTest(unittest.TestCase):
+    """Chinese figures: a rising pair is a range, thousands join, units after a figure are said in words."""
+
+    def say(self, source, language="zh"):
+        return plain(render.render(source, language))
+
+    def test_a_range_between_two_rising_figures_says_dao(self):
+        cases = {
+            ("3-5", "zh"): "3到5。",
+            ("3~5", "zh"): "3到5。",
+            ("3〜5", "zh"): "3到5。",
+            ("3 - 5", "zh"): "3到5。",
+            ("第3-5页。", "zh"): "第3到5页。",
+            ("3〜5", "zh-Hant"): "3到5。",
+        }
+        for (source, language), expected in cases.items():
+            self.assertEqual(self.say(source, language), expected, (source, language))
+
+    def test_a_falling_pair_a_chain_or_a_hyphen_after_a_han_character_is_no_range(self):
+        cases = {
+            ("96-91", "zh"): "96-91。",
+            ("1-2-3", "zh"): "1-2-3。",
+            ("苏-27", "zh"): "苏-27。",
+        }
+        for (source, language), expected in cases.items():
+            self.assertEqual(self.say(source, language), expected, (source, language))
+
+    def test_thousands_join_so_the_voice_does_not_pause(self):
+        cases = {
+            ("12,500", "zh"): "12500。",
+            ("1,234,567", "zh"): "1234567。",
+            ("5,000万", "zh"): "5000万。",
+            ("3,5", "zh"): "3,5。",
+        }
+        for (source, language), expected in cases.items():
+            self.assertEqual(self.say(source, language), expected, (source, language))
+
+    def test_units_after_a_figure_are_said_in_words(self):
+        cases = {
+            ("350ms", "zh"): "350毫秒。",
+            ("350 ms", "zh"): "350毫秒。",
+            ("30°C", "zh"): "30摄氏度。",
+            ("5 kg", "zh"): "5千克。",
+            ("3 km", "zh"): "3千米。",
+            ("10 MB", "zh"): "10 MB。",
+            ("内存-12ms。", "zh"): "内存负12毫秒。",
+            ("３５０ms", "zh"): "３５０毫秒。",
+        }
+        for (source, language), expected in cases.items():
+            self.assertEqual(self.say(source, language), expected, (source, language))
+
+    def test_a_unit_without_a_figure_or_after_a_latin_letter_stays(self):
+        cases = {
+            ("延迟以 ms 计。", "zh"): "延迟以 ms 计。",
+            ("使用 x5ms。", "zh"): "使用 x5ms。",
+            ("大小是 12MB。", "zh"): "大小是 12MB。",
+        }
+        for (source, language), expected in cases.items():
+            self.assertEqual(self.say(source, language), expected, (source, language))
+
+    def test_a_hyphen_after_a_han_character_is_a_minus_only_before_a_unit_or_a_percent(self):
+        cases = {
+            ("净利润为-3820万美元。", "zh"): "净利润为负3820万美元。",
+            ("行为-3820", "zh"): "行为-3820。",
+            ("苏-27", "zh"): "苏-27。",
+            ("下降-3.5%。", "zh"): "下降负3.5%。",
+            ("亏损-5%。", "zh"): "亏损负5%。",
+            ("净利润为−3820万美元。", "zh"): "净利润为负3820万美元。",
+        }
+        for (source, language), expected in cases.items():
+            self.assertEqual(self.say(source, language), expected, (source, language))
+
+
 if __name__ == "__main__":
     unittest.main()
