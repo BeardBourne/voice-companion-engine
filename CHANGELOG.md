@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Other sessions can speak in a voice of their own
+
+The owner's request: one voice for the session you are in, another for the
+pings of every other session, with every engine.
+
+- `vc voice others NAME` sets the voice of the lines of other sessions: their
+  pings, the line of what waits there, and the reply Play reads after a ping.
+  `vc voice others` says which voice that is, and `vc voice others auto` gives
+  them the same voice again; `auto` is the default, so nothing changes until it
+  is set. The setting is `others_voice`, also in `vc config`, and `vc doctor`
+  checks it.
+- Any voice will do: one `say` speaks, a Siri voice, or a Piper, Kokoro or eSpeak
+  voice. It reads the lines of its own language and wins over a voice chosen for
+  that language; a line in another language keeps the voice it had.
+- A line names the session it speaks for in `sender`, which only a ping did
+  before, and the controller of another session reads it in that voice. The
+  lines an `interrupt` hands over keep it. The control protocol is 5: a
+  controller of 4 would read every line in the one voice, so it is asked to
+  retire at the next reading.
+- The next sentence is prepared ahead only when the same voice reads it, voices
+  per language included.
+
 ### The click inside a word is gone
 
 The owner's report: with the British Piper voice, a "bss" fell inside a word

@@ -189,6 +189,32 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.vc("config", "voice.en", "auto").stdout.strip(), "voice.en=auto")
         self.assertEqual(self.config()["voices"], {})
 
+    def test_the_voice_of_other_sessions(self):
+        shown = self.vc("voice", "others")
+        self.assertEqual(shown.returncode, 0, shown.stdout)
+        self.assertIn("Other sessions speak in the same voice.", shown.stdout)
+        self.assertIn("vc voice others NAME", shown.stdout)
+        bad = self.vc("voice", "others", "Samantah")
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("No installed voice is named Samantah", bad.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "config.json")))  # nothing was chosen
+        self.assertIn("vc voice others NAME", self.vc("voice", "others", "en").stdout)  # a filter lists what matches
+        if not ENGLISH_VOICE:
+            self.skipTest("no English voice is installed")
+        good = self.vc("voice", "others", *ENGLISH_VOICE.split())  # typed as several words, too
+        self.assertEqual(good.returncode, 0, good.stdout)
+        self.assertIn("Other sessions now speak in ", good.stdout)
+        self.assertEqual(self.config()["others_voice"], ENGLISH_VOICE)
+        self.assertEqual(self.config().get("voice", "auto"), "auto")  # the voice of all is left alone
+        self.assertIn("Other sessions speak in ", self.vc("voice", "others").stdout)
+        self.assertIn("others_voice=" + ENGLISH_VOICE, self.vc("config").stdout)
+        self.assertIn("vc voice others auto", self.vc("voice").stdout)
+        self.assertEqual(self.vc("voice", "others", "auto").stdout.strip(), "Other sessions speak in the same voice again.")
+        self.assertEqual(self.config()["others_voice"], "auto")
+        # The settings file takes the same words, as an escape hatch.
+        self.assertEqual(self.vc("config", "others-voice", "Samantah").returncode, 1)
+        self.assertEqual(self.vc("config", "others-voice", ENGLISH_VOICE).stdout.strip(), "others_voice=" + ENGLISH_VOICE)
+
     def test_voice_alone_lists_a_voice_per_language(self):
         out = self.vc("voice").stdout
         for language in ("en", "ja", "zh", "es"):

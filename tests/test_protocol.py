@@ -376,7 +376,7 @@ class ControlSocketTest(OtherCopyCase):
         self.assertFalse(os.path.exists(os.path.join(self.dir, "say.log")))  # nothing was read
 
     def test_the_number_and_the_commands_every_version_understands(self):
-        self.assertEqual(protocol.CONTROL, 4)
+        self.assertEqual(protocol.CONTROL, 5)
         # Not raised with it: see protocol.py. `volume` is dropped by an old server, which plays a cue at full level.
         self.assertEqual(protocol.ENGINE_SERVER, 1)
         self.assertEqual(protocol.ALWAYS, ("ping", "retire", "shutdown"))

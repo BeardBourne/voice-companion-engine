@@ -187,6 +187,7 @@ These work from any terminal.
 | `vc play`, `vc pause`, `vc stop` | Control the current reading; `stop` ends it and drops what waits, as a double press of the play/pause key does |
 | `vc previous`, `vc next` | What the keys below do, for a key of your own; `vc next` with nothing newer says where things stand |
 | `vc voice [NAME]` | Use a voice; without a name, the voice each language gets |
+| `vc voice others [NAME]` | A voice of their own for the lines of other sessions; `auto` gives them the same voice |
 | `vc speed [NUMBER]` | How fast it speaks, in words a minute |
 | `vc say TEXT` | Read any text aloud |
 | `vc test` | Speak one test sentence |
@@ -279,6 +280,20 @@ vc config voice.ja "Kyoko (Enhanced)"
 vc config voice.ja auto
 ```
 
+A front end that reads in sessions, such as the coding-agent plugin, lets one
+session have the voice; every other session speaks through it, with a ping when
+its turn ends and a line when something waits there. Those lines can have a voice
+of their own, so you hear at once that they come from elsewhere:
+
+```sh
+vc voice others piper:en_US-lessac-medium
+vc voice others auto
+```
+
+Any voice will do: one of your Mac's, a Siri voice, or a Piper, Kokoro or eSpeak
+voice. It reads the lines of its own language, and the reply that Play reads
+after a ping; a line in another language keeps the voice it would have had.
+
 Japanese, Chinese (Simplified and Traditional), Korean, Spanish, French,
 German, Portuguese and Italian have their own phrases for the few things
 Voice Companion says itself, such as "here is a table". Other languages are
@@ -295,6 +310,7 @@ such as turning the media keys off.
 |---|---|---|
 | `voice` | auto | A voice name, an identifier or an engine voice such as `kokoro:bf_emma`, or `auto` |
 | `voice.LANG` | auto | A voice for one language, for example `voice.ja` |
+| `others-voice` | auto | The voice of the lines of other sessions, as `vc voice others` sets it; `auto` is the same voice |
 | `rate` | 204 | Words per minute, 90 to 400 |
 | `languages` | on | Read each text with a voice of its own language |
 | `media-keys` | on | The media keys control playback |

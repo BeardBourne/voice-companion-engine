@@ -207,6 +207,42 @@ class ChosenVoiceTest(unittest.TestCase):
                              [voices.SAY, "-v", "Test Voice", "-r", "204"])
 
 
+class OthersVoiceTest(unittest.TestCase):
+    """The voice of other sessions (voices.for_others) reads the lines of its own language, and only those."""
+
+    SAMANTHA = "Samantha (English (US))"
+    KYOKO = "Kyoko (Japanese (Japan))"
+
+    def test_it_reads_a_line_of_its_own_language_whatever_voice_that_language_had(self):
+        with machine():
+            chosen = voices.for_others({"en": self.SAMANTHA, "ja": self.KYOKO}, "serena (premium)", "en")
+            self.assertEqual(chosen, {"en": "Serena (Premium)", "ja": self.KYOKO})
+            self.assertEqual(voices.resolve_voice(self.SAMANTHA, "en", chosen), "Serena (Premium)")
+            # A line whose language has a region is read by it too.
+            chosen = voices.for_others({"en-GB": self.SAMANTHA}, "Serena (Premium)", "en-GB")
+            self.assertEqual(voices.resolve_voice("auto", "en-GB", chosen), "Serena (Premium)")
+
+    def test_a_line_of_another_language_keeps_its_voices(self):
+        with machine():
+            given = {"ja": self.KYOKO}
+            self.assertIs(voices.for_others(given, "Serena (Premium)", "ja"), given)
+            self.assertEqual(voices.resolve_voice(self.SAMANTHA, "ja", given), self.KYOKO)
+            self.assertIsNone(voices.for_others(None, "Serena (Premium)", "fr"))
+
+    def test_auto_and_a_name_no_voice_has_change_nothing(self):
+        with machine():
+            given = {"en": self.SAMANTHA}
+            for others in ("auto", "", None, "Nobody At All"):
+                self.assertIs(voices.for_others(given, others, "en"), given, others)
+            self.assertIsNone(voices.for_others(None, "auto", "en"))
+
+    def test_a_siri_voice_may_read_them(self):
+        with machine():
+            siri = "com.apple.siri.natural.en-GB-C"
+            self.assertEqual(voices.for_others(None, siri, "en"), {"en": siri})
+            self.assertEqual(voices.resolve_voice(self.SAMANTHA, "en", {"en": siri}), siri)
+
+
 class SpeakHelperTest(unittest.TestCase):
     def test_a_long_sentence_in_any_language_gets_the_time_it_needs(self):
         # A slow voice says two or three Japanese characters a second.

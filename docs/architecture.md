@@ -100,7 +100,7 @@ line of JSON per request:
 
 | Request | Meaning |
 |---|---|
-| `enqueue` | add a reading of a `kind`: `final`, `update`, `prompt`, `step` or `ping` (see "Kinds and priorities"); `segments` says the same reading in pieces, some of them cues, and a piece of text may carry a `source`; a ping may name the session it speaks for in `sender`. The answer says `added`, and for a reading that was not (a step, or any reading while a microphone is in use), `why` |
+| `enqueue` | add a reading of a `kind`: `final`, `update`, `prompt`, `step` or `ping` (see "Kinds and priorities"); `segments` says the same reading in pieces, some of them cues, and a piece of text may carry a `source`; a line may name the session it speaks for in `sender`, and the line of another session is read in the voice of the setting `others_voice` (see "The voice of other sessions"). The answer says `added`, and for a reading that was not (a step, or any reading while a microphone is in use), `why` |
 | `pause`, `resume`, `toggle`, `interrupt` | control what is playing; `interrupt` ends everything that plays or waits, except the readings of the kinds its `keep` lists: one of them that waits is said at once, and one that is being said is said to its end (the hush of a new message keeps the prompt lines of other sessions). With `hand_over`, those readings leave the controller instead, listed in the answer's `handed`, for the controller the voice moved to |
 | `end` | end the readings named in `readings` and no others: the one that waits is dropped, the one that plays is left as a skip leaves it, and what waits goes on |
 | `list` | make the list the session's own replies, `readings` oldest first, listed unheard (see "Pings and where things stand"); an older controller answers `unknown command` and keeps its list |
@@ -120,7 +120,7 @@ A controller lives for hours and keeps the code it started with. Several copies
 of Voice Companion can share one home folder, so a copy cannot assume that what
 answers on a socket speaks its own version.
 
-Every controller answers `ping` and `status` with **protocol 4** today, with its
+Every controller answers `ping` and `status` with **protocol 5** today, with its
 version and with the folder it runs from. The number is in `protocol.py`. It is
 raised when a command, an argument or an answer changes meaning.
 
@@ -607,6 +607,34 @@ client.enqueue(owner, line, reading_id, voice, rate, kind="ping",
 - `vc next` starts a controller for the session that owns the voice when none
   runs, so that the line can be said. Like a press of Play that has something to
   read, a press of Next wins over a microphone that holds speech back.
+
+### The voice of other sessions
+
+The lines of other sessions may have a voice of their own, so that the user hears
+at once that a line comes from elsewhere: the setting `others_voice`, which
+`vc voice others NAME` sets. At `auto`, its default, every line has the one voice.
+
+- **A line names the session it speaks for in `sender`.** A ping always did, for
+  `_replace_ping`; the line of what waits in another session does too, and so does
+  the reply a ping announces, which keeps its ping's `sender` when Play reads it.
+  The controller reads a line in the voice of other sessions when its `sender` is
+  not the controller's own session. A line that names none, such as `vc say`, a
+  reply of the session itself, or a ping of the session itself at the rung of Ping,
+  keeps the voice of all.
+- **That voice reads the lines of its own language** (`voices.for_others`). It is
+  put among the reading's voices per language, for the line's language, where it
+  wins over a voice chosen for that language with `voice.LANG`. A line of another
+  language keeps the voice it would have had, since a voice cannot read a language
+  it was not made for.
+- **Any voice will do**: a `say` voice, a Siri voice, or an engine voice (Piper,
+  Kokoro, eSpeak). Each reading starts its own speech process, or asks the engine
+  server for its own voice, so two voices simply take turns. A server keeps every
+  voice it has loaded: only the first line in a voice it has not loaded yet waits
+  for that. The next sentence is prepared ahead only when the same voice reads it.
+- **A hand-over keeps it.** When the voice moves on, the lines handed over keep
+  their `sender` (protocol 5), so the controller they go to tells them apart the
+  same way: a line of the session that has the voice now is read in the voice of
+  all.
 
 ## A microphone in use
 

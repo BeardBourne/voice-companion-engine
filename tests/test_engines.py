@@ -308,6 +308,16 @@ class ServerTest(EngineCase):
 
 
 class VoiceChoiceTest(EngineCase):
+    def test_an_engine_voice_may_be_the_voice_of_other_sessions(self):
+        # Piper, Kokoro and eSpeak voices are chosen the same way: by their engine's name and the voice's own.
+        out = self.py(
+            "print(voices.for_others({}, 'fake:en', 'en'))\n"
+            "print(voices.for_others({'es': 'fake:es'}, 'fake:en', 'es'))\n"
+            "print(voices.resolve_voice('Test Voice', 'en', voices.for_others(None, 'fake:en', 'en')))\n"
+            "print(voices.for_others(None, 'kokoro:bf_emma', 'en'))\n"  # an engine that is not installed
+        ).splitlines()
+        self.assertEqual(out, ["{'en': 'fake:en'}", "{'es': 'fake:es'}", "fake:en", "None"])
+
     def test_engine_voice_is_used_for_its_language_only(self):
         out = self.py(
             "print(voices.resolve_voice('fake:en', 'en'))\n"

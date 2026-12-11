@@ -356,5 +356,71 @@ class PointerTest(PingCase):
         self.assertEqual(self.said(), ["The reply is read all the same."] * 2)
 
 
+class OthersVoiceTest(PingCase):
+    """The lines of other sessions in the voice chosen for them, `others_voice` (the owner's request, 2026-12-11).
+
+    The controller's own session is "test". A line that names another session in `sender` is read in that
+    voice: a ping, the reply Play reads after it, and the line of what waits there. A line of this session,
+    and one that names none, keeps the voice of all.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.configure(others_voice="Other Voice")
+
+    def configure(self, **fields):
+        with open(os.path.join(self.home_dir, "config.json"), "w", encoding="utf-8") as handle:
+            json.dump(dict({"voice": "Test Voice", "rate": 200}, **fields), handle)
+
+    def voice_of(self, text):
+        """The voice a sentence was handed to: the stand-in for `say` writes `-v VOICE -r RATE`, then the text."""
+        lines = support.read(self.say_log).split("\n")
+        return lines[lines.index(text) - 3]
+
+    def line(self, reading_id, text, kind, sender=None):
+        payload = {"cmd": "enqueue", "text": text, "reading_id": reading_id, "voice": "Test Voice",
+                   "rate": 200, "kind": kind}
+        if sender is not None:
+            payload["sender"] = sender
+        return self.request(payload)
+
+    def test_a_ping_of_another_session_and_the_reply_play_reads_after_it_have_the_voice_of_other_sessions(self):
+        self.ping("g", "Engine replied: the bug is fixed.", reply="The bug is fixed.", sender="elsewhere")
+        self.quiet()
+        self.request({"cmd": "resume"})  # Play reads the reply the ping announced
+        self.quiet()
+        self.assertEqual(self.said(), ["Engine replied: the bug is fixed.", "The bug is fixed."])
+        self.assertEqual(self.voice_of("Engine replied: the bug is fixed."), "Other Voice")
+        self.assertEqual(self.voice_of("The bug is fixed."), "Other Voice")
+
+    def test_a_line_of_what_waits_in_another_session_has_it_too(self):
+        self.line("p", "Beta waits for you.", "prompt", sender="elsewhere")
+        self.quiet()
+        self.assertEqual(self.voice_of("Beta waits for you."), "Other Voice")
+
+    def test_a_line_of_this_session_and_one_that_names_none_keep_the_voice_of_all(self):
+        self.ping("g", "This session replied: done.", sender="test")
+        self.quiet()
+        self.add("f", "A reply of this session.")
+        self.quiet()
+        self.assertEqual(self.voice_of("This session replied: done."), "Test Voice")
+        self.assertEqual(self.voice_of("A reply of this session."), "Test Voice")
+
+    def test_auto_gives_other_sessions_the_same_voice(self):
+        self.configure()  # the setting at its default
+        self.ping("g", "Engine replied: done.", sender="elsewhere")
+        self.quiet()
+        self.assertEqual(self.voice_of("Engine replied: done."), "Test Voice")
+
+    def test_a_line_handed_over_keeps_the_session_it_speaks_for(self):
+        # The voice moved to another session: the controller there tells the lines of other sessions apart too.
+        self.add("f", "A reply. With more to say.")
+        support.wait_for(self.say_log, "A reply.")
+        self.line("p", "Beta waits for you.", "prompt", sender="elsewhere")
+        status = self.request({"cmd": "interrupt", "keep": ["prompt"], "hand_over": True})
+        self.assertEqual([(line["reading_id"], line.get("sender")) for line in status["handed"]], [("p", "elsewhere")])
+        self.assertEqual(status["handed"][0]["voice"], "Test Voice")  # the voice of all: the sender decides there
+
+
 if __name__ == "__main__":
     unittest.main()
