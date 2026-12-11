@@ -32,6 +32,9 @@ CLI = os.path.join(ROOT, "voice_companion", "cli.py")
 SESSION = "vc-say"  # where a reading goes when no session has the voice
 TEXTS = ["Apples are red.", "Bananas are yellow.", "Cherries are dark.", "Dates are sweet.", "Eggplants are purple."]
 FINISHED = {"event": "finished"}
+# The hello of this version: what it takes, the speed of the setting (the test's config has none: the default) and the range.
+HELLO = {"event": "hello", "engine": __version__, "protocol": protocol.CONTROL, "commands": list(bridge.COMMANDS),
+         "rate": 204, "rates": [90, 400]}
 
 
 def sentence(number):
@@ -204,7 +207,7 @@ class ReadingTest(BridgeCase):
     def test_hello_is_answered_and_no_controller_and_no_voice_is_started(self):
         front = self.start()
         front.send({"cmd": "hello", "client": "reader-mac", "version": "0.1"})
-        front.expect({"event": "hello", "engine": __version__, "protocol": protocol.CONTROL})
+        front.expect(HELLO)
         front.quiet(0.5)
         control = os.path.join(self.home, "control")
         self.assertEqual(os.listdir(control) if os.path.isdir(control) else [], [])
@@ -225,8 +228,7 @@ class ReadingTest(BridgeCase):
                 proc.kill()
                 proc.communicate()
         self.assertEqual((proc.returncode, err), (0, b""))
-        self.assertEqual(json.loads(out.decode("utf-8")), {"event": "hello", "engine": __version__,
-                                                           "protocol": protocol.CONTROL})
+        self.assertEqual(json.loads(out.decode("utf-8")), HELLO)
 
     def test_sentences_are_reported_in_order_and_the_reading_ends_with_one_finished(self):
         front = self.start()
@@ -346,6 +348,116 @@ class KeysAndPauseTest(BridgeCase):
         front.expect({"event": "paused"})
         self.control({"cmd": "next", "at": time.time()})  # a key that starts speech goes on from there
         front.expect({"event": "resumed"}, spoke(1))
+
+
+class SteeringTest(BridgeCase):
+    """The controls of a front end of its own: pause, back, forward and speed, sent through the bridge."""
+
+    SLEEP = "30"  # a sentence lasts until something moves the voice
+
+    def rates(self):
+        """The speed of every sentence the stand-in was given, in order."""
+        try:
+            lines = support.read(os.path.join(self.dir, "say.log")).splitlines()
+        except OSError:
+            return []
+        return [int(lines[n + 1]) for n, line in enumerate(lines[:-1]) if line == "-r" and lines[n + 1].isdigit()]
+
+    def test_the_hello_lists_what_the_bridge_takes(self):
+        self.assertEqual(bridge.COMMANDS, ("hello", "read", "append", "pause", "resume", "toggle", "back",
+                                           "forward", "rate", "stop", "quit"))
+
+    def test_pause_resume_and_toggle_steer_the_voice_and_come_back_as_events(self):
+        front = self.start()
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0))
+        front.send({"cmd": "pause"})
+        front.expect({"event": "paused"})
+        front.send({"cmd": "resume"})
+        front.expect({"event": "resumed"})
+        front.send({"cmd": "toggle"})
+        front.expect({"event": "paused"})
+        front.send({"cmd": "toggle"})
+        front.expect({"event": "resumed"})
+        front.quiet(0.6)
+
+    def test_back_and_forward_move_a_sentence_as_the_keys_do(self):
+        front = self.start()
+        front.send(read(1, 0, 1, 2))
+        front.expect(spoke(0))
+        front.send({"cmd": "forward"})
+        front.expect(spoke(1))
+        front.send({"cmd": "forward"})
+        front.expect(spoke(2))
+        front.send({"cmd": "back"})  # just after its start: the one before
+        front.expect(spoke(1))
+        front.quiet(0.5)
+
+    def test_back_at_the_first_sentence_says_it_again_and_never_goes_into_the_reply_before_it(self):
+        self.first_reading_of_another_front_end(SESSION, "reply", "A reply that came first.")
+        front = self.start()
+        front.send(read(1, 0, 1))  # takes the voice from the reply, which stays in the list before it
+        front.expect(spoke(0))
+        self.wait_spoken(TEXTS[0])
+        self.assertEqual(list(self.statuses())[:1], ["reply"])
+        front.send({"cmd": "back"})  # just after its start: the key would go into the reply
+        self.assertTrue(support.wait_until(lambda: self.spoken().count(TEXTS[0]) == 2, 5), self.spoken())
+        front.quiet(0.8)  # the reading goes on: no end, and the same sentence is not told twice
+        self.assertEqual(self.spoken().count("A reply that came first."), 1)
+
+    def test_forward_at_the_last_sentence_handed_over_goes_nowhere_and_then_into_what_is_appended(self):
+        front = self.start()
+        front.send(read(1, 0))
+        front.expect(spoke(0))
+        front.send({"cmd": "forward"})
+        front.quiet(0.8)  # still reading: no end, and no other sentence
+        front.send(append(2, 1))
+        front.send({"cmd": "forward"})
+        front.expect(spoke(1))
+
+    def test_a_new_speed_is_taken_at_once_and_by_what_is_appended(self):
+        front = self.start()
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0))
+        self.wait_spoken(TEXTS[0])
+        front.send({"cmd": "rate", "rate": 300})
+        front.expect({"event": "rate", "rate": 300})
+        self.assertTrue(support.wait_until(lambda: self.rates() == [204, 300], 5), self.rates())  # the sentence again
+        front.send(append(2, 2))
+        front.send({"cmd": "forward"})
+        front.expect(spoke(1))
+        self.wait_spoken(TEXTS[1])  # before the next step, which would cut it before the stand-in writes it
+        front.send({"cmd": "forward"})
+        front.expect(spoke(2))
+        self.assertTrue(support.wait_until(lambda: self.rates() == [204, 300, 300, 300], 5),
+                        support.read(os.path.join(self.dir, "say.log")))
+
+    def test_a_read_may_carry_a_speed_of_its_own_held_to_the_range(self):
+        front = self.start()
+        front.send(read(1, 0, rate=1000))
+        front.expect(spoke(0))
+        self.assertTrue(support.wait_until(lambda: self.rates() == [400], 5), self.rates())
+        front.send({"cmd": "rate", "rate": 10})
+        front.expect({"event": "rate", "rate": 90})
+        front.send({"cmd": "rate", "rate": None})  # back to the speed of the setting
+        front.expect({"event": "rate", "rate": 204})
+
+    def test_steering_with_nothing_being_read_is_an_error_and_a_bad_speed_is_refused(self):
+        front = self.start()
+        for name in ("pause", "resume", "toggle", "back", "forward", "rate"):
+            front.send({"cmd": name, "rate": 250})
+            event = front.get()
+            self.assertEqual((event["event"], event.get("cmd")), ("error", name))
+        front.send(read(1, 0, rate="fast"))
+        event = front.get()
+        self.assertEqual((event["event"], event.get("cmd")), ("error", "read"))
+        front.quiet(0.5)  # nothing was started
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "say.log")))
+        front.send(read(2, 0))
+        front.expect(spoke(0))
+        front.send({"cmd": "rate", "rate": True})
+        event = front.get()
+        self.assertEqual((event["event"], event.get("cmd")), ("error", "rate"))
 
 
 class StopTest(BridgeCase):
@@ -600,7 +712,7 @@ class BadInputTest(BridgeCase):
         self.assertEqual(front.get()["event"], "error")
         front.send_raw(b"\n   \n")  # blank lines are nothing
         front.send({"cmd": "hello", "client": "reader-mac", "version": "0.1"})
-        front.expect({"event": "hello", "engine": __version__, "protocol": protocol.CONTROL})
+        front.expect(HELLO)
         front.send({"cmd": "quit"})
         self.assertEqual(front.finish(), 0)
         self.assertEqual(front.errors, [])

@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### The reader app can pause, step and change the speed
+
+For the reader app's small floating controller: back, pause, forward and speed.
+
+- `vc bridge` takes `pause`, `resume`, `toggle`, `back`, `forward` and `rate`.
+  They steer the reading going on as the media keys do. `back` and `forward`
+  move a sentence at a time and never leave the bridge's own readings: back at
+  the first sentence says it again, and forward at the last sentence handed
+  over goes nowhere, so the reader app never ends up in an agent's reply.
+- `rate` gives the bridge's readings a new speed at once: the sentence being
+  said starts again at it. A `read` may carry a `rate` of its own; null is the
+  speed of the setting, as before. The speed of agent replies is not touched.
+- The bridge's `hello` lists its `commands`, the speed of the setting and the
+  range of speeds, so that a front end shows only the controls it can use.
+- The controller takes `within` in `sentence_back` and `sentence_forward`, and
+  a new command `rate`. The control protocol is 6: a controller of 5 would step
+  out of the readings it was told to keep to, so it is asked to retire at the
+  next reading.
+
 ### Cori, a second British voice for Piper
 
 The owner's request: a woman's British English voice on the same engine as

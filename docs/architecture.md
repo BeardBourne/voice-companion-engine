@@ -120,7 +120,7 @@ A controller lives for hours and keeps the code it started with. Several copies
 of Voice Companion can share one home folder, so a copy cannot assume that what
 answers on a socket speaks its own version.
 
-Every controller answers `ping` and `status` with **protocol 5** today, with its
+Every controller answers `ping` and `status` with **protocol 6** today, with its
 version and with the folder it runs from. The number is in `protocol.py`. It is
 raised when a command, an argument or an answer changes meaning.
 
@@ -335,17 +335,35 @@ input and on standard output, each flushed at once. It starts no controller and 
 before the first `read`.
 
 ```text
-{"cmd":"hello","client":"reader-mac","version":"0.1"}  ->  {"event":"hello","engine":"0.1.0","protocol":3}
-{"cmd":"read","batch":1,"language":null,"sentences":[{"id":1,"text":"First."},{"id":2,"text":"Second."}]}
+{"cmd":"hello","client":"reader-mac","version":"0.1"}
+    ->  {"event":"hello","engine":"0.1.0","protocol":6,"commands":[...],"rate":204,"rates":[90,400]}
+{"cmd":"read","batch":1,"language":null,"rate":null,"sentences":[{"id":1,"text":"First."},{"id":2,"text":"Second."}]}
 {"cmd":"append","batch":2,"sentences":[{"id":3,"text":"Third."}]}
+{"cmd":"pause"}   {"cmd":"resume"}   {"cmd":"toggle"}
+{"cmd":"back"}    {"cmd":"forward"}  {"cmd":"rate","rate":250}
 {"cmd":"stop"}    {"cmd":"quit"}
 
 {"event":"sentence","id":2}      the voice has started sentence 2, also after a key moved it there
 {"event":"paused"}   {"event":"resumed"}
+{"event":"rate","rate":250}      the speed of this bridge's readings from now on
 {"event":"finished"}             everything handed over so far has been spoken
 {"event":"stopped","reason":"stop"|"interrupted"|"replaced"|"off"}
 {"event":"error","message":"..."}
 ```
+
+- **What it takes.** The `hello` lists the bridge's `commands`, so that a front end shows
+  only the controls it can use; a bridge from before them lists none and takes `hello`,
+  `read`, `append`, `stop` and `quit`. It also gives the speed of the setting (`rate`, in
+  words a minute) and the range a voice is given (`rates`).
+- **Steering.** `pause`, `resume` and `toggle` do to the reading going on what the media
+  key does, and `back` and `forward` what Previous and Next do once, a sentence at a
+  time, but never out of the bridge's own readings (`within`, see protocol.py): back at
+  the first sentence says it again, and forward at the last sentence handed over goes
+  nowhere. `rate` gives the bridge's readings a new speed at once: the sentence being said
+  starts again at it, and what is appended later is read at it too. `rate` in a `read`
+  is the speed of that reading; null or none is the speed of the setting. A speed is held
+  to the range. The events that follow come from the looks, as for a key: `paused`,
+  `resumed`, `sentence`. Without a reading going on, each of these is an `error`.
 
 - **How it reads.** Each sentence goes through `prepare` as plain text and is a segment of
   its own with its id as the `source`. A sentence the rules leave nothing to say of is
