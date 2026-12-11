@@ -90,6 +90,14 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(server.plan(""), [])
         self.assertEqual(server.plan(" ... [[slnc 500]] "), [])
 
+    def test_a_dash_between_two_figures_is_no_break(self):
+        # A range or a subtraction is one phrase, as the renderer leaves it: it is not cut in two.
+        for text in ("Pages 3 \u2013 5 of the book.", "From 2020 -- 2024 it grew.", "Q3 \u2014 Q4 is planned."):
+            self.assertEqual(server.plan(text), [("say", text)], text)
+        # A figure on one side only is a break, as a word is.
+        self.assertEqual(server.plan("It works \u2014 3 tests pass."), [
+            ("say", "It works,"), ("pause", server.DASH_PAUSE_MS), ("say", "3 tests pass.")])
+
 
 class ScaleTest(unittest.TestCase):
     def test_the_sound_of_a_quiet_request_is_scaled_sample_by_sample(self):

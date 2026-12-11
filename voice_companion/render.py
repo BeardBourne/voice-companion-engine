@@ -1251,17 +1251,43 @@ def add_pauses(text, stop=".", ends=".!?"):
 # a mark where the text means a pause: the British Siri voice (en-GB-C) says "semicolon" in
 # "It only asks; it never moves it." and "colon" in "He asks: why?", and each costs a second
 # more than a comma does. It takes next to no pause at a hyphen with spaces around it. So no
-# voice is handed a semicolon, a colon or a dash between two words. A mark with no space after
-# it (a;b, 12:30, 16:9), the full-width ones and the semicolon that ends a character reference
-# (&copy;) are left alone. A colon with nothing but a pause or the end after it is a comma too:
-# the voice says "colon" there as well. A dash with a figure beside it (3 - 5) is left alone
-# too. A semicolon that ends the text is its stop.
+# voice is handed a semicolon, a colon or a dash with spaces around it between two parts of a
+# sentence. A mark with no space after it (a;b, 12:30, 16:9), the full-width ones and the
+# semicolon that ends a character reference (&copy;) are left alone. A colon with nothing but a
+# pause or the end after it is a comma too: the voice says "colon" there as well. A semicolon
+# that ends the text is its stop.
+#
+# A dash (-, --, an en dash, an em dash) stays where a figure follows it and either a figure
+# stands before it (3 - 5, $20 - $5: a range or a subtraction) or it is a single hyphen (n - 1
+# may be a minus, and a sign is never changed). The figure may be anywhere in the word next to
+# the dash. After "this" and its pause the comma comes before the pause, as it does where the
+# comma is written. A dash that opens a line or follows a stop parts nothing and is left alone.
+_ENDS_OR_PAUSES = re.escape(_AFTER_COMMA) + "\u2026"  # marks after which, or before which, a dash parts nothing
 _CLAUSE_RE = re.compile(
     r"(?P<reference>&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);)"
     r"|(?<![ \t])[ \t]*(?P<semicolon>;)(?=\s|$)"
     r"|(?<![ \t])[ \t]*(?P<colon>:)(?=\s*(?:$|\[\[slnc |" + _ANCHOR_RE.pattern + r")|\s+(?!\[\[slnc |" + _ANCHOR_RE.pattern + r")\S)"
-    r"|(?P<dash>(?<=[^\W\d_])[ \t]+(?:-{1,2}|[\u2013\u2014])[ \t]+(?=[^\W\d_]))"
+    r"|(?<=[^\s\]" + _ENDS_OR_PAUSES + r"])(?P<pause>[ \t]+\[\[slnc \d+\]\])?"
+    r"[ \t]+(?P<dash>-{1,2}|[\u2013\u2014])[ \t]+(?=[^\s\[" + _ENDS_OR_PAUSES + r"])"
 )
+_FIGURE_RE = re.compile(r"\d")
+_WORD_AFTER_RE = re.compile(r"[^\s\[\]]*")
+
+
+def _word_before(text, end):
+    """The word that ends at `end`, back to the white space or the pause before it."""
+    start = end
+    while start > 0 and not text[start - 1].isspace() and text[start - 1] != "]":
+        start -= 1
+    return text[start:end]
+
+
+def _dash_stays(match):
+    """True for a dash that is a range, a subtraction or a minus: see above."""
+    text = match.string
+    if not _FIGURE_RE.search(_WORD_AFTER_RE.match(text, match.end()).group(0)):
+        return False
+    return match.group("dash") == "-" or bool(_FIGURE_RE.search(_word_before(text, match.start())))
 
 
 # What may follow a colon. Only pauses before a block: the colon ends the sentence that introduced
@@ -1282,7 +1308,9 @@ def _clause_marks(text, stop="."):
         if match.group("reference"):
             return match.group("reference")
         if match.group("dash"):
-            return ", "
+            if _dash_stays(match):
+                return match.group(0)
+            return "," + (match.group("pause") or "") + " "
         if match.group("colon"):
             ahead = text[match.end():]
             if _BLOCK_AHEAD_RE.match(ahead):

@@ -47,9 +47,11 @@ MAX_PAUSE_MS = 5000  # whatever the text says, never stay silent longer than thi
 # expects a clear break, and the Mac's own voices make one. So a dash between
 # two parts of a sentence ends a phrase here, with a pause of its own. The
 # sound of a phrase already ends in a short silence; together they make about
-# a third of a second.
+# a third of a second. A dash with a figure in the word on each side of it is
+# a range or a subtraction (3 -- 5), which the renderer leaves as it is: no break.
 DASH = re.compile(r"\s+(?:[\u2014\u2013]|--)\s+|(?<=[^\W\d_])\u2014(?=[^\W\d_])")
 DASH_PAUSE_MS = 220
+FIGURE = re.compile(r"\d")
 # One long sentence would be made in one go: nothing is heard until all of it
 # exists, and nothing newer can be made meanwhile. Past this length a sentence
 # is made part by part, cut where it has a comma.
@@ -95,6 +97,24 @@ def _parts(phrase):
     return pieces
 
 
+def _halves(phrase):
+    """The phrase cut at each dash between two parts of it; one between two figures is no cut.
+
+    The phrase has single spaces only, so a word runs from one space to the next.
+    """
+    halves, start = [], 0
+    for match in DASH.finditer(phrase):
+        before = phrase[phrase.rfind(" ", 0, match.start()) + 1:match.start()]
+        end = phrase.find(" ", match.end())
+        after = phrase[match.end():end if end >= 0 else len(phrase)]
+        if FIGURE.search(before) and FIGURE.search(after):
+            continue
+        halves.append(phrase[start:match.start()])
+        start = match.end()
+    halves.append(phrase[start:])
+    return halves
+
+
 def plan(text):
     """Split rendered text into [("say", text), ("pause", milliseconds), ...]."""
     steps = []
@@ -103,7 +123,7 @@ def plan(text):
     def flush():
         phrase = re.sub(r"\s+", " ", " ".join(words)).strip()
         del words[:]
-        halves = [half.strip() for half in DASH.split(phrase)]
+        halves = [half.strip() for half in _halves(phrase)]
         halves = [half for half in halves if re.search(r"\w", half)]
         for index, half in enumerate(halves):
             if index:

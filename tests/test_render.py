@@ -1145,6 +1145,46 @@ class ClauseMarkTest(unittest.TestCase):
         for (source, language), expected in cases.items():
             self.assertEqual(self.say(source, language), expected, (source, language))
 
+    def test_a_dash_with_spaces_and_a_figure_on_one_side_is_a_comma_too(self):
+        # A figure on one side only: the dash parts two clauses, as it does between two words.
+        cases = {
+            "Step 1 - install the tool.": "Step 1, install the tool.",
+            "CPU is at 85% \u2014 fine.": "C P U is at 85 percent, fine.",
+            "It failed \u2014 3 tests are red.": "It failed, 3 tests are red.",
+            "Run it 2 times -- then stop.": "Run it 2 times, then stop.",
+            "It failed \u2013 3 of 5 tests.": "It failed, 3 of 5 tests.",
+            "He said \"go\" \u2014 and left.": "He said \"go\", and left.",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(self.say(source), expected, source)
+
+    def test_the_pause_after_this_comes_after_the_comma_a_dash_becomes(self):
+        # Where it does when the comma is written.
+        self.assertEqual(render.render("See `src/x.py` \u2014 the fix is there."),
+                         "See this, [[slnc 300]] the fix is there.")
+        self.assertEqual(render.render("See `src/x.py` \u2014 the fix is there."),
+                         render.render("See `src/x.py`, the fix is there."))
+        self.assertEqual(render.render("Use `--a` -- 3 times."), "Use this, [[slnc 300]] 3 times.")
+
+    def test_a_dash_between_two_figures_or_a_hyphen_before_one_stays(self):
+        # A range or a subtraction, and a hyphen before a figure that may be its minus: a sign is never changed.
+        for source in ("Pages 3 \u2013 5 and 3 - 5 stay, and n - 1 too.", "It costs $20 - $5 now.", "Price - $5 off.",
+                       "From 2020 \u2014 2024 it grew.", "Q3 \u2013 Q4 is planned.", "It failed - 3 times."):
+            self.assertEqual(self.say(source), source, source)
+        for source in ("A well-known fix.", "It is -3 degrees.", "Pages 10-12 here.", "GPT-4 works."):
+            self.assertEqual(self.say(source), source, source)
+        # A dash that opens a line or follows a stop parts nothing.
+        self.assertEqual(self.say("Done. \u2014 Next."), "Done. \u2014 Next.")
+
+    def test_a_dash_with_spaces_follows_the_same_rule_in_another_language(self):
+        cases = {
+            ("Paso 1 \u2013 instala la herramienta.", "es"): "Paso 1, instala la herramienta.",
+            ("Páginas 3 \u2013 5.", "es"): "Páginas 3 \u2013 5.",
+            ("Étape 2 \u2013 installer.", "fr"): "Étape 2, installer.",
+        }
+        for (source, language), expected in cases.items():
+            self.assertEqual(self.say(source, language), expected, (source, language))
+
     def test_a_hyphen_a_minus_and_a_range_keep_their_readings(self):
         for source, expected in {
             "A well-known fix.": "A well-known fix.",

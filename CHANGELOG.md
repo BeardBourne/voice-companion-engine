@@ -52,6 +52,21 @@ moment every half second, while the MacBook's speakers played it smoothly.
 - A stand-in for PortAudio's ring, which takes one bite at a time and plays
   nothing, shows the old settings leaving a hole in every bite on such a device
   and none with the new ones.
+### A dash with spaces is a comma beside a figure too
+
+- A dash with spaces around it (` - `, ` -- `, an en dash, an em dash) was a comma
+  only between two letters, so "Step 1 - install the tool." and "It failed — 3
+  tests are red." reached the voice with the dash. It is a comma now unless a figure
+  follows it and either a figure stands before it (3 - 5, $20 - $5: a range or a
+  subtraction) or it is a single hyphen (n - 1 may be a minus). A figure on one
+  side only is no range: "Step 1, install the tool."
+- After "this" the comma comes before its pause, as it does where the comma is
+  written: "See `src/x.py` — the fix is there." is "See this, the fix is there."
+- Other languages take the same rule where it reaches them, the en dash; a hyphen
+  or an em dash with spaces was a pause there already.
+- The engine server no longer cuts a phrase at a dash between two figures, so 3 – 5
+  is said in one go.
+
 ### A short text in another language is read in it
 
 - A text in the Latin script was English unless it held three common words of

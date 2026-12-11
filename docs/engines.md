@@ -91,7 +91,8 @@ Three more things the server does for a neural voice:
   spaces around it ([rulebook.md](rulebook.md)), so this is for an em dash with
   none between two words. The model leaves next to no gap at it, where the Mac's
   voices leave a quarter of a second. The server ends the phrase there and adds
-  a short silence.
+  a short silence. A dash between two figures (3 – 5, a range), which the
+  renderer leaves as it is, stays inside its phrase.
 - **A long sentence is made part by part.** Past about 220 characters it is
   cut at its commas, so the first words are heard sooner and a newer request
   never waits long for an old one.

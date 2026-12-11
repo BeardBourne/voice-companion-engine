@@ -65,12 +65,12 @@ Siri voice (en-GB-C) says "semicolon" in "It only asks; it never moves it." and
 "colon" in "He asks: why?", and each takes a second more than a comma. At a hyphen
 with spaces around it it leaves next to no pause. A colon says its name at the end
 of what the voice is handed too, before a pause, a block, a list or the end of the
-text. So no voice is handed a semicolon, a colon or a dash between two words: each
-is a comma. A comma is short (about 0.2 s, where the colon took 0.6), so a colon
-between words gets 250 ms of silence after its comma, and a label in bold that opens
-an item or a paragraph ("**Push:** it works") gets 400. A colon before a block ends
-the sentence that introduced it: it is a full stop, so the voice does not hang on a
-comma before the label of the block.
+text. So no voice is handed a semicolon, a colon or a dash with spaces around it
+between two parts of a sentence: each is a comma. A comma is short (about 0.2 s,
+where the colon took 0.6), so a colon between words gets 250 ms of silence after its
+comma, and a label in bold that opens an item or a paragraph ("**Push:** it works")
+gets 400. A colon before a block ends the sentence that introduced it: it is a full
+stop, so the voice does not hang on a comma before the label of the block.
 
 | Written | Spoken |
 |---|---|
@@ -80,12 +80,15 @@ comma before the label of the block.
 | **Push:** it works. | Push, [400] it works. |
 | Here is the table: (a table follows) | Here is the table. |
 | It works - ship it. (or with an en dash, an em dash or --) | It works, ship it. |
-| `12:30`, `16:9`, a;b, well-known, -3, 3 - 5, a range with an en dash, &copy; | as written |
+| Step 1 - install it. It failed — 3 tests are red. | Step 1, install it. It failed, 3 tests are red. |
+| `12:30`, `16:9`, a;b, well-known, -3, 3 - 5, $20 - $5, n - 1, a range with an en dash, &copy; | as written |
 
 Not touched: a mark with no space after it, a full-width one, the semicolon of a
-character reference, and a dash with a figure beside it (a range or a minus). A
-semicolon that ends the text is its full stop. A bracket or a bullet takes one
-pause from a voice whatever it is: a pause, not a name.
+character reference, a dash that opens a line or follows a stop, and a dash with a
+figure after it and one before it (3 - 5, $20 - $5: a range or a subtraction) or a
+hyphen with a figure after it (n - 1 may be a minus). A semicolon that ends the text
+is its full stop. A bracket or a bullet takes one pause from a voice whatever it is:
+a pause, not a name.
 
 Pauses are marked `[[slnc N]]`, in milliseconds. `say` understands the marker, and
 for Siri voices the speech helper turns it into real silence. They are a ladder:
