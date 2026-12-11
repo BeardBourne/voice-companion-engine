@@ -807,8 +807,49 @@ class LiteralTest(unittest.TestCase):
         }
         for source, expected in cases.items():
             self.assertEqual(self.say(source), expected, source)
-        # In prose a number stays as it is.
-        self.assertEqual(self.say("Use 2.1.330 now."), "Use 2.1.330 now.")
+        # In the prose too.
+        self.assertEqual(self.say("Use 2.1.330 now."), "Use 2 point 1 point 330 now.")
+
+    def test_a_number_with_two_or_more_points_in_the_prose_says_point_too(self):
+        cases = {
+            "Use 2.4.1 now.": "Use 2 point 4 point 1 now.",
+            "Use v2.4.1 now.": "Use v 2 point 4 point 1 now.",
+            "Use python3.12.1 now.": "Use python 3 point 12 point 1 now.",
+            "Bind 192.168.1.10 now.": "Bind 192 point 168 point 1 point 10 now.",
+            "It runs on macOS 10.15.7 too.": "It runs on mac O S 10 point 15 point 7 too.",
+            "See section 3.2.1, then stop.": "See section 3 point 2 point 1, then stop.",
+            "Use １．２．３ now.": "Use 1 point 2 point 3 now.",
+            # The stop that ends a sentence stays a stop.
+            "Upgrade to 2.4.1.": "Upgrade to 2 point 4 point 1.",
+            "The fix is in v2.4.1 \u2014 tests pass.": "The fix is in v 2 point 4 point 1, tests pass.",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(self.say(source), expected, source)
+        self.assertEqual(render.render("Upgrade to 2.4.1. Then restart."),
+                         "Upgrade to 2 point 4 point 1. [[slnc 200]] Then restart.")
+
+    def test_a_decimal_a_time_a_ratio_and_what_is_left_out_keep_their_points(self):
+        self.assertEqual(self.say("Pi is 3.14 at 12:30, ratio 16:9."), "Pi is 3.14 at 12:30, ratio 16:9.")
+        cases = {
+            "See https://example.com/v2.4.1/notes now.": "See this now.",
+            "Open src/v2.4.1/x.py now.": "Open this now.",
+            "Use `v2.4.1-rc.1` now.": "Use this now.",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(self.say(source), expected, source)
+
+    def test_chinese_says_the_parts_of_a_number_with_two_or_more_points_as_japanese_does(self):
+        cases = {
+            ("版本 v2.4.1 和 192.168.1.10 已发布。", "zh"): "版本 v2点4点1 和 192点168点1点10 已发布。",
+            ("版本 v2.4.1 已發布。", "zh-Hant"): "版本 v2點4點1 已發布。",
+            ("v2.4.1 を使います", "ja"): "v2点4点1 を使います。",
+            # A decimal keeps its point.
+            ("圆周率是3.14。", "zh"): "圆周率是3.14。",
+            # Spanish writes the thousands of a number with points (1.234.567): the voice reads them.
+            ("Usa la v2.4.1 con 1.234.567 filas.", "es"): "Usa la v2.4.1 con 1.234.567 filas.",
+        }
+        for (source, language), expected in cases.items():
+            self.assertEqual(self.say(source, language), expected, (source, language))
 
     def test_quotes_around_the_whole_literal_are_dropped_before_judging(self):
         self.assertEqual(self.say("Use `\"auto\"` and `'auto'` now."), "Use auto and auto now.")

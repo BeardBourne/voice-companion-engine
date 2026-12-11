@@ -7,4 +7,4 @@ Release notes
 [[slnc 900]] Breaking
 [[slnc 450]] this
 [[slnc 300]] moved to this.
-[[slnc 200]] The old path still works, only until v3.0.0.
+[[slnc 200]] The old path still works, only until v 3 point 0 point 0.

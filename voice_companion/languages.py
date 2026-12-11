@@ -158,6 +158,8 @@ def is_english(language):
 # warning   the word said for a warning sign, ⚠; empty where a pause will do
 # numbered  a numbered item is said as its number, and a pause follows it
 # range     the word said between two figures or two words: 3〜5, 東京〜大阪
+# point     the word said between the parts of a number with two or more points: v2点4点1.
+#           Empty where a number may be written with points (Spanish 1.234.567).
 # counter   a count in brackets after a number, which is content: 4.2（123件）
 # forms     short forms in brackets that are content, said as their words
 # dated     short forms that are content only right after a date: 11/19(木)
@@ -168,7 +170,7 @@ _NEUTRAL = {
     "done": "", "todo": "",
     "this": "", "these": "",
     "stop": ".", "sentence": ".!?", "comma": ", ", "caveat": None,
-    "warning": "", "numbered": False, "range": None, "counter": None, "forms": {}, "dated": {},
+    "warning": "", "numbered": False, "range": None, "point": "", "counter": None, "forms": {}, "dated": {},
     "signs": (), "words": {},
 }
 _CHINESE_CAVEAT = "不|没|沒|无|無|未|勿|别|別|禁止|注意|警告|小心|危险|危險|仅|僅|只|除|必须|必須|务必|務必"
@@ -191,6 +193,7 @@ PACKS = {
         "warning": "注意",
         "numbered": True,
         "range": "から",
+        "point": "点",
         "counter": r"[約ほぼ]?\s*[0-9０-９][0-9０-９.,，．]*\s*(?:件|人|名|点|円|個|台|回|本|枚|位|分|秒|時間|週間|日|年|月)",
         "forms": {
             "株": "株式会社", "有": "有限会社", "税込": "税込", "税抜": "税抜", "税別": "税別",
@@ -236,6 +239,7 @@ PACKS = {
         "comma": "，",
         "caveat": _CHINESE_CAVEAT,
         "warning": "注意",
+        "point": "点",
     },
     "zh-Hant": {
         "code": "這裡有一段程式碼。",
@@ -253,6 +257,7 @@ PACKS = {
         "comma": "，",
         "caveat": _CHINESE_CAVEAT,
         "warning": "注意",
+        "point": "點",
     },
     "ko": {
         "code": "코드가 있습니다.",

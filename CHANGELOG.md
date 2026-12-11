@@ -52,6 +52,17 @@ moment every half second, while the MacBook's speakers played it smoothly.
 - A stand-in for PortAudio's ring, which takes one bite at a time and plays
   nothing, shows the old settings leaving a hole in every bite on such a device
   and none with the new ones.
+### A number with two or more points says "point" in the prose too
+
+- v2.4.1, 10.15.7 and 192.168.1.10 in the prose were left to the voice, and each
+  engine read them its own way. They say "point" between their parts now, as a
+  literal in code marks does: "v 2 point 4 point 1", "python 3 point 12 point 1".
+  A stop after one is still the stop. A decimal (3.14), a time and a ratio are as
+  they were, and so is what is left out as "this".
+- Chinese says 点 between the parts, as Japanese does (點 in Traditional
+  Chinese), from a new word of the pack, `point`. A pack without one leaves the
+  points to the voice: Spanish writes the thousands of a number with points.
+
 ### A dash with spaces is a comma beside a figure too
 
 - A dash with spaces around it (` - `, ` -- `, an en dash, an em dash) was a comma

@@ -33,8 +33,10 @@ Plain means every token is a word (letters only), a number (`1,000`, `-5`, `$4.2
 number with a word right after it (`48s`, `12MB`). Tokens are separated by spaces,
 `_` or `-`, a capital letter inside a word splits it, and quotes around the whole
 literal are dropped. A plain literal is read as if it stood in the sentence, so the
-pronunciation table and the rules for units and numbers apply; a number with two or
-more points says "point" between its parts.
+pronunciation table and the rules for units and numbers apply. A number with two or
+more points says "point" between its parts, in code marks and in the prose alike
+(v2.4.1, 192.168.1.10); a stop after it stays a stop, and a decimal (3.14) is left
+to the voice.
 
 A web address or a path in the prose is "this" too. An address has a scheme such
 as `https://` or starts with `www.`. A path starts with `/`, `~/`, `./` or `../`,
@@ -46,7 +48,7 @@ text is an address itself.
 | Written | Spoken |
 |---|---|
 | `` `make test` ``, `` `summary_min_chars` `` | make test, summary min chars |
-| `` `12MB` `` and `` `v0.1.0` `` | 12 megabytes and v 0 point 1 point 0 |
+| `` `12MB` `` and `` `v0.1.0` ``; python3.12.1 in the prose | 12 megabytes and v 0 point 1 point 0; python 3 point 12 point 1 |
 | `` `src/auth/session.py` ``, `` `--force` ``, `` `123e4567-e89b-12d3-a456` `` | this |
 | `` `\|` `` and `` `&&` ``; `src/auth/` and `https://example.com/docs` in the prose | these |
 
@@ -162,6 +164,7 @@ Müller's). To add a language, add its pack and a detection test in
 | Decorations | ■ ● ◆ ▼ ※ ・ are dropped at the start or the end of a line, and between words are a short break, as are arrows and slashes. A line with no letter or figure in it is left out. |
 | Asides | An aside in brackets is left out. A warning and a figure with a sign or a unit stay: （-6.4%） is content. Where an aside stood between two figures or Latin letters a comma stands in, so 12(約)34 is never heard as 1234. |
 | Minus | Said with the pack's word: 净利润为-3820万美元 is 净利润为负3820万美元, 利益は-5% is マイナス5%, beneficio de -5% is menos 5%. Left alone it was heard as a pause, and a loss as a gain. A language without a pack leaves the sign to the voice. A hyphen after a figure or a letter (GPT-4, 10-12) is no minus sign. |
+| Points | A number with two or more points says the pack's word between its parts: v2.4.1 is v2点4点1 in Japanese and Chinese, v2點4點1 in Traditional Chinese. A pack without the word leaves the points to the voice: Spanish, for one, writes the thousands of a number with points (1.234.567). |
 
 Japanese has more rules, because the Siri voice and Kyoko read some signs
 differently or skip them. Figures and signs are said in words:

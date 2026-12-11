@@ -424,6 +424,8 @@ def _expand_counts(text):
 
 
 def _pronounce(text):
+    # First, so that a unit or a word of the table after its last part is read: 10.15.7ms, ios17.1.2.
+    text = _say_points(text)
     # A slash before a time unit is a rate: "5 MB/s", "requests/min".
     text = _RATE_RE.sub(lambda m: " per " + _PER_UNITS[m.group(1)], text)
     text = _expand_units(text)
@@ -1556,20 +1558,22 @@ def _ranges_other(text, word):
 _POINTED_RE = re.compile(r"(?<![0-9０-９.．])[0-9０-９]+(?:[.．][0-9０-９]+)+(?![0-9０-９]|[.．][0-9０-９])")
 
 
-def _decimals_other(text):
+def _decimals_other(text, word, narrow):
     """Points between figures: one is a decimal, more make a version or an address.
 
-    Both voices read a decimal well when its point is the narrow one: 3.14 is
-    さんてんいちよん. So the wide point of ３２．３度 is made narrow and nothing
-    else is touched. Written as 点, the figures after it are read as a whole
-    number (さんてんじゅうよん). A version or an address has no decimal:
-    v2.4.1 is v2点4点1, each part a number of its own.
+    Both Japanese voices read a decimal well when its point is the narrow one:
+    3.14 is さんてんいちよん. So where `narrow` is True the wide point of
+    ３２．３度 is made narrow, and nothing else is touched. Written as 点, the
+    figures after it are read as a whole number (さんてんじゅうよん). A version
+    or an address has no decimal: v2.4.1 is v2点4点1, each part a number of its
+    own. `word` is the pack's word for a point: 点 in Japanese and Chinese, 點 in
+    Traditional Chinese.
     """
     def repl(match):
         number = match.group(0)
         if len(re.findall("[.．]", number)) == 1:
-            return number.replace("．", ".")
-        return re.sub("[.．]", "点", number)
+            return number.replace("．", ".") if narrow else number
+        return re.sub("[.．]", word, number)
 
     return _POINTED_RE.sub(repl, text)
 
@@ -1625,7 +1629,9 @@ def _render_other(text, language):
         text = re.sub("(?:%s)\\s*" % pattern, words, text)
     if pack["range"]:
         text = _ranges_other(text, pack["range"])
-        text = _decimals_other(text)
+    if pack["point"]:
+        # The wide point of a decimal was measured on the Japanese voices only.
+        text = _decimals_other(text, pack["point"], narrow=base == "ja")
     text = re.sub("・{2,}", "…", text)  # Siri says the dots of "・・・", Kyoko skips them
     text = _decorations(text, pack["comma"])
     if base in ("ja", "zh"):
@@ -1920,7 +1926,17 @@ _NUMBER = r"\d+(?:[.,]\d+)*"
 _TOKEN = r"(?:%s(?:%s)?|[+-]?[$\u20ac\u00a3\u00a5\uffe5]?%s(?:%%|%s)?)" % (_WORD, _NUMBER, _NUMBER, _WORD)
 _PLAIN_RE = re.compile(_TOKEN + r"(?:(?: +|[_-])" + _TOKEN + r")*")
 _CAPITAL_JOIN = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
-_DOTTED = re.compile(r"([^\W\d_]?)(\d+(?:\.\d+){2,})")
+# A number with two or more points is no decimal: a version, an address, a section. It says
+# "point" between its parts, in code marks and in the prose, and a letter right before it is
+# set apart: v2.4.1 is "v 2 point 4 point 1". A stop after it stays a stop, and a decimal
+# (3.14) is left to the voice.
+_DOTTED = re.compile(r"([^\W\d_]?)(?<!\d)(\d+(?:\.\d+){2,})")  # from where a run of figures starts, so a long one is read once
+
+
+def _say_points(text):
+    """Say "point" between the parts of each number with two or more points: 2 point 1 point 330."""
+    return _DOTTED.sub(
+        lambda match: (match.group(1) + " " if match.group(1) else "") + match.group(2).replace(".", " point "), text)
 
 
 def _pack_words(text, pack):
@@ -1941,9 +1957,7 @@ def _say_code(code, named=True, pack=None):
     value = _CAPITAL_JOIN.sub(" ", value.replace("_", " "))
     if pack is not None:
         return _pack_words(value, pack)
-    # A number with two or more points says "point" between its parts: 2 point 1 point 330.
-    return _DOTTED.sub(
-        lambda match: (match.group(1) + " " if match.group(1) else "") + match.group(2).replace(".", " point "), value)
+    return _say_points(value)
 
 
 # What the renderer says itself in English: the `rulebook.` lines of the word list
