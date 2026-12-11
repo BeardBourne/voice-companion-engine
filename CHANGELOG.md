@@ -52,6 +52,17 @@ moment every half second, while the MacBook's speakers played it smoothly.
 - A stand-in for PortAudio's ring, which takes one bite at a time and plays
   nothing, shows the old settings leaving a hole in every bite on such a device
   and none with the new ones.
+### A short text in another language is read in it
+
+- A text in the Latin script was English unless it held three common words of
+  another language. A short one now needs two, and none of English's: "Edita el
+  archivo `config.json` y ejecuta `npm test`." is Spanish and "Le test est vert."
+  French. One such word ("Los Angeles timezone fixed.") or a letter ("Müller's fix
+  merged.") still leaves a text English.
+- Only whole words count: the letters of `y_i` in a formula, or of a hex digest,
+  are no word of any language.
+- The tests of language detection run again; the other tests of other languages
+  stay skipped.
 
 ### The reader app can pause, step and change the speed
 

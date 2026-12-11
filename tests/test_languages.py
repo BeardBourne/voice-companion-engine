@@ -14,10 +14,10 @@ from voice_companion import render  # noqa: E402
 # Languages other than English are out of scope until the plan of record is done: the owner's word of 2026-11-28. These tests come back with
 # them. Known by then: the rule of the same day that code read as words brings no pause
 # changed a few readings here (a space, or nothing, where a pause stood next to a code
-# span), so update those expectations first. The skip is raised in setUpModule: raised
-# at import, it would stop every other module loaded by name in the same run.
-def setUpModule():
-    raise unittest.SkipTest("other languages are out of scope until the plan of record is done")
+# span), so update those expectations first. The skip is on each class that reads a text in
+# another language: raised at import, it would stop every other module loaded by name in the
+# same run. Detection runs, since it decides whether a text is read as English at all.
+LATER = unittest.skip("other languages are out of scope until the plan of record is done")
 
 
 def plain(text):
@@ -56,6 +56,30 @@ class DetectTest(unittest.TestCase):
         for text in ("OK.", "", "`x`", "No."):
             self.assertEqual(languages.detect(text), "en", text)
 
+    def test_two_function_words_of_a_language_and_none_of_english_decide_a_short_text(self):
+        cases = {
+            "Edita el archivo `config.json` y ejecuta `npm test`.": "es",
+            "Los cambios están en la rama.": "es",
+            "Le test est vert.": "fr",
+            "Das ist neu.": "de",
+            "Os testes passaram com sucesso.": "pt",
+            # A letter of French (è) does not take the sentence from the language whose words it holds.
+            "Questo è nuovo.": "it",
+        }
+        for text, expected in cases.items():
+            self.assertEqual(languages.detect(text), expected, text)
+
+    def test_a_letter_one_word_or_a_word_of_english_leaves_a_short_text_english(self):
+        for text in ("Müller's fix merged.", "Rename x to y.", "Los Angeles timezone fixed.", "Plot x vs y.",
+                     "Tests pass.", "Fix el bug.", "De test is groen."):
+            self.assertEqual(languages.detect(text), "en", text)
+
+    def test_only_a_whole_word_counts(self):
+        # The letters of y_i, or of ce inside a digest, are no word of Spanish or French.
+        for text in ("$$\\sum_{i=1}^{n} (y_i - \\hat{y}_i)^2$$",
+                     "6a9e62dad033790aef722dbd370e0ce76ce17b73627ba3ae679f537049350b39"):
+            self.assertEqual(languages.detect(text), "en", text)
+
     def test_packs(self):
         self.assertEqual(languages.pack("ja")["this"], "これ")
         self.assertEqual(languages.pack("zh-Hant")["these"], "這些")
@@ -78,6 +102,7 @@ class DetectTest(unittest.TestCase):
                 self.assertNotIn(kind, pack, (language, kind))
 
 
+@LATER
 class OtherLanguageRenderTest(unittest.TestCase):
     def test_japanese(self):
         source = (
@@ -180,6 +205,7 @@ class OtherLanguageRenderTest(unittest.TestCase):
         self.assertEqual(render.render("Run `make test` now."), render.render("Run `make test` now.", "en"))
 
 
+@LATER
 class JapaneseRulesTest(unittest.TestCase):
     """Japanese as read from agent replies and from web pages (news, shops, mail)."""
 
@@ -347,6 +373,7 @@ class JapaneseRulesTest(unittest.TestCase):
         self.assertEqual(render.render("よろしく〜。", "ja"), "よろしく〜。")
 
 
+@LATER
 class LiteralInOtherLanguagesTest(unittest.TestCase):
     """The rule for a literal in code marks, an address and a path is the same in every language."""
 
@@ -448,6 +475,7 @@ class LiteralInOtherLanguagesTest(unittest.TestCase):
         self.assertNotRegex(out, "\\[\\[slnc \\d+\\]\\]\\s*[、。]")
 
 
+@LATER
 class ChunkTest(unittest.TestCase):
     def test_sentences_split_without_spaces(self):
         chunks = vc_controller._chunks("修正しました。テストは成功しました！次に進みますか？ はい。")

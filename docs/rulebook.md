@@ -146,8 +146,12 @@ estos, French ceci and ceux-ci, German dies and diese, Portuguese isto and estes
 Italian questo and questi. The few words Voice Companion says itself come from a
 phrase pack in [`voice_companion/languages.py`](../voice_companion/languages.py). A
 language without a pack gets a pause instead of an English phrase, because an
-English phrase read by a Japanese voice helps nobody. To add a language, add its
-pack and a detection test in `tests/test_languages.py`.
+English phrase read by a Japanese voice helps nobody. The language is found from the
+text alone: its script, and in the Latin script the short common words of each
+language, whole words only. Two of them and none of English's are enough for a short
+text ("Le test est vert." is French); one word or one letter is not (Los Angeles,
+Müller's). To add a language, add its pack and a detection test in
+`tests/test_languages.py`.
 
 | Every language | Rule |
 |---|---|

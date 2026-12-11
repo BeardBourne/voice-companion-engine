@@ -16,7 +16,8 @@ DEFAULT = "en"
 
 _CODE = re.compile(r"```.*?```|~~~.*?~~~|`[^`\n]*`", re.S)
 _URL = re.compile(r"(?:https?://|www\.)\S+", re.I)
-_WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
+# A whole word: the letters of y_i, 0ce76ce1 or en_GB are no word of any language.
+_WORD = re.compile(r"(?<!\w)[^\W\d_]+(?!\w)", re.UNICODE)
 
 # (name, language, ranges). Checked after Japanese, Korean and Chinese.
 _SCRIPTS = (
@@ -50,6 +51,10 @@ _LETTER_HINTS = (
     ("es", "ñ¿¡"), ("pt", "ãõ"), ("de", "ßäöü"), ("fr", "œêèàùâîôûë"), ("it", "ìò"),
 )
 _MIN_FUNCTION_WORDS = 3
+# A short text has too few words for that: "Le test est vert." holds two. Two function words
+# of one language and none of English's decide it, so a single word (Los Angeles) or a letter
+# (Müller's) never takes an English sentence to another language.
+_MIN_SHORT_TEXT_WORDS = 2
 
 
 def _prose(text):
@@ -64,22 +69,25 @@ def _latin(prose):
     words = [word.lower() for word in _WORD.findall(prose)]
     if not words:
         return DEFAULT
-    scores = {language: 0 for language in _FUNCTION_WORDS}
+    found = {language: 0 for language in _FUNCTION_WORDS}  # function words only
     for word in words:
         for language, known in _FUNCTION_WORDS.items():
             if word in known:
-                scores[language] += 1
+                found[language] += 1
+    scores = dict(found)
     lowered = prose.lower()
     for language, letters in _LETTER_HINTS:
         hits = sum(lowered.count(letter) for letter in letters)
         if hits:
             scores[language] += min(hits, 3) + 1
     best = max(scores, key=lambda language: (scores[language], language == DEFAULT))
-    if best == DEFAULT:
-        return DEFAULT
-    if scores[best] < _MIN_FUNCTION_WORDS or scores[best] <= scores[DEFAULT]:
-        return DEFAULT
-    return best
+    if best != DEFAULT and scores[best] >= _MIN_FUNCTION_WORDS and scores[best] > scores[DEFAULT]:
+        return best
+    if not found[DEFAULT]:
+        short = [language for language in found if found[language] >= _MIN_SHORT_TEXT_WORDS]
+        if short:
+            return max(short, key=lambda language: scores[language])
+    return DEFAULT
 
 
 def detect(text):
