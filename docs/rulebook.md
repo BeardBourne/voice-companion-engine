@@ -188,6 +188,15 @@ differently or skip them. Figures and signs are said in words:
 | Colon, comma | An ASCII colon or comma followed by a space, next to Japanese, is a break, as the full-width marks are. A time and a ratio keep theirs. Between Latin words it is a comma, as in every language. |
 | Paths, IT words | A path or an address in the prose is left out, as in code: src/auth/session.py is これ, and Japanese text right after it is not taken along. IT words in a plain literal are said in katakana where that is clearer: npm install. |
 
+Spanish has a few rules for figures, because the voices read a comma
+decimal and the unit letters their own way:
+
+| Spanish | Rule |
+|---|---|
+| Decimal comma | A figure, a comma, one or two figures, with no space around the comma, says coma: 3,5 is 3 coma 5, 12,50 is 12 coma 50. A comma with a space after it is a list separator and stays, and so does a figure grouped with exactly three digits after the comma (12,500); one written with points before the comma (1.234,56) is left as it is. |
+| Percent | A figure followed by % or ％, with or without a space, says por ciento: 12 % is 12 por ciento, 100% is 100 por ciento. |
+| Units | After a figure, ms, s, min, h, hs, km/h, MB, GB, KB, kg, km, m and °C are said in words, with the singular for 1: 1 segundo, 2 segundos, 1 grado Celsius, 90 kilómetros por hora. The figure must stand right before the unit and no letter before it (5ms works, x5s does not, ssh never). A unit without a figure stays, and so do unknown units. Versions and the points of thousands (1.234.567) are left to the voice. |
+
 ## Cues
 
 A cue is a short label that Voice Companion says itself, in the language of the

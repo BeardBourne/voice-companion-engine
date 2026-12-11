@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Spanish numbers and units are said in words
+
+- Spanish writes the decimal with a comma, and a voice reads 3,5 its own way.
+  A figure, a comma, one or two figures, with no space around the comma, now
+  says coma: 3,5 is 3 coma 5, 12,50 is 12 coma 50. A comma with a space after
+  it is a list separator and stays, and so does a figure grouped with exactly
+  three digits after the comma (12,500); one written with points before the
+  comma (1.234,56) is left as it is.
+- A figure followed by % or ％ says por ciento: 12 % is 12 por ciento.
+- After a figure, ms, s, min, h, hs, km/h, MB, GB, KB, kg, km, m and °C are
+  said in Spanish words, with the singular for 1: 1 segundo, 2 segundos,
+  1 grado Celsius, 90 kilómetros por hora. The figure must stand right before
+  the unit and no letter before it, so 5ms works, x5s and ssh do not, and a
+  unit without a figure stays. Versions and the points of thousands
+  (1.234.567) are left to the voice, and abbreviations and thousands written
+  with a comma are out of scope.
+
 ### A tilde right before a figure says the language's word for "about"
 
 - ~3s, ~5秒 and ~3 s reached the voice with the tilde, which each voice reads

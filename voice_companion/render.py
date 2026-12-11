@@ -1089,6 +1089,58 @@ def _minus_other(text, pack):
     return re.sub("−(?=[0-9０-９])", said, text)
 
 
+_ES_COMMA_RE = re.compile(r"(?<![\d.,])(\d+(?:\.\d+)*),(\d{1,2})(?![\d,])")
+_ES_PERCENT_RE = re.compile(r"(?<=\d)\s*[%％]")
+# Units said in words after a figure, with the singular for 1. A unit alone, or
+# one inside a word, is left to the voice; the figure must not follow a letter
+# (x5s is no 5 s). km/h has no singular, and a degree is a degree Celsius.
+_ES_UNITS = {
+    "km/h": ("kilómetros por hora", "kilómetros por hora"),
+    "°C": ("grado Celsius", "grados Celsius"),
+    "ms": ("milisegundo", "milisegundos"),
+    "min": ("minuto", "minutos"),
+    "MB": ("megabyte", "megabytes"),
+    "GB": ("gigabyte", "gigabytes"),
+    "KB": ("kilobyte", "kilobytes"),
+    "kg": ("kilogramo", "kilogramos"),
+    "km": ("kilómetro", "kilómetros"),
+    "hs": ("hora", "horas"),
+    "s": ("segundo", "segundos"),
+    "h": ("hora", "horas"),
+    "m": ("metro", "metros"),
+}
+_ES_UNIT_RE = re.compile(
+    r"(?<![\w.])(\d+)\s*("
+    + "|".join(re.escape(unit) for unit in sorted(_ES_UNITS, key=len, reverse=True))
+    + r")(?!\w)"
+)
+
+
+def _numbers_es(text):
+    """Spanish figures: the decimal comma, the percent sign and units are said in words.
+
+    3,5 is 3 coma 5, since Spanish writes the decimal with a comma. A comma with a
+    space after it is a list separator and stays, and so does a figure grouped with
+    exactly three digits after the comma (12,500); one written with points before
+    the decimal comma (1.234,56) is left as it is, points and all. 12 % is 12 por
+    ciento. After a figure, the units above are said in Spanish words, with the
+    singular for 1: 1 segundo, 2 segundos, 90 kilómetros por hora. Unknown units
+    stay, and so do versions and the points of thousands (1.234.567).
+    """
+    text = _ES_COMMA_RE.sub(
+        lambda match: match.group(0) if "." in match.group(1)
+        else "%s coma %s" % (match.group(1), match.group(2)),
+        text)
+    text = _ES_PERCENT_RE.sub(" por ciento", text)
+
+    def unit(match):
+        number, unit_word = match.group(1), match.group(2)
+        one, many = _ES_UNITS[unit_word]
+        return "%s %s" % (number, one if number == "1" else many)
+
+    return _ES_UNIT_RE.sub(unit, text)
+
+
 def _about_other(text, pack):
     """A tilde right before a figure says the pack's word for "about": ~3s, ~5秒.
 
@@ -1693,6 +1745,8 @@ def _render_other(text, language):
     # word and a figure (令和～5年), is already said as a range; a tilde right
     # before a figure is "about".
     text = _about_other(text, pack)
+    if base == "es":
+        text = _numbers_es(text)
     text = re.sub("・{2,}", "…", text)  # Siri says the dots of "・・・", Kyoko skips them
     text = _decorations(text, pack["comma"])
     if base in ("ja", "zh"):

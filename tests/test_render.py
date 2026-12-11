@@ -1750,7 +1750,7 @@ class SignTest(unittest.TestCase):
             ("It took (350ms) here.", "en"): "It took, 350 milliseconds, here.",
             ("The fee ($120) applies.", "en"): "The fee, $120, applies.",
             ("ガイドは（-6.4%）です。", "ja"): "ガイドは、マイナス6.4%、です。",
-            ("Beneficio de -5% este año (-6.4%).", "es"): "Beneficio de menos 5% este año, menos 6.4%.",
+            ("Beneficio de -5% este año (-6.4%).", "es"): "Beneficio de menos 5 por ciento este año, menos 6.4 por ciento.",
             ("Der Gewinn (-6,4%) sank.", "de"): "Der Gewinn, minus 6,4%, sank.",
         }
         for (source, language), expected in cases.items():
@@ -1825,6 +1825,74 @@ class TildeTest(unittest.TestCase):
         self.assertEqual(self.say("approx ~ 3"), "approx ~ 3.")
         # The wave dash Japanese writes as a range is not touched.
         self.assertEqual(self.say("〜5秒", "ja"), "〜5秒。")
+
+
+class SpanishNumbersTest(unittest.TestCase):
+    """Spanish writes the decimal with a comma, and says percent and units after a figure in words."""
+
+    def say(self, source):
+        return plain(render.render(source, "es"))
+
+    def test_a_comma_decimal_is_said_coma(self):
+        cases = {
+            "Tarda 3,5 s.": "Tarda 3 coma 5 segundos.",
+            "Cuesta 12,50.": "Cuesta 12 coma 50.",
+            "Pesa 1,5 kg.": "Pesa 1 coma 5 kilogramos.",
+            "Subió un 3,5%.": "Subió un 3 coma 5 por ciento.",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(self.say(source), expected, source)
+
+    def test_a_comma_in_a_list_or_a_thousands_group_is_not_coma(self):
+        cases = {
+            "Opciones 1, 2, 3.": "Opciones 1, 2, 3.",
+            "12,500 filas.": "12,500 filas.",
+            # Thousands written with points and a decimal comma are left as they are.
+            "1.234,56 filas.": "1.234,56 filas.",
+            "Varias: 1,2,3.": "Varias, 1,2,3.",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(self.say(source), expected, source)
+
+    def test_a_percent_after_a_figure_is_por_ciento(self):
+        cases = {
+            "Un 12 % de la gente.": "Un 12 por ciento de la gente.",
+            "100% listo.": "100 por ciento listo.",
+            "Bajó un -5%.": "Bajó un menos 5 por ciento.",
+            "50％ del total.": "50 por ciento del total.",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(self.say(source), expected, source)
+
+    def test_units_after_a_figure_are_said_in_spanish_words(self):
+        cases = {
+            "Tarda 1 ms.": "Tarda 1 milisegundo.",
+            "Tarda 2 ms.": "Tarda 2 milisegundos.",
+            "Tarda 1 s.": "Tarda 1 segundo.",
+            "Tarda 2 s.": "Tarda 2 segundos.",
+            "Tarda 5ms.": "Tarda 5 milisegundos.",
+            "Tarda 1 min y 2 min.": "Tarda 1 minuto y 2 minutos.",
+            "Tarda 1 h y 2 hs.": "Tarda 1 hora y 2 horas.",
+            "Va a 90 km/h.": "Va a 90 kilómetros por hora.",
+            "Son 12 MB, 1 GB y 2 KB.": "Son 12 megabytes, 1 gigabyte y 2 kilobytes.",
+            "Pesa 5 kg, mide 3 km y 2 m.": "Pesa 5 kilogramos, mide 3 kilómetros y 2 metros.",
+            "Hace 30 °C y 1 °C.": "Hace 30 grados Celsius y 1 grado Celsius.",
+            "Tarda ~3 s.": "Tarda aproximadamente 3 segundos.",
+            "Un archivo (12 MB) subió.": "Un archivo, 12 megabytes, subió.",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(self.say(source), expected, source)
+
+    def test_a_unit_without_a_figure_or_inside_a_word_stays(self):
+        cases = {
+            "Usa ssh ahora.": "Usa ssh ahora.",
+            "Usa x5s ahora.": "Usa x5s ahora.",
+            "El retraso en ms.": "El retraso en ms.",
+            "La velocidad en km/h.": "La velocidad en km/h.",
+            "La versión 1.234.567.": "La versión 1.234.567.",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(self.say(source), expected, source)
 
 
 if __name__ == "__main__":
