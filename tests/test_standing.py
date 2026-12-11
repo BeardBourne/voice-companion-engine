@@ -152,19 +152,23 @@ class LineTest(unittest.TestCase):
 
     def test_a_session_with_no_news_for_a_while_is_not_said_to_work(self):
         # Esc stops a turn and no hook says so: after ten quiet minutes the line says what is known.
+        # A record older than the machine's boot time is left out, and a fresh test machine may have
+        # booted less than forty minutes ago: the machine is made to look a week old first.
+        pin = ("from voice_companion import ownership\n"
+               "ownership.boot_time = lambda: now - 7 * 24 * 3600\n")
         quiet = (
             "data = standing.read(%r); data['at'] = now - 2400\n"
             "open(standing.path(%r), 'w').write(json.dumps(data))\n"
         )
-        said = self.line("standing.update('me', state='working', since=now - 2400, step='Running the unit tests.')\n"
+        said = self.line(pin + "standing.update('me', state='working', since=now - 2400, step='Running the unit tests.')\n"
                          + quiet % ("me", "me"))
         self.assertEqual(said, "No news for about 40 minutes. Last step: Running the unit tests.")
-        said = self.line("standing.update('me', state='done')\n"
+        said = self.line(pin + "standing.update('me', state='done')\n"
                          "standing.update('a', state='working', name='Alpha')\n" + quiet % ("a", "a")
                          + "standing.update('b', state='working', name='Beta')\n")
         self.assertEqual(said, "Done. One other session is working.")
         # A long step that sends no event for nine minutes still works.
-        said = self.line("standing.update('me', state='working', since=now - 540, step='Building.')\n"
+        said = self.line(pin + "standing.update('me', state='working', since=now - 540, step='Building.')\n"
                          "data = standing.read('me'); data['at'] = now - 540\n"
                          "open(standing.path('me'), 'w').write(json.dumps(data))\n")
         self.assertEqual(said, "Working for about nine minutes. Last step: Building.")
