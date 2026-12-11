@@ -89,6 +89,11 @@ class DetectTest(unittest.TestCase):
     def test_packs(self):
         self.assertEqual(languages.pack("ja")["this"], "これ")
         self.assertEqual(languages.pack("zh-Hant")["these"], "這些")
+        self.assertEqual(languages.pack("ja")["about"], "約")
+        self.assertEqual(languages.pack("zh")["about"], "约")
+        self.assertEqual(languages.pack("zh-Hant")["about"], "約")
+        self.assertEqual(languages.pack("es")["about"], "aproximadamente")
+        self.assertEqual(languages.pack("en")["about"], "")
         # A language without a pack says nothing of its own.
         self.assertEqual(languages.pack("sw")["code"], "")
         self.assertEqual((languages.pack("sw")["this"], languages.pack("sw")["these"]), ("", ""))

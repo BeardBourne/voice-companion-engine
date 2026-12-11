@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### A tilde right before a figure says the language's word for "about"
+
+- ~3s, ~5秒 and ~3 s reached the voice with the tilde, which each voice reads
+  its own way or skips. A tilde directly followed by a figure and with no
+  figure right before it now says the word for about: "about" in English (a
+  word-list line), 約 in Japanese, 约 in Chinese (約 in Traditional) and
+  aproximadamente in Spanish. A language without the word leaves the mark to
+  the voice.
+- A tilde between two figures is a range and stays: in Japanese the range rule
+  runs first, so 3~5 is still 3から5 and a tilde between a word and a figure
+  (令和~5年) still a range, and the wave dash 〜 Japanese writes is never
+  touched. A tilde with no figure right after it stays too, and where the word
+  for about already stands before the tilde (约~5) it is not said twice.
+
 ### The voice follows you to headphones turned on in the middle of a reading
 
 The owner's report: a reading kept playing on the speakers after Bluetooth

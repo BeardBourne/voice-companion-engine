@@ -54,6 +54,7 @@ RENDERER_BEFORE = {
     "formula_block": "Here's a formula.", "formula": "a formula", "minus": "minus",
     "done": "Done:", "todo": "To do:", "comma": ", ", "stop": ".",
     "this": "this", "these": "these", "warning": "Warning", "negative": "negative",
+    "about": "about",
 }
 
 

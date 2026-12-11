@@ -51,6 +51,7 @@ in its pack in `languages.py`.
 | `rulebook.todo` | To do: | before the open items of a checklist |
 | `rulebook.minus` | minus | the sign of a figure in brackets: "(-6.4%)" |
 | `rulebook.negative` | negative | a figure written the way accounts write it: "$(120)" |
+| `rulebook.about` | about | a tilde right before a figure: "~3s" is "about 3 seconds" |
 | `rulebook.warning` | Warning | the warning sign |
 
 ## Labels, hints and how long a reading takes

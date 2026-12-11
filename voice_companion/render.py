@@ -426,6 +426,9 @@ def _expand_counts(text):
 def _pronounce(text):
     # First, so that a unit or a word of the table after its last part is read: 10.15.7ms, ios17.1.2.
     text = _say_points(text)
+    # A tilde right before a figure says "about" (the word list's, as with "this" below):
+    # ~3s, ~50%. One between two figures is a range and stays.
+    text = _about_other(text, _english_words())
     # A slash before a time unit is a rate: "5 MB/s", "requests/min".
     text = _RATE_RE.sub(lambda m: " per " + _PER_UNITS[m.group(1)], text)
     text = _expand_units(text)
@@ -1086,6 +1089,31 @@ def _minus_other(text, pack):
     return re.sub("−(?=[0-9０-９])", said, text)
 
 
+def _about_other(text, pack):
+    """A tilde right before a figure says the pack's word for "about": ~3s, ~5秒.
+
+    One between two figures is a range, which the range rule has already said its own
+    way, so a figure right before it is left alone, and so is a Latin letter (a~5 may
+    be a range with a letter end). A Han character right before it stays a word next
+    to the tilde: 需要~30分 is 需要约30分. Where the pack's own word stands right before
+    the tilde it is not said twice. A lone tilde, or one with no figure right after it,
+    stays too. A pack without the word leaves the mark to the voice.
+    """
+    word = pack["about"]
+    if not word:
+        return text
+    said = word + (" " if pack["comma"].endswith(" ") else "")
+    pattern = re.compile(r"(?<![0-9０-９A-Za-z_])[~～](?=[0-9０-９])")
+
+    def repl(match):
+        start = match.start()
+        if match.string[max(0, start - len(word)):start] == word:
+            return match.group(0)  # 約~5: the word is already written
+        return said
+
+    return pattern.sub(repl, text)
+
+
 _CAVEAT_RE = re.compile(
     r"(?i)\b(?:not|never|no|except|unless|only|warning|caution|careful|must|cannot|without)\b|n't\b"
 )
@@ -1661,6 +1689,10 @@ def _render_other(text, language):
     if pack["point"]:
         # The wide point of a decimal was measured on the Japanese voices only.
         text = _decimals_other(text, pack["point"], narrow=base == "ja")
+    # After the ranges, so a tilde with a figure on each side, or one between a
+    # word and a figure (令和～5年), is already said as a range; a tilde right
+    # before a figure is "about".
+    text = _about_other(text, pack)
     text = re.sub("・{2,}", "…", text)  # Siri says the dots of "・・・", Kyoko skips them
     text = _decorations(text, pack["comma"])
     if base in ("ja", "zh"):
@@ -1992,7 +2024,7 @@ def _say_code(code, named=True, pack=None):
 # What the renderer says itself in English: the `rulebook.` lines of the word list
 # (words.py, docs/words.md), with the marks English writes. Another language has the
 # same words in its pack (languages.py); one that has no pack says nothing of its own.
-_RULEBOOK_WORDS = ("code", "table", "diagram", "formula_block", "formula", "minus", "negative", "warning",
+_RULEBOOK_WORDS = ("code", "table", "diagram", "formula_block", "formula", "minus", "negative", "about", "warning",
                    "done", "todo", "this", "these")
 _LONE_BLOCK = {"table": "table", "code": "code", "diagram": "diagram", "formula": "formula_block"}
 

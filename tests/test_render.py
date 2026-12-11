@@ -1784,5 +1784,48 @@ class SignTest(unittest.TestCase):
             self.assertEqual(render.render(source, "ja").replace(" [[slnc 200]]", ""), expected, source)
 
 
+class TildeTest(unittest.TestCase):
+    """A tilde right before a figure says "about"; one between two figures is a range and stays."""
+
+    def say(self, source, language="en"):
+        return plain(render.render(source, language))
+
+    def test_a_tilde_right_before_a_figure_says_the_words_for_about(self):
+        cases = {
+            ("It takes ~3s.", "en"): "It takes about 3 seconds.",
+            ("It takes ~3 seconds.", "en"): "It takes about 3 seconds.",
+            ("It took ~10% of the users.", "en"): "It took about 10 percent of the users.",
+            ("It takes ~2.5 minutes.", "en"): "It takes about 2.5 minutes.",
+            ("Tarda ~3 segundos.", "es"): "Tarda aproximadamente 3 segundos.",
+            ("~5秒", "ja"): "約5秒。",
+            ("～5秒", "ja"): "約5秒。",
+            ("~5秒", "zh"): "约5秒。",
+            ("~5秒", "zh-Hant"): "約5秒。",
+            ("预计需要～30分钟。", "zh"): "预计需要约30分钟。",
+        }
+        for (source, language), expected in cases.items():
+            self.assertEqual(self.say(source, language), expected, (source, language))
+
+    def test_the_word_for_about_is_not_said_twice(self):
+        self.assertEqual(self.say("约5秒", "zh"), "约5秒。")
+        self.assertEqual(self.say("約5秒", "ja"), "約5秒。")
+        self.assertEqual(self.say("It takes about 3 seconds."), "It takes about 3 seconds.")
+
+    def test_a_tilde_between_two_figures_is_a_range_and_stays(self):
+        self.assertEqual(self.say("1~3", "en"), "1~3.")
+        self.assertEqual(self.say("1~3", "es"), "1~3.")
+        # In Japanese the range rule says the word for a range, and it still does.
+        self.assertEqual(self.say("3~5", "ja"), "3から5。")
+        self.assertEqual(self.say("-5〜-3度", "ja"), "マイナス5からマイナス3度。")
+
+    def test_a_tilde_with_no_figure_right_after_it_is_untouched(self):
+        # A path with a tilde is "this" already; a tilde with no figure after it stays.
+        self.assertEqual(self.say("~/dir"), "this.")
+        self.assertEqual(self.say("It is ~ here."), "It is ~ here.")
+        self.assertEqual(self.say("approx ~ 3"), "approx ~ 3.")
+        # The wave dash Japanese writes as a range is not touched.
+        self.assertEqual(self.say("〜5秒", "ja"), "〜5秒。")
+
+
 if __name__ == "__main__":
     unittest.main()
