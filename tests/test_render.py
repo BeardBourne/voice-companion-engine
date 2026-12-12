@@ -1902,6 +1902,23 @@ class SpanishArticleTest(unittest.TestCase):
         self.assertEqual(plain(render.render("The `src/x.py` file is new.")), "This file is new.")
 
 
+class ChinesePlaceholderTest(unittest.TestCase):
+    """A "这" phrase after a placeholder takes its place: the sentence never says it twice."""
+
+    def test_a_placeholder_before_another_zhe_phrase_gives_way(self):
+        cases = {
+            "改动在 `src/auth/session.py` 和 `tests/` 这两个地方。": "改动在这两个地方。",
+            "文件在 `config.json` 这个目录里。": "文件在这个目录里。",
+            "把它放在 `a/` 这里。": "把它放在这里。",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(plain(render.render(source, "zh")), expected, source)
+
+    def test_traditional_chinese_too(self):
+        self.assertEqual(plain(render.render("檔案在 `config.json` 這個目錄裡。", "zh-Hant")),
+                         "檔案在這個目錄裡。")
+
+
 class RunOfLiteralsSpanishTest(unittest.TestCase):
     """Pieces left out in a row are said once, and Spanish joins them with its own "and" and "or"."""
 

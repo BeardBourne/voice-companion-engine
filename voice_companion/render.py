@@ -1866,6 +1866,10 @@ def _render_other(text, language):
     text = _drop_symbol_lines(text)
     text = _tidy_marks(text, pack["comma"])
     text = _leave_out_runs(text, pack)
+    if base == "zh":
+        # A placeholder that a "这" phrase follows gives way: "这些，这两个地方" is "这两个地方",
+        # as English's "the" gives way before "this" (the phrase already points).
+        text = re.sub(r"[ \t]*(?:这个|这些|這個|這些|这里|這裡)(?:[ \t]*(?:\[\[slnc \d+\]\]))*[ \t]*(?=[这這])", "", text)
     text = _repair_seams(text)
     text = add_pauses(text, stop=pack["stop"], ends=languages.narrow_ends(language))
     text = _repair_seams(text)

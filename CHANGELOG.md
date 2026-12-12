@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Chinese says "这两个地方", not "这些，这两个地方"
+
+- A run of left-out pieces is said 这些, and an agent often follows it with a
+  "这" phrase of its own ("…和 `tests/` 这两个地方"), so a listener heard "这些,
+  这两个地方". A "这" phrase right after a placeholder takes its place now:
+  "改动在这两个地方", "文件在这个目录里", "放在这里". Simplified and Traditional.
+
 ### Each engine decides how long a part may be
 
 - Every engine cut a sentence past 220 characters at its clauses. Piper and
