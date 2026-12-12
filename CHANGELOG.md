@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### A short pause is a comma for a neural voice
+
+- The engine server dropped every pause under 400 ms for Piper and Kokoro, and
+  with it the pause after a left-out piece — the only audible mark of what was
+  left out — and the beat after a colon. A short pause never cuts the phrase
+  (that sounded chopped); where no comma, stop or colon stands next to it, a
+  comma takes its place and the voice breaks there of its own accord. Breaks of
+  400 ms and up stay inserted silence.
+- Not built yet: measuring each voice's own break at a comma and inserting only
+  the difference (the calibration the research notes propose).
+
 ### Checks without a listener, and English says "minus"
 
 - tests/test_invariants.py checks the promises that no rule may break, over

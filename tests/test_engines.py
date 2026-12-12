@@ -76,14 +76,25 @@ class TableTest(unittest.TestCase):
 
 
 class PlanTest(unittest.TestCase):
-    def test_short_pauses_join_a_phrase_and_long_ones_split_it(self):
+    def test_a_short_pause_is_a_comma_and_a_long_one_splits_the_phrase(self):
+        # A neural voice is never cut at a short pause (it sounds chopped): a comma stands there
+        # and the voice breaks of its own accord. 450 ms and up stays real silence.
         text = ("[[slnc 200]] The check in [[slnc 300]] the session file [[slnc 300]] compared it. "
                 "[[slnc 450]] The table shows 3 checks. [[slnc 600]]")
         self.assertEqual(server.plan(text), [
-            ("say", "The check in the session file compared it."),
+            ("say", "The check in, the session file, compared it."),
             ("pause", 450),
             ("say", "The table shows 3 checks."),
         ])
+
+    def test_a_short_pause_beside_a_mark_needs_no_comma(self):
+        # Where a comma, a stop or a colon already stands, the voice pauses already.
+        self.assertEqual(server.plan("It works. [[slnc 200]] Next one."),
+                         [("say", "It works. Next one.")])
+        self.assertEqual(server.plan("Steps, [[slnc 250]] one. [[slnc 200]] Two."),
+                         [("say", "Steps, one. Two.")])
+        self.assertEqual(server.plan("1. [[slnc 250]] Migrate."), [("say", "1. Migrate.")])
+        self.assertEqual(server.plan("Edit this [[slnc 300]] file."), [("say", "Edit this, file.")])
 
     def test_leading_pause_stays_and_nothing_is_said_for_nothing(self):
         self.assertEqual(server.plan("[[slnc 600]] Run it."), [("pause", 600), ("say", "Run it.")])

@@ -82,8 +82,13 @@ sound stay in memory. Nothing is written to disk and nothing leaves your Mac.
 
 The renderer marks short pauses around inline code. They help the Mac voices,
 which read flatly without them. A neural voice phrases a sentence by itself
-and sounds chopped when it is cut there, so the server drops pauses under 400
-milliseconds and keeps the real breaks between paragraphs and blocks.
+and sounds chopped when it is cut there, so the server never cuts at a pause
+under 400 milliseconds: where no comma, stop or colon stands next to it, a
+comma takes its place and the voice breaks at the comma of its own accord
+(about a fifth of a second; where it already pauses, the silence is not
+lengthened). The placeholder's pause, the only audible mark of what was left
+out, is kept this way too. The real breaks, 400 milliseconds and up, stay
+inserted silence.
 
 Three more things the server does for a neural voice:
 
