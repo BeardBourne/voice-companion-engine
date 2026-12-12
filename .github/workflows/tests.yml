@@ -27,10 +27,12 @@ jobs:
         run: |
           sw_vers
           /usr/bin/python3 --version
+      # One run, sharded over the runner's cores: the suite takes about twenty
+      # minutes in one process, and running it twice did not fit the job. The
+      # runner sets PYTHONNOUSERSITE and -W error::ResourceWarning itself, so
+      # what stands is the stricter of the two old runs.
       - name: Unit tests
-        run: /usr/bin/python3 -W error::ResourceWarning -m unittest discover -s tests
-      - name: Unit tests without packages of the user
-        run: PYTHONNOUSERSITE=1 /usr/bin/python3 -W error::ResourceWarning -m unittest discover -s tests
+        run: /usr/bin/python3 scripts/dev/run_tests.py --jobs 4
 
   test-linux:
     # The engines and the Linux sound path. The tests that need macOS voices
@@ -42,4 +44,4 @@ jobs:
       - name: Show the tools
         run: python3 --version
       - name: Unit tests
-        run: python3 -W error::ResourceWarning -m unittest discover -s tests
+        run: python3 scripts/dev/run_tests.py --jobs 4
