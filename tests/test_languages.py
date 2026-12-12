@@ -60,6 +60,8 @@ class DetectTest(unittest.TestCase):
         cases = {
             "Edita el archivo `config.json` y ejecuta `npm test`.": "es",
             "Los cambios están en la rama.": "es",
+            "Ejecuta `make test` y abre `config.json` antes de subir.": "es",
+            "Esto es de la casa.": "es",
             "Le test est vert.": "fr",
             "Das ist neu.": "de",
             "Os testes passaram com sucesso.": "pt",

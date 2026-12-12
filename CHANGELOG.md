@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### The Spanish of a test sentence is recognised as Spanish
+
+- "Ejecuta `make test` y abre `config.json` antes de subir." was read by an
+  English voice: the Spanish function-word list had no "de" and no "la", so
+  short sentences rarely reached their two words. de, la, a, un, no and o are in
+  it now, and such a sentence is Spanish.
+
 ### Every language reads a plain literal as it stands
 
 - The owner's rule of 2026-12-12: what a voice can read as words it reads as it
