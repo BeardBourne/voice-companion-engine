@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Checks without a listener, and English says "minus"
+
+- tests/test_invariants.py checks the promises that no rule may break, over
+  hand-made cases and the whole corpus: a warning is said, a minus is said, no
+  forbidden mark reaches a voice, no determiner stands beside a placeholder.
+  It runs on every push and needs no voice.
+- The first run found that English prose let the voice decide a minus sign:
+  "-6.4 percent" is "minus 6.4 percent" now, as the other languages already said
+  it. A hyphen after a letter or a figure (GPT-4, 10-12) is still no sign.
+- scripts/dev/voice_checks.py is the second layer: a voice is asked for its
+  speech as data (no sound), each corpus text's length is compared with the
+  engine's estimate, and pieces the voice marks as words without a letter or
+  digit are listed as marks it may name. docs/checks.md describes both layers
+  and the speech-recognition round trip not built yet, with its blind spot.
+
 ### A bracket that holds a figure and a word is said
 
 - "(48 of 50)" was left out, and "tests pass (48 of 50)" lost the figure it turns

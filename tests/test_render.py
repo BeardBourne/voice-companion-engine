@@ -138,7 +138,7 @@ class RendererTest(unittest.TestCase):
             "`204 ms`": "204 milliseconds.",
             "`1 ms`": "1 millisecond.",
             "`50%`": "50 percent.",
-            "`-3.5%`": "-3.5 percent.",
+            "`-3.5%`": "minus 3.5 percent.",
             "`2.5s`": "2.5 seconds.",
             "`12MB`": "12 megabytes.",
             "`48s`": "48 seconds.",
@@ -439,7 +439,7 @@ class RuleClassTest(unittest.TestCase):
         self.check({
             "It is `1048576` bytes.": "It is 1048576 bytes.",
             "Threshold `0.5` applies.": "Threshold 0.5 applies.",
-            "It costs `1,000` or `-5`.": "It costs 1,000 or -5.",
+            "It costs `1,000` or `-5`.": "It costs 1,000 or minus 5.",
             # Two or more points say "point" between the parts, with no word for what the number is.
             "Bind `127.0.0.1` first.": "Bind 127 point 0 point 0 point 1 first.",
             "Use `v1.2` or `1.2.3` here.": "Use v1.2 or 1 point 2 point 3 here.",
@@ -792,7 +792,7 @@ class LiteralTest(unittest.TestCase):
             "Run `npm install`, then `git status`.": "Run N P M install, then git status.",
             "Read `JSON` and `SQL` and `API` here.": "Read jason and sequel and A P I here.",
             "It took `250ms` and `5 MB`.": "It took 250 milliseconds and 5 megabytes.",
-            "Set `50%` and `-3.5%`.": "Set 50 percent and -3.5 percent.",
+            "Set `50%` and `-3.5%`.": "Set 50 percent and minus 3.5 percent.",
         }
         for source, expected in cases.items():
             self.assertEqual(self.say(source), expected, source)
@@ -1255,7 +1255,8 @@ class ClauseMarkTest(unittest.TestCase):
         for source in ("Pages 3 \u2013 5 and 3 - 5 stay, and n - 1 too.", "It costs $20 - $5 now.", "Price - $5 off.",
                        "From 2020 \u2014 2024 it grew.", "Q3 \u2013 Q4 is planned.", "It failed - 3 times."):
             self.assertEqual(self.say(source), source, source)
-        for source in ("A well-known fix.", "It is -3 degrees.", "Pages 10-12 here.", "GPT-4 works."):
+        # A minus figure is said (see the minus rule); the dash rule leaves its hyphen alone.
+        for source in ("A well-known fix.", "Pages 10-12 here.", "GPT-4 works."):
             self.assertEqual(self.say(source), source, source)
         # A dash that opens a line or follows a stop parts nothing, also with a closing quote or bracket
         # after the stop: a quote and its source.
@@ -1275,7 +1276,7 @@ class ClauseMarkTest(unittest.TestCase):
     def test_a_hyphen_a_minus_and_a_range_keep_their_readings(self):
         for source, expected in {
             "A well-known fix.": "A well-known fix.",
-            "It is -3 degrees.": "It is -3 degrees.",
+            "It is -3 degrees.": "It is minus 3 degrees.",
             "Pages 3 - 5 here.": "Pages 3 - 5 here.",
             "In 2020\u20132024 we grew.": "In 2020\u20132024 we grew.",
             "It works--ship it.": "It works--ship it.",
