@@ -16,8 +16,11 @@ concurrency:
 jobs:
   test:
     # Voice Companion needs macOS: the tests use the system Python and `say`.
+    # This job runs the whole suite twice, and each run now takes about twenty
+    # minutes on the runner, so the cap must hold both: a smaller one expires
+    # in the middle of the first run and shows as cancelled, not failed.
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Show the tools
