@@ -510,9 +510,10 @@ class PlaybackTest(ControllerCase):
         self.request({"cmd": "enqueue", "text": "A reading.", "reading_id": "r1"})
         wait_for(self.say_log, "A reading.")
         result = self.request({"cmd": "off"})
-        self.assertFalse(result["enabled"])
-        self.assertIsNone(result["current"])
-        self.assertTrue(os.path.exists(os.path.join(self.home_dir, "disabled")))
+        # The switch says "Voice off." first and goes off when that line has been said (2026-12-12).
+        self.assertTrue(result["enabled"])
+        self.assertTrue(wait_until(lambda: os.path.exists(os.path.join(self.home_dir, "disabled")), timeout=10))
+        self.assertIn("Voice off.", read(self.say_log))
         rejected = self.request({"cmd": "enqueue", "text": "Rejected.", "reading_id": "r2"})
         self.assertFalse(rejected["ok"])
         rejected_replay = self.request({"cmd": "replay", "index": 0})

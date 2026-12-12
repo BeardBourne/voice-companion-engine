@@ -1101,5 +1101,28 @@ class StopSignalTest(unittest.TestCase):
         self.assertEqual(out.split(), ["False", "True"])
 
 
+class SwitchAnnounceTest(PriorityCase):
+    """The switch says which way it went: "Voice off." before the master switch goes off, "Voice on." after."""
+
+    def disabled_path(self):
+        return os.path.join(self.dir, "home", "disabled")
+
+    def test_off_says_voice_off_and_the_switch_goes_off_only_after_it(self):
+        self.add("f", "One sentence.")
+        wait_for(self.say_log, "One sentence.")
+        self.request({"cmd": "off"})
+        self.quiet()
+        self.assertTrue(wait_until(lambda: os.path.exists(self.disabled_path()), timeout=5))
+        self.assertIn("Voice off.", self.said())
+
+    def test_on_says_voice_on(self):
+        os.makedirs(os.path.dirname(self.disabled_path()), exist_ok=True)
+        open(self.disabled_path(), "w").close()
+        self.request({"cmd": "on"})
+        self.quiet()
+        self.assertIn("Voice on.", self.said())
+        self.assertFalse(os.path.exists(self.disabled_path()))
+
+
 if __name__ == "__main__":
     unittest.main()

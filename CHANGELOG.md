@@ -14,6 +14,9 @@ to Voice Companion, so a reading could not be started or paused from the keyboar
 - A shortcut another program already holds is left with that program and the other is still
   registered; the helper's log names which took.
 - The double press window is the media helper's (0.45 s), shared with the media key.
+- The switch announces itself: Control-Option-V, and `vc off`, say "Voice off." before the master
+  switch goes off (a switch that silenced itself could not announce anything) and "Voice on."
+  after it goes on. With no controller to say it, the helper writes the switch silently.
 
 ### The demonstrative takes the noun, in every language
 
