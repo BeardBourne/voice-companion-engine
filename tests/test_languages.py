@@ -76,6 +76,15 @@ class DetectTest(unittest.TestCase):
                      "Tests pass.", "Fix el bug.", "De test is groen."):
             self.assertEqual(languages.detect(text), "en", text)
 
+    def test_too_short_to_tell_borrows_the_language_the_caller_remembers(self):
+        # "Listo." holds no function word of any language: without a fallback it is
+        # English, and with one it is the language the conversation was last in.
+        for text in ("Listo.", "Hecho.", "3.5", "OK"):
+            self.assertEqual(languages.detect(text), "en", text)
+            self.assertEqual(languages.detect(text, "es"), "es", text)
+        # Evidence still wins over the fallback.
+        self.assertEqual(languages.detect("Las pruebas pasan y el resto no.", "ja"), "es")
+
     def test_a_word_said_twice_is_one_word(self):
         # English words that are function words elsewhere: y, come, do, die, con.
         for text in ("Set y = x + y", "Come, come.", "Do push, do merge.", "Processes die, die again.",

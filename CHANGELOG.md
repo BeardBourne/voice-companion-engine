@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A reply too short to tell keeps the language it was spoken in
+
+"Listo." and "3.5" hold no evidence of a language, so detection took them for
+English: the Spanish one was heard in an English accent, and a bare 了解。 had
+no voice at all, because an English voice stays silent on kana. `detect` and
+`prepare.languages_of` now take a fallback, and the reply hook passes the
+language the session was last in.
+
 ### A single change is enough for a hash
 
 A token of seven or more hex characters with both a letter and a figure is now

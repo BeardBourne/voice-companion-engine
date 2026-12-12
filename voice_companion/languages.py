@@ -66,10 +66,10 @@ def _in(code, ranges):
     return any(low <= code <= high for low, high in ranges)
 
 
-def _latin(prose):
+def _latin(prose, fallback=DEFAULT):
     words = [word.lower() for word in _WORD.findall(prose)]
     if not words:
-        return DEFAULT
+        return fallback
     found = {language: 0 for language in _FUNCTION_WORDS}  # function words only
     different = {language: set() for language in _FUNCTION_WORDS}  # each one once
     for word in words:
@@ -90,15 +90,20 @@ def _latin(prose):
         short = [language for language in different if len(different[language]) >= _MIN_SHORT_TEXT_WORDS]
         if short:
             return max(short, key=lambda language: scores[language])
-    return DEFAULT
+    return fallback
 
 
-def detect(text):
-    """Return a language tag such as "en", "ja", "zh", "zh-Hant" or "es"."""
+def detect(text, fallback=DEFAULT):
+    """Return a language tag such as "en", "ja", "zh", "zh-Hant" or "es".
+
+    `fallback` is what is returned when the text holds no evidence of any
+    language: "Listo." and "了解。" cannot be told by their own words, so the
+    caller passes the language the conversation was last in.
+    """
     prose = _prose(text)
     letters = [ch for ch in prose if ch.isalpha()]
     if not letters:
-        return DEFAULT
+        return fallback
     total = float(len(letters))
     kana = han = hangul = 0
     others = {name: 0 for name, _language, _ranges in _SCRIPTS}
@@ -126,7 +131,7 @@ def detect(text):
     for name, language, _ranges in _SCRIPTS:
         if others[name] / total >= _SCRIPT_SHARE:
             return language
-    return _latin(prose)
+    return _latin(prose, fallback)
 
 
 def base(language):
