@@ -131,7 +131,7 @@ def say(key, language=None, **given):
     `language` asks for another language's list (the front end passes the session's). A
     language without a file falls back to English rather than crash, as the old behaviour did.
     """
-    language = _spoken(language) or LANGUAGE
+    language = _spoken(language) or _spoken(LANGUAGE) or "en"
     default = _read(DEFAULT, language)[key]
     line = lines(language=language)[key]
     if line != default:
