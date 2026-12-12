@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Every language reads a plain literal as it stands
+
+- The owner's rule of 2026-12-12: what a voice can read as words it reads as it
+  stands — the Spanish, Japanese or Chinese voice lends its own accent to "make
+  test", "deploy" or "npm install", which beats every table. Only what a voice
+  cannot say (a path, an address, a hash) is "this". The Japanese katakana word
+  table (121 entries) and the pass that rewrote Latin words in Japanese prose
+  leave; the packs' word tables stay as an empty mechanism.
+- Kept, because they are about the word "this" and not about English: the
+  languages' own "this"/"these", the Spanish article rule (este archivo), the
+  Chinese 这/这里 family, and the joining words for runs of skipped pieces.
+
 ### A place or a number after a Chinese placeholder, and ここの in Japanese
 
 - A battery of a dozen Chinese and eight Japanese sentences with paths and

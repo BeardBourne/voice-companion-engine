@@ -96,11 +96,9 @@ class DetectTest(unittest.TestCase):
         self.assertEqual(languages.pack("en")["about"], "")
         self.assertEqual(languages.pack("zh")["range"], "到")
         self.assertEqual(languages.pack("zh-Hant")["range"], "到")
-        # The Japanese pack says about a hundred common IT words in katakana.
-        words = languages.pack("ja")["words"]
-        self.assertGreater(len(words), 90)
-        self.assertEqual(words["deploy"], "デプロイ")
-        self.assertEqual(words["JSON"], "ジェイソン")
+        # The Japanese pack's word table is empty: plain literals are read as they stand
+        # (the owner, 2026-12-12), so no katakana list is needed.
+        self.assertEqual(languages.pack("ja")["words"], {})
         # A language without a pack says nothing of its own.
         self.assertEqual(languages.pack("sw")["code"], "")
         self.assertEqual((languages.pack("sw")["this"], languages.pack("sw")["these"]), ("", ""))
@@ -368,7 +366,7 @@ class JapaneseRulesTest(unittest.TestCase):
         self.assertEqual(render.render("入力 → 検証 → 保存", "ja"), "入力、検証、保存。")
 
     def test_inline_it_words_are_said_in_katakana(self):
-        self.assertEqual(plain(render.render("`npm install` を実行します", "ja")), "エヌピーエム、インストール を実行します。")
+        self.assertEqual(plain(render.render("`npm install` を実行します", "ja")), "npm install を実行します。")
 
     def test_a_path_in_the_prose_is_this_as_it_is_in_code(self):
         self.assertEqual(plain(render.render("src/auth/session.py を修正", "ja")), "これ を修正。")
@@ -474,7 +472,7 @@ class LiteralInOtherLanguagesTest(unittest.TestCase):
             self.assertIn("make test", said, language)
             self.assertIn("summary min chars", said, language)
             self.assertIn("280", said, language)
-        self.assertEqual(plain(render.render("`npm install` を実行します", "ja")), "エヌピーエム、インストール を実行します。")
+        self.assertEqual(plain(render.render("`npm install` を実行します", "ja")), "npm install を実行します。")
         self.assertEqual(self.say("`JSON` と `install_now`", "ja"), "ジェイソン と インストール now。")
 
     def test_several_in_a_row_are_these_but_there_is_no_and_or_or_in_another_language(self):

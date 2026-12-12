@@ -1195,7 +1195,7 @@ class ClauseMarkTest(unittest.TestCase):
             ("Dice: perché sì.", "it"): "Dice, perché sì.",
             ("Тест: проверка.", "ru"): "Тест, проверка.",
             ("완료: 다음", "ko"): "완료, 다음.",
-            ("結果: key: value を表示", "ja"): "結果：キー, バリュー を表示。",
+            ("結果: key: value を表示", "ja"): "結果：key, value を表示。",
         }
         for (source, language), expected in cases.items():
             self.assertEqual(self.say(source, language), expected, (source, language))
@@ -1622,7 +1622,7 @@ class BlockTest(unittest.TestCase):
 
     def test_the_head_is_the_same_in_another_language(self):
         out = render.render("次のコマンドを実行します。\n\n```bash\nnpm install --save-dev vitest\n```\n\n以上です。", "ja")
-        self.assertIn("エヌピーエム インストール", plain(out).replace("、", " "))
+        self.assertIn("npm install", plain(out).replace("、", " "))
         self.assertNotIn("save", out)
         self.assertEqual(plain(render.render("次の表です。\n\n" + self.TABLE, "ja")), "次の表です。")
 
@@ -2078,45 +2078,26 @@ class ChineseNumbersTest(unittest.TestCase):
             self.assertEqual(self.say(source, language), expected, (source, language))
 
 
-class JapaneseWordListTest(unittest.TestCase):
-    """The IT words of the Japanese pack are said in katakana in the prose, as in code marks."""
+class PlainLiteralInEveryLanguageTest(unittest.TestCase):
+    """In every language a plain literal is read as it stands; the voice lends its accent."""
 
-    def say(self, source):
-        return plain(render.render(source, "ja"))
+    def say(self, source, language="ja"):
+        return plain(render.render(source, language))
 
-    def test_a_latin_it_word_in_the_prose_is_said_in_katakana(self):
+    def test_a_plain_literal_and_latin_prose_words_are_read_as_they_stand(self):
         cases = {
-            "エヌピーエム test を実行": "エヌピーエム テスト を実行。",
-            "deploy します": "デプロイ します。",
-            "branch を切ります": "ブランチ を切ります。",
-            "commit して push します": "コミット して プッシュ します。",
-            "JSON を読む": "ジェイソン を読む。",
-            "API を呼ぶ": "エーピーアイ を呼ぶ。",
+            ("`make test` を実行してください。", "ja"): "make test を実行してください。",
+            ("`npm install` を実行します", "ja"): "npm install を実行します。",
+            ("deploy します", "ja"): "deploy します。",
+            ("commit して push します", "ja"): "commit して push します。",
+            ("运行 `make test`。", "zh"): "运行 make test。",
+            ("Ejecuta `make test` y listo.", "es"): "Ejecuta make test y listo.",
         }
-        for source, expected in cases.items():
-            self.assertEqual(self.say(source), expected, source)
+        for (source, language), expected in cases.items():
+            self.assertEqual(self.say(source, language), expected, (source, language))
 
-    def test_a_lowercase_entry_matches_in_any_case_and_a_capital_one_as_written(self):
-        self.assertEqual(self.say("Tests を実行"), "テスト を実行。")
-        self.assertEqual(self.say("Git を更新"), "ギット を更新。")
-        self.assertEqual(self.say("json を読む"), "json を読む。")
-
-    def test_a_word_in_code_marks_an_address_or_a_path_is_left_to_those_rules(self):
-        self.assertEqual(self.say("`test` を実行"), "テストを実行。")
+    def test_what_cannot_be_said_stays_this(self):
+        self.assertEqual(self.say("`config.json` を開く。"), "これ を開く。")
         self.assertEqual(self.say("詳しくは https://example.com/test を"), "詳しくは これ を。")
-        self.assertEqual(self.say("src/test.py を修正"), "これ を修正。")
-
-    def test_a_latin_word_that_is_part_of_another_token_stays(self):
-        cases = {
-            "test.py を修正": "test.py を修正。",
-            "test-run を実行": "test-run を実行。",
-            "sha256 で署名": "sha256 で署名。",
-            "tests を実行": "テスト を実行。",
-            "app です": "アプリ です。",
-        }
-        for source, expected in cases.items():
-            self.assertEqual(self.say(source), expected, source)
 
 
-if __name__ == "__main__":
-    unittest.main()
