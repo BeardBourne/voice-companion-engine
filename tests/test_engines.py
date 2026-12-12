@@ -612,9 +612,9 @@ class NewEngineTableTest(unittest.TestCase):
         self.assertEqual(engines.language_of("piper:en_GB-alba-medium"), "en-GB")
         self.assertEqual(engines.label("piper:en_GB-cori-medium"), "Piper Cori (en-GB)")
         self.assertEqual({row["language"] for row in engines.voices("piper", "en")}, {"en-US", "en-GB"})
-        self.assertEqual(engines.default_voice("piper", "es"), "piper:es_ES-davefx-medium")
+        self.assertEqual(engines.default_voice("piper", "es"), "piper:es_MX-claude-high")
         self.assertEqual(engines.label("piper:es_ES-davefx-medium"), "Piper Davefx (es-ES)")
-        self.assertEqual({row["language"] for row in engines.voices("piper", "es")}, {"es-ES"})
+        self.assertEqual({row["language"] for row in engines.voices("piper", "es")}, {"es-ES", "es-MX"})
         self.assertIsNone(engines.default_voice("piper", "ja"))
 
     def test_espeak_voices_and_default(self):
@@ -735,7 +735,7 @@ class PiperFilesTest(unittest.TestCase):
         self.assertEqual(set(piper_engine.VOICE_GAIN_DB), set(engines.PIPER_VOICES))
         self.assertEqual(piper_engine.VOICE_GAIN_DB["en_GB-cori-medium"], 3.5)
         self.assertEqual(piper_engine.VOICE_GAIN_DB["es_ES-davefx-medium"], -3.0)
-        self.assertEqual(piper_engine.VOICE_GAIN_DB["es_ES-sharvard-medium"], 3.5)
+        self.assertEqual(piper_engine.VOICE_GAIN_DB["es_MX-claude-high"], 0.0)
 
 
 class PiperVoicesAddedTest(unittest.TestCase):

@@ -15,16 +15,17 @@
 - The speeds are checked like `rate`: a whole number from 90 to 400; anything
   else is left out when the settings are read.
 
-### A second Spanish voice: Sharvard
+### A high quality Spanish voice: Claude
 
-- Piper offers Sharvard (es_ES-sharvard-medium, a female voice, the Harvard
-  speech corpus, CC BY 3.0), pinned at the revision of the other voices with
-  its files' size and SHA-256. Davefx stays the Spanish default, since his CC0
-  licence asks nothing of whoever publishes a recording.
+- Piper offers Claude (es_MX-claude-high, one speaker, high quality, Apache-2.0,
+  from HirCoir's Piper-TTS-Spanish space), pinned at the revision of the other
+  voices with its files' size and SHA-256. A Spanish text gets it by default;
+  Davefx (es-ES, CC0) stays as the second Spanish voice.
 - Its loudness, measured with scripts/dev/piper_level.py without sound, is
-  3.5 dB under Cori's point; the engine plays it at +3.5 dB, -19.6 dBFS of
-  speech with its peak at -3.2, level with the voices it is heard beside.
-- `vc setup piper` on an installed engine adds Sharvard alone, about 77 MB.
+  already at Lessac's level (-19.9 dBFS, peak -3.6), so it plays at 0 dB.
+- `vc setup piper` on an installed engine adds Claude alone, about 63 MB.
+- Sharvard, added earlier today, is taken out: its dataset has two talkers, one
+  male and one female, in one model, which a listener hears as a male voice.
 
 ### Japanese, Chinese and Spanish word lists
 

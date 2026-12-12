@@ -162,12 +162,12 @@ recordings of the voices that come with macOS.
 Piper offers five voices in this copy: Lessac (American), Alba (a
 Scottish speaker) and Cori (an English one), a pair of British voices that
 differ a little, for the voice of all and the voice of other sessions, and two
-Spanish voices, Davefx (male, and the voice a Spanish text gets) and Sharvard
-(female). Each
+Spanish voices, Claude (es-MX and high quality, the voice a Spanish text gets)
+and Davefx (es-ES). Each
 has its own license, named in its MODEL_CARD: Alba's recordings are the Alba
 speech corpus of the University of Edinburgh, and Cori's are those of Cori
 Samuel, a LibriVox reader, in NVIDIA's Hi-Fi TTS dataset, both CC BY 4.0;
-Davefx is CC0 and Sharvard CC BY 3.0 (the Harvard speech corpus). Its
+Davefx is CC0 and Claude Apache-2.0. Its
 own catalogue has many more voices. One is added to `piper-files.json`, the
 voice table and the gains of `piper_engine.py`, measured with
 `scripts/dev/piper_level.py`; an engine installed before then gets it with
