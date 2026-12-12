@@ -79,9 +79,11 @@ def _latin(prose, fallback=DEFAULT):
                 different[language].add(word)
     scores = dict(found)
     lowered = prose.lower()
+    hinted = False
     for language, letters in _LETTER_HINTS:
         hits = sum(lowered.count(letter) for letter in letters)
         if hits:
+            hinted = True
             scores[language] += min(hits, 3) + 1
     best = max(scores, key=lambda language: (scores[language], language == DEFAULT))
     if best != DEFAULT and scores[best] >= _MIN_FUNCTION_WORDS and scores[best] > scores[DEFAULT]:
@@ -90,6 +92,11 @@ def _latin(prose, fallback=DEFAULT):
         short = [language for language in different if len(different[language]) >= _MIN_SHORT_TEXT_WORDS]
         if short:
             return max(short, key=lambda language: scores[language])
+    # A word of some language, or a letter only it uses, is evidence even when
+    # it is thin; English stands as it always did. Only a text with none at all
+    # — "Listo.", "3.5" — borrows the language the caller remembers.
+    if any(found.values()) or hinted:
+        return DEFAULT
     return fallback
 
 
