@@ -461,7 +461,7 @@ class RuleClassTest(unittest.TestCase):
             "Check `count != 0` first.": "Check this first.",
             "Pass `{name}` in.": "Pass this in.",
             "Write `[x for x in y]` there.": "Write this there.",
-            "The route `/users/{id}` works.": "The route this works.",
+            "The route `/users/{id}` works.": "This route works.",
         })
 
     def test_a_table_is_never_counted_or_described(self):
@@ -553,7 +553,7 @@ class ScriptTest(unittest.TestCase):
 
     def test_this_stands_where_the_text_stood(self):
         self.check({
-            "The word 要点 means the main points.": "The word this means the main points.",
+            "The word 要点 means the main points.": "This word means the main points.",
             "Open 手順 now.": "Open this now.",
             "Done 手順。": "Done this.",
             "1. 手順を実行\n2. 次へ": "1. this 2. this.",
@@ -621,7 +621,7 @@ class ScriptTest(unittest.TestCase):
         self.assertEqual(render.render("Like this: 設定."), "Like this, [[slnc %d]] this." % render.PAUSE_COLON)
         self.assertEqual(render.render("Open the, 設定 menu."), "Open the, this [[slnc 300]] menu.")
         self.assertTrue(render.render("Open the [設定] menu.").startswith("Open the [ this"))
-        self.assertEqual(render.render("Open the new 設定 menu."), "Open the new this [[slnc 300]] menu.")
+        self.assertEqual(render.render("Open the new 設定 menu."), "Open this new menu.")
 
     def test_a_mark_that_is_talked_about_is_named(self):
         self.check({
@@ -748,7 +748,7 @@ class LiteralTest(unittest.TestCase):
         "Use the `--force` flag.": "Use this {p} flag.",
         "Open your `~/.zshrc`.": "Open this.",
         "There is no `--force` flag.": "There is no this {p} flag.",
-        "The file `README.md` is new.": "The file this {p} is new.",  # clumsy on purpose: no guess about nouns
+        "The file `README.md` is new.": "This file is new.",
         "The branch is `work/v0.1`.": "The branch is this.",
         "Set `PATH=/usr/bin` and `$HOME`.": "Set these.",
         "Use the force flag (`--force`) to skip the check.": "Use the force flag to skip the check.",
@@ -882,7 +882,7 @@ class LiteralTest(unittest.TestCase):
             "Use `--a` or `b` now.": "Use this or b now.",
             "Use `--a` then `--b` now.": "Use this then this now.",
             "- `--a`\n- `--b`": "this this.",
-            "A `--a` and a plain `--b` here.": "This and a plain this here.",
+            "A `--a` and a plain `--b` here.": "This and this plain here.",
         }
         for source, expected in cases.items():
             self.assertEqual(self.say(source), expected, source.replace("\n", " / "))
@@ -962,7 +962,7 @@ class LiteralTest(unittest.TestCase):
             "Done (see 8a00bb8).": "Done.",
             "Commit 820878f adds the fix.": "Commit this adds the fix.",
             "Use ed25519 now.": "Use this now.",
-            "The build abc1234 is wrong.": "The build this is wrong.",
+            "The build abc1234 is wrong.": "This build is wrong.",
         }
         for source, expected in cases.items():
             self.assertEqual(self.say(source), expected, source)
@@ -983,7 +983,7 @@ class LiteralTest(unittest.TestCase):
         cases = {
             ("提交 a1b289a 修复了问题。", "zh"): "提交这个 修复了问题。",
             ("提交a1b289a修复了问题。", "zh"): "提交这个 修复了问题。",
-            ("コミット a1b289a で直しました。", "ja"): "コミット これ で直しました。",
+            ("コミット a1b289a で直しました。", "ja"): "このコミット で直しました。",
             ("El commit a1b289a lo arregla.", "es"): "Este commit lo arregla.",
             ("Коммит a1b289a всё исправил.", "ru"): "Коммит всё исправил.",
         }

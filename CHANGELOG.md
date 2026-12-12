@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### The demonstrative takes the noun, in every language
+
+Where a noun stands beside a left-out literal, the language's demonstrative
+takes its place: "the file `x`" is "this file" (was "the file this"), ファイル
+`x` is このファイル (was ファイル これ), and Spanish and Chinese keep their
+este archivo and 这个文件. A copula or a preposition between keeps the words
+alone ("the file is this"), and a hiragana particle or inflection keeps the
+bare これ in Japanese.
+
 ### A reply too short to tell keeps the language it was spoken in
 
 "Listo." and "3.5" hold no evidence of a language, so detection took them for
