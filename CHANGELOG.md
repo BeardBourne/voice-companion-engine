@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### A bracket that holds a figure and a word is said
+
+- "(48 of 50)" was left out, and "tests pass (48 of 50)" lost the figure it turns
+  on. A bracket holding a figure together with a word is content now, said as a
+  comma clause: "Tests pass, 48 of 50."; «Las pruebas pasan (48 de 50).» is "Las
+  pruebas pasan, 48 de 50."; （約5秒） likewise. A bare figure (a citation, a step
+  number) and words alone are still left out, and the renderer's own pause
+  markers never count as the figures.
+
 ### Spanish says "este archivo" for a literal after its noun
 
 - "Edita el archivo `config.json`" was heard as "Edita el archivo esto". Spanish puts

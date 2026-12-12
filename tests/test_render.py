@@ -1757,9 +1757,11 @@ class SignTest(unittest.TestCase):
             self.assertEqual(plain(render.render(source, language)), expected, source)
 
     def test_a_bare_figure_in_brackets_is_still_an_aside(self):
-        for source, expected in (("It was done (2026) twice (2).", "It was done twice."),
-                                 ("See the note (see page 2) now.", "See the note now.")):
+        for source, expected in (("It was done (2026) twice (2).", "It was done twice."),):
             self.assertEqual(plain(render.render(source)), expected, source)
+        # A figure with a word is content now: "see page 2" changes what the sentence says.
+        self.assertEqual(plain(render.render("See the note (see page 2) now.")),
+                         "See the note, see page 2, now.")
 
     def test_accounting_brackets_are_a_negative_amount(self):
         cases = {
@@ -1844,6 +1846,29 @@ class SpanishRangeTest(unittest.TestCase):
     def test_a_falling_pair_and_a_phone_number_keep_their_hyphens(self):
         for source in ("Ganó 96-91.", "Llama al 03-1234-5678."):
             self.assertEqual(plain(render.render(source, "es")), source)
+
+
+class BracketsWithFiguresTest(unittest.TestCase):
+    """A bracket that holds a figure and a word is content, said as a comma clause."""
+
+    def test_a_figure_together_with_a_word_is_kept(self):
+        cases = {
+            ("Tests pass (48 of 50).", "en"): "Tests pass, 48 of 50.",
+            ("Fixed 3 files (2 tests, 1 doc).", "en"): "Fixed 3 files, 2 tests, 1 doc.",
+            ("Las pruebas pasan (48 de 50).", "es"): "Las pruebas pasan, 48 de 50.",
+            ("Arreglé 3 archivos (2 pruebas, 1 documento).", "es"): "Arreglé 3 archivos, 2 pruebas, 1 documento.",
+        }
+        for (source, language), expected in cases.items():
+            self.assertEqual(plain(render.render(source, language)), expected, (source, language))
+
+    def test_a_bare_figure_or_words_alone_are_still_left_out(self):
+        cases = {
+            ("See Smith (2019).", "en"): "See Smith.",
+            ("Choose an option (3).", "en"): "Choose an option.",
+            ("Ver Smith (2019).", "es"): "Ver Smith.",
+        }
+        for (source, language), expected in cases.items():
+            self.assertEqual(plain(render.render(source, language)), expected, (source, language))
 
 
 class SpanishArticleTest(unittest.TestCase):
