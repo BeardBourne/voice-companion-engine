@@ -980,7 +980,7 @@ class LiteralTest(unittest.TestCase):
             ("提交 a1b289a 修复了问题。", "zh"): "提交 这个 修复了问题。",
             ("提交a1b289a修复了问题。", "zh"): "提交 这个 修复了问题。",
             ("コミット a1b289a で直しました。", "ja"): "コミット これ で直しました。",
-            ("El commit a1b289a lo arregla.", "es"): "El commit esto lo arregla.",
+            ("El commit a1b289a lo arregla.", "es"): "Este commit lo arregla.",
             ("Коммит a1b289a всё исправил.", "ru"): "Коммит всё исправил.",
         }
         for (source, language), expected in cases.items():
