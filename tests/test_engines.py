@@ -728,13 +728,14 @@ class PiperFilesTest(unittest.TestCase):
             plan = install.piper_plan()
         self.assertEqual(len(plan), 3)
         self.assertIn("Python", plan[0][0])
-        self.assertIn("4 voices", plan[2][0])
+        self.assertIn("5 voices", plan[2][0])
 
     def test_every_voice_has_a_measured_gain(self):
         from voice_companion.engines import piper_engine
         self.assertEqual(set(piper_engine.VOICE_GAIN_DB), set(engines.PIPER_VOICES))
         self.assertEqual(piper_engine.VOICE_GAIN_DB["en_GB-cori-medium"], 3.5)
         self.assertEqual(piper_engine.VOICE_GAIN_DB["es_ES-davefx-medium"], -3.0)
+        self.assertEqual(piper_engine.VOICE_GAIN_DB["es_ES-sharvard-medium"], 3.5)
 
 
 class PiperVoicesAddedTest(unittest.TestCase):

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### A second Spanish voice: Sharvard
+
+- Piper offers Sharvard (es_ES-sharvard-medium, a female voice, the Harvard
+  speech corpus, CC BY 3.0), pinned at the revision of the other voices with
+  its files' size and SHA-256. Davefx stays the Spanish default, since his CC0
+  licence asks nothing of whoever publishes a recording.
+- Its loudness, measured with scripts/dev/piper_level.py without sound, is
+  3.5 dB under Cori's point; the engine plays it at +3.5 dB, -19.6 dBFS of
+  speech with its peak at -3.2, level with the voices it is heard beside.
+- `vc setup piper` on an installed engine adds Sharvard alone, about 77 MB.
+
 ### Japanese, Chinese and Spanish word lists
 
 - Everything Voice Companion says of its own comes from one word list per
