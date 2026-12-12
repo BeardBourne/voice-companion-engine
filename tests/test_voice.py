@@ -85,14 +85,14 @@ class LadderTest(unittest.TestCase):
             self.assertEqual(voices.resolve_voice("auto", "fr"), "Amélie")
 
     def test_without_pyobjc_say_voices_are_used(self):
-        with machine(installed=()):
+        with machine(installed=()), mock.patch("voice_companion.engines.installed", return_value=False):
             self.assertEqual(voices.resolve_voice("auto", "es"), "Mónica (Spanish (Spain))")
             self.assertEqual(voices.resolve_voice("auto", "ja"), "Otoya (Enhanced)")
             self.assertEqual(voices.resolve_voice("auto", "en"), "Serena (Premium)")
             self.assertEqual(voices.resolve_voice("auto", "sw"), voices.FALLBACK_VOICE)
 
     def test_a_chosen_voice_is_used_for_its_own_language_only(self):
-        with machine():
+        with machine(), mock.patch("voice_companion.engines.installed", return_value=False):
             samantha = "Samantha (English (US))"
             self.assertEqual(voices.resolve_voice(samantha, "en"), samantha)
             self.assertEqual(voices.resolve_voice(samantha, "ja"), "Kyoko (Japanese (Japan))")
@@ -126,12 +126,14 @@ class LadderTest(unittest.TestCase):
             self.assertIn("would sound better", hint)
             self.assertEqual(voices.describe("sw")[0], None)
 
-    def test_japanese_keeps_the_voice_the_ear_chose(self):
-        # Siri and Enhanced rate higher, but say English words far less clearly;
-        # by ear the basic Kyoko reads agent replies best, so nothing suggests
-        # a "better" voice, and the fallback is a different voice again.
+    def test_japanese_prefers_kokoro_when_it_is_installed_and_kyoko_otherwise(self):
+        # The owner heard the old Kyoko as primitive (2026-12-12): with Kokoro installed its
+        # Japanese (jf_alpha) is the default; without it, the ear's Mac choice stays.
         with machine():
-            self.assertEqual(voices.resolve_voice("auto", "ja"), "Kyoko (Japanese (Japan))")
+            with mock.patch("voice_companion.engines.installed", return_value=True):
+                self.assertEqual(voices.resolve_voice("auto", "ja"), "kokoro:jf_alpha")
+            with mock.patch("voice_companion.engines.installed", return_value=False):
+                self.assertEqual(voices.resolve_voice("auto", "ja"), "Kyoko (Japanese (Japan))")
             self.assertEqual(voices.describe("ja")[1], "")
             self.assertEqual(voices.fallback_voice("ja"), "Otoya (Enhanced)")
 
@@ -179,7 +181,7 @@ class ChosenVoiceTest(unittest.TestCase):
             self.assertEqual(voices.resolve_voice("com.apple.voice.gone", "en"), "com.apple.siri.natural.en-GB-C")
 
     def test_a_voice_for_a_language_must_be_able_to_read_it(self):
-        with machine():
+        with machine(), mock.patch("voice_companion.engines.installed", return_value=False):
             wrong = {"ja": "Samantha (English (US))"}
             self.assertEqual(voices.resolve_voice("auto", "ja", wrong), "Kyoko (Japanese (Japan))")
             right = {"ja": "Kyoko (Japanese (Japan))"}
@@ -198,7 +200,7 @@ class ChosenVoiceTest(unittest.TestCase):
         table = dict(SAY_TABLE)
         table["eddy (english (us))"] = ("Eddy (English (US))", "en-US")
         table["eddy (japanese (japan))"] = ("Eddy (Japanese (Japan))", "ja-JP")
-        with machine(say=table):
+        with machine(say=table), mock.patch("voice_companion.engines.installed", return_value=False):
             # `say` takes "Kyoko" for "Kyoko (Japanese (Japan))", and so do we.
             self.assertEqual(voices.resolve_voice("Kyoko", "ja"), "Kyoko (Japanese (Japan))")
             self.assertEqual(voices.resolve_voice("samantha", "en"), "Samantha (English (US))")
