@@ -404,14 +404,42 @@ class ReaderKeyTest(ReaderKeyCase):
         self.quiet()
         self.assertNotIn("The whole reply.", self.said())
 
-    def test_play_with_something_paused_takes_it_up_and_asks_nobody(self):
+    def test_play_during_a_reading_asks_the_reader_first_and_pauses_on_pass(self):
+        self.add("f", "One sentence. Two sentences.")
+        wait_for(self.say_log, "One sentence.")
+        self.request({"cmd": "toggle"})
+        self.assertEqual(self.handed()["key"], "play")     # asked before pausing
+        self.request({"cmd": "passed", "key": "play"})     # nothing selected
+        self.assertTrue(wait_until(lambda: self.request({"cmd": "status"})["paused"], timeout=5))
+        self.quiet()
+
+    def test_taken_leaves_the_reading_alone(self):
+        self.add("f", "One sentence. Two sentences.")
+        wait_for(self.say_log, "One sentence.")
+        self.request({"cmd": "toggle"})
+        self.handed()
+        self.request({"cmd": "passed", "key": "play", "taken": True})
+        time.sleep(0.6)
+        self.assertFalse(self.request({"cmd": "status"})["paused"])   # the app reads its selection instead
+        self.quiet()
+
+    def test_no_answer_pauses_after_the_deadline(self):
+        self.add("f", "One sentence. Two sentences.")
+        wait_for(self.say_log, "One sentence.")
+        self.request({"cmd": "toggle"})
+        self.handed()                                       # the app never answers
+        self.assertTrue(wait_until(lambda: self.request({"cmd": "status"})["paused"], timeout=5))
+        self.quiet()
+
+    def test_play_with_something_paused_asks_too_and_resumes_on_pass(self):
+        # A selection + Play is a user action whatever is paused: ask first; on pass, continue.
         self.add("f", "One sentence. Two sentences.")
         wait_for(self.say_log, "One sentence.")
         self.request({"cmd": "pause"})
         self.request({"cmd": "resume"})
-        self.listener.settimeout(0.5)
-        with self.assertRaises(socket.timeout):
-            self.listener.recv(4096)
+        self.assertEqual(self.handed()["key"], "play")
+        self.request({"cmd": "passed", "key": "play"})
+        self.assertTrue(wait_until(lambda: not self.request({"cmd": "status"})["paused"], timeout=5))
         self.quiet()
 
     def test_a_reader_that_is_gone_is_forgotten_and_play_does_what_it_did(self):
@@ -450,7 +478,10 @@ class ReaderKeyTest(ReaderKeyCase):
             other.close()
 
     def test_the_switch_off_asks_nobody(self):
+        # Off says "VC off." and goes off when that line is said; then Play asks nobody.
         self.request({"cmd": "off"})
+        self.quiet()                                       # lets "VC off." be said (the gate)
+        self.assertTrue(wait_until(lambda: os.path.exists(os.path.join(self.home_dir, "disabled")), timeout=10))
         self.request({"cmd": "resume"})
         self.listener.settimeout(0.5)
         with self.assertRaises(socket.timeout):

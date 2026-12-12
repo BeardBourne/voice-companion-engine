@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### A selection + Play is a user action; the pin is only the default focus
+
+- Every Play/⌃⌥R press asks a listening reader front end first: a selection starts reading at
+  once (`pass` with `taken`), wherever the voice was, and the engine does nothing more. With no
+  selection the front end passes, and Play pauses, continues, or reads the pinged reply.
+- The keys follow whatever sounds: with `vc keys --session` pinned, a different session that is
+  playing (a ping, a reply, the app's selection read) is steered while it sounds, and the keys
+  fall back to the pin once it is over.
+- A front end may name its own session in a `read` (`session`), and a takeover from another
+  session is announced in that session's voice ("VC on VC app.").
+
 ### Control-Option-R and Control-Option-V, for when another app owns the media keys
 
 The owner's report: after music or a video played, the media Play key goes to that app, not
