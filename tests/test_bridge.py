@@ -498,6 +498,7 @@ class PlayKeyTest(BridgeCase):
         self.idle_controller_with_a_ping()
         self.control({"cmd": "toggle"})  # the Play key
         front.expect({"event": "play"})
+        front.send({"cmd": "pass", "taken": True})   # a selection: this front end reads it
         front.send(read(1, 0, 1))
         front.expect(spoke(0), spoke(1), FINISHED)
         self.assertNotIn("The whole reply.", self.spoken())
@@ -538,9 +539,13 @@ class PlayKeyTest(BridgeCase):
         front.get()
         front.send(read(1, 0, 1, 2))
         front.expect(spoke(0))
-        self.control({"cmd": "toggle"})  # pauses the reading
+        self.control({"cmd": "toggle"})  # asked first: with nothing selected it pauses
+        front.expect({"event": "play"})
+        front.send({"cmd": "pass", "taken": False})
         front.expect({"event": "paused"})
         self.control({"cmd": "toggle"})
+        front.expect({"event": "play"})
+        front.send({"cmd": "pass", "taken": False})
         front.expect({"event": "resumed"})
 
     def test_a_bridge_that_ends_takes_its_entry_and_socket_away(self):
@@ -550,6 +555,25 @@ class PlayKeyTest(BridgeCase):
         self.assertEqual(len(self.readers()), 2)
         self.assertEqual(front.finish(), 0)
         self.assertEqual(self.readers(), [])
+
+
+class FocusTest(BridgeCase):
+    """A front end that names its own session reads there, and a takeover is announced by name."""
+
+    SLEEP = "0.1"
+
+    def test_a_read_goes_to_the_front_ends_own_session_and_a_takeover_is_announced(self):
+        self.first_reading_of_another_front_end("other", "first", "A first reply.")
+        front = self.start()
+        front.send({"cmd": "hello", "client": "test"})
+        front.get()
+        command = read(1, 0, 1)
+        command["session"] = "vc-say"
+        front.send(command)
+        front.expect(spoke(0), spoke(1), FINISHED)
+        self.wait_spoken("VC focused on VC app.")
+        history = support.request(self.dir, "vc-say", {"cmd": "history"})
+        self.assertTrue(any(entry.get("status") == "played" for entry in history["history"]))
 
 
 class StopTest(BridgeCase):
