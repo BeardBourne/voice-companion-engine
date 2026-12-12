@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Spanish says a range of figures with "a"
+
+- "Tarda 3-5 minutos" was heard as "tres cinco minutos": the Spanish voice skips
+  the hyphen. A hyphen, wave or dash between two rising figures is a range now:
+  3 a 5, 2020 a 2024, 10:00 a 11:00 — and 3~5, with or without spaces. After
+  "entre" the word is "y": entre 2020 y 2024 subió.
+- A falling pair (96-91, a score) and a chain (a phone number, an address) keep
+  their hyphens, as before.
+
 ### Words of other languages join a run of literals
 
 - Several literals left out in a row ("`src/`, `tests/` y `docs/`") are said once as

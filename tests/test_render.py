@@ -1266,7 +1266,7 @@ class ClauseMarkTest(unittest.TestCase):
     def test_a_dash_with_spaces_follows_the_same_rule_in_another_language(self):
         cases = {
             ("Paso 1 \u2013 instala la herramienta.", "es"): "Paso 1, instala la herramienta.",
-            ("Páginas 3 \u2013 5.", "es"): "Páginas 3 \u2013 5.",
+            ("Páginas 3 \u2013 5.", "es"): "Páginas 3 a 5.",
             ("Étape 2 \u2013 installer.", "fr"): "Étape 2, installer.",
         }
         for (source, language), expected in cases.items():
@@ -1813,7 +1813,7 @@ class TildeTest(unittest.TestCase):
 
     def test_a_tilde_between_two_figures_is_a_range_and_stays(self):
         self.assertEqual(self.say("1~3", "en"), "1~3.")
-        self.assertEqual(self.say("1~3", "es"), "1~3.")
+        self.assertEqual(self.say("1~3", "es"), "1 a 3.")  # Spanish says its range word
         # In Japanese the range rule says the word for a range, and it still does.
         self.assertEqual(self.say("3~5", "ja"), "3から5。")
         self.assertEqual(self.say("-5〜-3度", "ja"), "マイナス5からマイナス3度。")
@@ -1825,6 +1825,25 @@ class TildeTest(unittest.TestCase):
         self.assertEqual(self.say("approx ~ 3"), "approx ~ 3.")
         # The wave dash Japanese writes as a range is not touched.
         self.assertEqual(self.say("〜5秒", "ja"), "〜5秒。")
+
+
+class SpanishRangeTest(unittest.TestCase):
+    """Spanish says a range of figures with "a" (and "y" after entre); a falling pair stays."""
+
+    def test_a_hyphen_between_rising_figures_is_said_with_a(self):
+        cases = {
+            "Las pruebas tardan 3-5 minutos.": "Las pruebas tardan 3 a 5 minutos.",
+            "De 2020-2024 creció.": "De 2020 a 2024 creció.",
+            "De 10:00-11:00 abierto.": "De 10:00 a 11:00 abierto.",
+            "Tarda 3~5 s.": "Tarda 3 a 5 segundos.",
+            "Entre 2020 \u2013 2024 subió.": "Entre 2020 y 2024 subió.",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(plain(render.render(source, "es")), expected, source)
+
+    def test_a_falling_pair_and_a_phone_number_keep_their_hyphens(self):
+        for source in ("Ganó 96-91.", "Llama al 03-1234-5678."):
+            self.assertEqual(plain(render.render(source, "es")), source)
 
 
 class RunOfLiteralsSpanishTest(unittest.TestCase):
