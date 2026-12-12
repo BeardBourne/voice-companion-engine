@@ -636,18 +636,14 @@ class PlaylistTest(ControllerCase):
         self.assertEqual((status["standing"], status["history"], status["cursor"]), ("Nothing is running.", 2, 1))
         wait_for(self.say_log, "Nothing is running.")
 
-    def test_previous_key_when_idle_replays_and_then_goes_on(self):
+    def test_previous_key_when_idle_steps_back_a_sentence(self):
         self.play_two()
-        now = time.time()
-        # Once: the last sentence again. A moment later, once more: it has
-        # only just started, so this goes back into the reply before it.
-        self.request({"cmd": "previous", "at": now})
-        wait_for_count(self.say_log, "Second reply here.", 2)
-        self.request({"cmd": "previous", "at": now + 1})
-        self.assertEqual(self.request({"cmd": "status"})["cursor"], 0)
+        # Nothing plays: Previous is still the sentence before the one last heard, and from
+        # there the list plays on to the newest by itself.
+        self.request({"cmd": "previous", "at": time.time()})
         wait_for_count(self.say_log, "First reply here.", 2)
-        # And from there the list plays on to the newest by itself.
-        wait_for_count(self.say_log, "Second reply here.", 3, timeout=12)
+        wait_for_count(self.say_log, "Second reply here.", 2, timeout=12)
+        self.assertTrue(wait_until(lambda: not self.request({"cmd": "status"})["playing"], timeout=12))
 
     def test_a_prompt_does_not_wait_for_the_list_to_play_on(self):
         self.play_two()
@@ -683,7 +679,7 @@ class PlaylistTest(ControllerCase):
 
 
 class KeysTest(ControllerCase):
-    """The previous and next keys: once a sentence, twice quickly a reply."""
+    """The previous and next keys: once a sentence, twice quickly a paragraph, wherever in a sentence the listener is."""
 
     A = "Alpha one. Alpha two. Alpha three."
     B = "Bravo one. Bravo two."
@@ -735,7 +731,7 @@ class KeysTest(ControllerCase):
         status = self.press("next", now + 1.0)  # arrived together, pressed a second apart
         self.assertEqual((status["current"]["id"], status["sentence"]), ("a", 2))
 
-    def test_previous_once_says_the_sentence_again_or_the_one_before(self):
+    def test_previous_once_is_always_the_sentence_before(self):
         self.enqueue("a", self.A)
         wait_for(self.say_log, "Alpha one.")
         self.press("next")
@@ -744,7 +740,7 @@ class KeysTest(ControllerCase):
         status = self.press("previous")
         self.assertEqual(status["sentence"], 0)
         wait_for_count(self.say_log, "Alpha one.", 2, timeout=1.0)
-        # Well into a sentence: that sentence again.
+        # Well into a sentence: the same, the one before it (no timing rule any more).
         time.sleep(1.2)
         status = self.press("previous")
         self.assertEqual(status["sentence"], 0)
@@ -758,6 +754,7 @@ class KeysTest(ControllerCase):
         self.press("next", now - 3)
         self.press("next", now - 2)
         wait_for(self.say_log, "Alpha three.")
+        # Twice: the previous paragraph from its start; this reply is one paragraph.
         status = self.twice("previous")
         self.assertEqual((status["current"]["id"], status["sentence"], status["replaying"]), ("a", 0, False))
         wait_for_count(self.say_log, "Alpha one.", 2, timeout=1.0)
@@ -793,14 +790,14 @@ class KeysTest(ControllerCase):
         wait_for(self.say_log, "Alpha two.")
         self.request({"cmd": "interrupt"})
         self.assertFalse(self.request({"cmd": "status"})["playing"])
-        # Previous: the sentence that was cut off, and on from there.
+        # Previous: the sentence before the one that was cut off, and on from there.
         status = self.press("previous", time.time() - 1)
-        self.assertEqual((status["sentence"], status["playing"]), (1, True))
-        wait_for_count(self.say_log, "Alpha two.", 2, timeout=1.0)
+        self.assertEqual((status["sentence"], status["playing"]), (0, True))
+        wait_for_count(self.say_log, "Alpha one.", 2, timeout=1.0)
         self.request({"cmd": "interrupt"})
         # Next: the sentence after it.
         status = self.press("next", time.time() - 1)
-        self.assertEqual((status["sentence"], status["playing"]), (2, True))
+        self.assertEqual((status["sentence"], status["playing"]), (1, True))
         self.request({"cmd": "interrupt"})
         # Previous twice: the whole reply from its start.
         status = self.twice("previous")
@@ -863,6 +860,59 @@ class KeysTest(ControllerCase):
         self.assertEqual((status["current"]["id"], status["replaying"]), ("g", False))
         wait_for(self.say_log, "Engine session replied: done.", timeout=4)
         self.assertNotIn("Alpha two.", read(self.say_log))
+
+
+class ParagraphKeyTest(ControllerCase):
+    """Twice quickly: a paragraph, which the renderer marks with its 700 ms pause between them."""
+
+    TEXT = "P alpha. [[slnc 200]] P beta. [[slnc 700]] Q gamma. [[slnc 200]] Q delta. [[slnc 700]] R epsilon."
+    SECOND = "S uno. [[slnc 700]] S dos."
+
+    def press(self, key, at=None):
+        return self.request({"cmd": key, "at": time.time() if at is None else at})
+
+    def twice(self, key):
+        now = time.time()
+        self.press(key, now)
+        return self.press(key, now + 0.2)
+
+    def test_twice_previous_from_the_middle_of_a_paragraph_goes_to_the_one_before(self):
+        self.enqueue("p", self.TEXT)
+        wait_for(self.say_log, "P alpha.")
+        self.press("next", time.time() - 4)  # P beta
+        self.press("next", time.time() - 3)  # Q gamma
+        self.press("next", time.time() - 2)  # Q delta, in the middle of the second paragraph
+        status = self.twice("previous")  # the paragraph before the one the listener is in
+        self.assertEqual(status["sentence"], 0)
+        wait_for_count(self.say_log, "P alpha.", 2, timeout=1.0)
+
+    def test_twice_previous_at_a_paragraphs_start_goes_to_the_one_before(self):
+        self.enqueue("p", self.TEXT)
+        wait_for(self.say_log, "P alpha.")
+        self.press("next", time.time() - 3)
+        self.press("next", time.time() - 2)  # Q gamma, the second paragraph's start
+        self.assertEqual(self.press("previous", time.time() - 1)["sentence"], 1)
+        self.assertEqual(self.press("next", time.time() - 1)["sentence"], 2)
+        status = self.twice("previous")
+        self.assertEqual(status["sentence"], 0)
+        wait_for_count(self.say_log, "P alpha.", 2, timeout=1.0)
+
+    def test_twice_next_goes_to_the_next_paragraphs_start(self):
+        self.enqueue("p", self.TEXT)
+        wait_for(self.say_log, "P alpha.")
+        status = self.twice("next")
+        self.assertEqual(status["sentence"], 2)
+        wait_for_count(self.say_log, "Q gamma.", 1, timeout=1.0)
+
+    def test_twice_previous_at_the_first_paragraph_steps_into_the_reply_before(self):
+        self.enqueue("a", self.TEXT)
+        self.enqueue("b", self.SECOND)
+        wait_for(self.say_log, "P alpha.")
+        self.request({"cmd": "reply_forward"})
+        wait_for(self.say_log, "S uno.")
+        status = self.twice("previous")
+        self.assertEqual((status["current"]["id"], status["sentence"], status["replaying"]), ("a", 4, True))
+        wait_for_count(self.say_log, "R epsilon.", 1, timeout=1.0)
 
 
 class ReviewFixesTest(ControllerCase):

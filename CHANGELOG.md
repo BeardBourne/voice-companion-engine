@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Previous and Next lose every timing rule but one
+
+- Previous is always the sentence before this one, wherever in the sentence the
+  listener is: no more "this sentence again" after two seconds, which made a
+  walk back change meaning under the finger. A sentence from its start is
+  Previous once and Next once.
+- Two quick presses of Previous move by a paragraph, not by a reply, and two of
+  Next likewise: the paragraph before or after, from its start, across replies.
+  A paragraph begins after the renderer's 700 ms pause (900 before a heading);
+  a text with none is one paragraph. Only the 0.25 s double press is timing.
+- The explicit `reply_back` and `reply_forward` commands are as they were, for
+  front ends that step by a reading.
+
 ### Two taps within a quarter second are one gesture
 
 - Pressing Previous or Next twice moves by a reply, and any two presses closer

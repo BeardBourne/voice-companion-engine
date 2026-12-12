@@ -205,13 +205,14 @@ With the media keys set up, the keyboard works too.
 |---|---|
 | Play/pause | Pause or play |
 | Play/pause, twice | Stop: end what plays and drop what waits |
-| Previous | Say the sentence again; just after its start, the one before it |
-| Previous, twice | This reading from its start; at its start, the reading before it |
+| Previous | The sentence before this one, wherever in it you are |
+| Previous, twice | The paragraph before this one, from its start; at the first, the reading before |
 | Next | Skip to the next sentence; with nothing newer, say where things stand |
-| Next, twice | Skip to the next reading |
+| Next, twice | Skip to the next paragraph; after the last, the next reading |
 
-One press moves by a sentence, two quick presses by a reading. A single press
-acts at once: it never waits to see whether a second one follows.
+One press moves by a sentence, two quick presses by a paragraph. There is no
+timing rule but the one that tells a double press: a single press acts at once.
+To hear a sentence again from its start, press Previous once and then Next once.
 
 Readings are a list: the final replies of a coding agent, and what `vc say` and
 the Quick Action read. The list is a plain playlist: the reading you go to plays,
