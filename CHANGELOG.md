@@ -10,8 +10,8 @@
 - The keys follow whatever sounds: with `vc keys --session` pinned, a different session that is
   playing (a ping, a reply, the app's selection read) is steered while it sounds, and the keys
   fall back to the pin once it is over.
-- A front end may name its own session in a `read` (`session`), and a takeover from another
-  session is announced in that session's voice ("VC on VC app.").
+- A front end may name its own session in a `read` (`session`), so its readings never land in an
+  agent's session. A takeover is not announced.
 
 ### Control-Option-R and Control-Option-V, for when another app owns the media keys
 

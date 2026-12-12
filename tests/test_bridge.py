@@ -558,11 +558,11 @@ class PlayKeyTest(BridgeCase):
 
 
 class FocusTest(BridgeCase):
-    """A front end that names its own session reads there, and a takeover is announced by name."""
+    """A front end that names its own session reads there, and the takeover is not announced."""
 
     SLEEP = "0.1"
 
-    def test_a_read_goes_to_the_front_ends_own_session_and_a_takeover_is_announced(self):
+    def test_a_read_goes_to_the_front_ends_own_session_and_nothing_announces_it(self):
         self.first_reading_of_another_front_end("other", "first", "A first reply.")
         front = self.start()
         front.send({"cmd": "hello", "client": "test"})
@@ -571,7 +571,8 @@ class FocusTest(BridgeCase):
         command["session"] = "vc-say"
         front.send(command)
         front.expect(spoke(0), spoke(1), FINISHED)
-        self.wait_spoken("VC focused on VC app.")
+        self.assertFalse([t for t in self.spoken() if "VC focused" in t or "フォーカス" in t],
+                         "the takeover was announced: %s" % self.spoken())
         history = support.request(self.dir, "vc-say", {"cmd": "history"})
         self.assertTrue(any(entry.get("status") == "played" for entry in history["history"]))
 
