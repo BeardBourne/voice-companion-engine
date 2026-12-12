@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Spanish says "este archivo" for a literal after its noun
+
+- "Edita el archivo `config.json`" was heard as "Edita el archivo esto". Spanish puts
+  the noun first, so the article before the noun becomes the matching demonstrative
+  and "esto" goes: "Edita este archivo", "Abre esta carpeta", "Revisa estos
+  archivos", "este archivo de configuración" (the noun phrase may be up to three
+  words). El, la, los and las give este, esta, estos and estas; the capital follows
+  the article's.
+- Through the contractions: "del `README.md`" is "de esto", "al `server.py`" is "a
+  esto"; an article with no noun before the literal gives way, as English's "the"
+  does. Without an article nothing changes ("Abre `config.json`" is still "Abre
+  esto"), since a bare noun's gender is not known.
+- One known cost: a feminine noun that takes "el" (el águila) would be shown as
+  "este águila"; rare in agent replies, and better than "el águila esto".
+
 ### A heading or quoted lead line is a sentence of its own
 
 - The keys step by sentences cut at stops; a line the renderer sets off with a long

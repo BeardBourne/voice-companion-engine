@@ -1846,6 +1846,36 @@ class SpanishRangeTest(unittest.TestCase):
             self.assertEqual(plain(render.render(source, "es")), source)
 
 
+class SpanishArticleTest(unittest.TestCase):
+    """Spanish puts the noun first: an article and its noun say the demonstrative, without "esto"."""
+
+    def say(self, source):
+        return plain(render.render(source, "es"))
+
+    def test_an_article_before_the_noun_turns_into_the_demonstrative(self):
+        cases = {
+            "Edita el archivo `config.json` y guarda.": "Edita este archivo y guarda.",
+            "Abre la carpeta `src/auth/`.": "Abre esta carpeta.",
+            "Revisa los archivos `a/` y `b/`.": "Revisa estos archivos.",
+            "Los datos están en el directorio `data/`.": "Los datos están en este directorio.",
+            "El archivo `app.yaml` cambia.": "Este archivo cambia.",  # a capital too
+            "Edita el archivo de configuración `app.yaml`.": "Edita este archivo de configuración.",
+            "Copia los datos de la carpeta `origen/`.": "Copia los datos de esta carpeta.",
+        }
+        for source, expected in cases.items():
+            self.assertEqual(self.say(source), expected, source)
+
+    def test_an_article_with_no_noun_gives_way_and_a_contraction_keeps_its_preposition(self):
+        self.assertEqual(self.say("Quita el `--force`."), "Quita esto.")
+        self.assertEqual(self.say("No cambia nada del `README.md`."), "No cambia nada de esto.")
+        self.assertEqual(self.say("Va al `server.py`."), "Va a esto.")
+
+    def test_without_an_article_nothing_changes_and_english_is_as_it_was(self):
+        self.assertEqual(self.say("Abre `config.json`."), "Abre esto.")
+        self.assertEqual(plain(render.render("Edit the `config.json` file.")), "Edit this file.")
+        self.assertEqual(plain(render.render("The `src/x.py` file is new.")), "This file is new.")
+
+
 class RunOfLiteralsSpanishTest(unittest.TestCase):
     """Pieces left out in a row are said once, and Spanish joins them with its own "and" and "or"."""
 
