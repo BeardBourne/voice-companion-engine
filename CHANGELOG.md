@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Two taps within a quarter second are one gesture
+
+- Pressing Previous or Next twice moves by a reply, and any two presses closer
+  than 0.45 s were taken as one gesture. A normal walking rhythm of taps is
+  often that close, so walking back a sentence at a time turned every second tap
+  into a reply jump, which felt like never reaching the paragraph before. The
+  window is 0.25 s now: a deliberate double tap still moves by a reply, and
+  walking-tempo taps each move a sentence (VC_DOUBLE_PRESS still overrides it).
+
 ### Spanish says a range of figures with "a"
 
 - "Tarda 3-5 minutos" was heard as "tres cinco minutos": the Spanish voice skips
