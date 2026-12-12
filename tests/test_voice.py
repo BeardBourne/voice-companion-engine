@@ -130,9 +130,9 @@ class LadderTest(unittest.TestCase):
         # The owner heard the old Kyoko as primitive (2026-12-12): with Kokoro installed its
         # Japanese (jf_alpha) is the default; without it, the ear's Mac choice stays.
         with machine():
-            with mock.patch("voice_companion.engines.installed", return_value=True):
+            with mock.patch("voice_companion.engines.usable", return_value=True):
                 self.assertEqual(voices.resolve_voice("auto", "ja"), "kokoro:jf_alpha")
-            with mock.patch("voice_companion.engines.installed", return_value=False):
+            with mock.patch("voice_companion.engines.usable", return_value=False):
                 self.assertEqual(voices.resolve_voice("auto", "ja"), "Kyoko (Japanese (Japan))")
             self.assertEqual(voices.describe("ja")[1], "")
             self.assertEqual(voices.fallback_voice("ja"), "Otoya (Enhanced)")
