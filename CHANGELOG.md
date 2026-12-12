@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A single change is enough for a hash
+
+A token of seven or more hex characters with both a letter and a figure is now
+left out in every language, as an address is: "Commit 820878f fixes it" says
+"this". There is no finer line to draw, because a short hash and a word joined
+to a number (ed25519, abc1234) have the same shape, and prose carries far more
+hashes.
+
 ### Japanese keeps the voice the ear chose
 
 The basic Kyoko is the voice Japanese gets, ahead of the Siri and Enhanced

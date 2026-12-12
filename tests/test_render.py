@@ -960,14 +960,18 @@ class LiteralTest(unittest.TestCase):
             "Revoke key-v1-AbC123xyz456DEF789ghi012 now.": "Revoke this now.",
             "Use AB12CD34EF56 here.": "Use this here.",
             "Done (see 8a00bb8).": "Done.",
+            "Commit 820878f adds the fix.": "Commit this adds the fix.",
+            "Use ed25519 now.": "Use this now.",
+            "The build abc1234 is wrong.": "The build this is wrong.",
         }
         for source, expected in cases.items():
             self.assertEqual(self.say(source), expected, source)
 
     def test_a_word_or_a_number_that_only_looks_like_a_hash_stays(self):
-        # Hex letters alone or figures alone, a word joined to a number (fewer than two changes between
-        # a letter and a figure), fewer than seven characters, a short or a plain long token, joined words.
-        for word in ("20261212", "deadbeef", "decade", "1080p", "sha256sum", "utf8mb4", "x86_64", "ed25519", "abc1234",
+        # Hex letters alone or figures alone, fewer than seven characters, a short or a plain long
+        # token, joined words. (A token that is all hex with both a letter and a figure is a
+        # hash's shape, so ed25519 and abc1234 are left out: see the test above.)
+        for word in ("20261212", "deadbeef", "decade", "1080p", "sha256sum", "utf8mb4", "x86_64",
                      "chacha20poly1305", "base64url", "python3", "a1b2c3", "0x1F", "face-2-face", "well-known",
                      "2026-12-12", "10-12", "GPT-4", "+1-555-123-4567", "x86_64-linux-gnu-gcc12-v3",
                      "a1b289a.txt", "docs-a1b289a"):
