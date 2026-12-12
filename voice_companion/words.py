@@ -73,8 +73,8 @@ def _read(theme, language):
 
 def _spoken(language):
     """The language asked for when its list is there; None when it is not (English is then said)."""
-    if not language or language == LANGUAGE:
-        return language or None
+    if not language:
+        return None
     try:
         _read(DEFAULT, language)
     except (OSError, ValueError):
