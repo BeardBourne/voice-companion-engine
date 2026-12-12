@@ -961,6 +961,7 @@ class LiteralTest(unittest.TestCase):
             "Use AB12CD34EF56 here.": "Use this here.",
             "Done (see 8a00bb8).": "Done.",
             "Commit 820878f adds the fix.": "Commit this adds the fix.",
+            "The files `config.json` and `package.json` are new.": "These files are new.",
             "Use ed25519 now.": "Use this now.",
             "The build abc1234 is wrong.": "This build is wrong.",
         }
