@@ -75,6 +75,39 @@ class TableTest(unittest.TestCase):
         self.assertAlmostEqual(engines.speed("kokoro", "fast"), 1.166, places=3)
 
 
+class ChunkTest(unittest.TestCase):
+    """Parts are made quick to hear; how long a part may be is the engine's own measure."""
+
+    CLAUSE = "the session check compared it again"
+
+    def clause(self, count):
+        return ", ".join([self.CLAUSE] * count) + "."
+
+    def test_a_longer_limit_makes_fewer_parts(self):
+        sentence = self.clause(12)
+        with_default = server._parts(sentence)
+        with_piper = server._parts(sentence, 400)
+        self.assertGreater(len(with_default), len(with_piper))
+
+    def test_a_tiny_part_rides_with_its_neighbour(self):
+        # Past the limit, the last clause is a fragment of two words: it is made with the
+        # clause before it instead of on its own.
+        sentence = self.clause(9) + " ok."
+        parts = server._parts(sentence)
+        self.assertTrue(parts[-1].endswith("ok."), parts)
+        self.assertGreater(server._spoken_length(parts[-1].rsplit(", the", 1)[0]), 0)
+        # A first fragment joins the part after it.
+        sentence = "ok, " + self.clause(9)
+        parts = server._parts(sentence)
+        self.assertTrue(parts[0].startswith("ok,"), parts)
+
+    def test_each_engine_says_how_long_a_part_may_be(self):
+        from voice_companion.engines import espeak, kokoro, piper_engine
+        self.assertEqual(piper_engine.Piper.phrase_chars, 400)
+        self.assertEqual(espeak.ESpeak.phrase_chars, 400)
+        self.assertEqual(kokoro.Kokoro.phrase_chars, 220)
+
+
 class PlanTest(unittest.TestCase):
     def test_a_short_pause_is_a_comma_and_a_long_one_splits_the_phrase(self):
         # A neural voice is never cut at a short pause (it sounds chopped): a comma stands there

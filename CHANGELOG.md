@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Each engine decides how long a part may be
+
+- Every engine cut a sentence past 220 characters at its clauses. Piper and
+  eSpeak NG make speech faster than they play, so their parts run to 400 now:
+  fewer cuts, fewer audible joins; Kokoro, the heaviest, keeps 220 so the first
+  words are heard sooner. A part under 40 characters rides with its neighbour
+  instead of costing a synthesis of its own.
+
 ### A short pause is a comma for a neural voice
 
 - The engine server dropped every pause under 400 ms for Piper and Kokoro, and

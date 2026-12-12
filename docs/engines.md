@@ -98,13 +98,17 @@ Three more things the server does for a neural voice:
   voices leave a quarter of a second. The server ends the phrase there and adds
   a short silence. A dash between two figures (3 – 5, a range), which the
   renderer leaves as it is, stays inside its phrase.
-- **A long sentence is made part by part.** Past about 220 characters it is
-  cut where a clause ends, so the first words are heard sooner and a newer
-  request never waits long for an old one: at a comma, a semicolon or a colon
-  with a space after it (12,500 stays whole), and at a full-width one (、，；：),
-  which Japanese and Chinese write with none. A Japanese, Chinese or Korean
-  character counts three, about the time it takes to say, and each part is
-  said as it was written.
+- **A long sentence is made part by part.** Past a length of its own it is cut
+  where a clause ends, so the first words are heard sooner and a newer request
+  never waits long for an old one: at a comma, a semicolon or a colon with a
+  space after it (12,500 stays whole), and at a full-width one (、，；：), which
+  Japanese and Chinese write with none. A Japanese, Chinese or Korean character
+  counts three, about the time it takes to say, and each part is said as it was
+  written. The length is each engine's own (`phrase_chars`): 400 for Piper and
+  eSpeak NG, which make speech faster than they play, and 220 for Kokoro, the
+  heaviest, where the sentence is cut sooner so the first words are heard. A
+  part under 40 characters rides with its neighbour rather than costing a
+  synthesis of its own.
 - **A cue is quieter.** A request may carry a volume from 0 to 1, and the
   server scales the samples by it when it plays them. The sound it keeps for a
   sentence is not changed, so the same sentence serves a cue and a loud reading.
