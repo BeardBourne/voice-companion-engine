@@ -58,7 +58,9 @@ and a figure at least four times (the id of a call, a key).
 | Commit a1b289a adds it. (in the prose) | Commit this adds it. |
 
 Pieces that are left out and stand in a row, with nothing between them but spaces,
-commas, "and" or "or", are said once, as "these". The word right before gives way
+commas or the language's own joining words — "and" and "or" in English, y, e, o, u in
+Spanish, と, や, か in Japanese, 和, 与, 或 in Chinese, et, ou in French and so on —
+are said once, as "these" (in the language's word for it). The word right before gives way
 when "this" does its work (the, a, an, this, that, these, those, my, your, our,
 its, their): "Edit the `config.json` file" is "Edit this file", with the short
 pause after "this" or after the comma that follows. No noun is guessed: "The file

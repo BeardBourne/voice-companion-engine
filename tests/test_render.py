@@ -1827,6 +1827,19 @@ class TildeTest(unittest.TestCase):
         self.assertEqual(self.say("〜5秒", "ja"), "〜5秒。")
 
 
+class RunOfLiteralsSpanishTest(unittest.TestCase):
+    """Pieces left out in a row are said once, and Spanish joins them with its own "and" and "or"."""
+
+    def test_pieces_joined_by_comma_y_or_o_are_said_once(self):
+        self.assertEqual(render.render("Revisa `src/auth/`, `tests/` y `docs/` antes de subir.", "es"),
+                         "Revisa estos [[slnc 300]] antes de subir.")
+        self.assertEqual(render.render("Borré `x/` e `y/`.", "es"), "Borré estos.")
+        self.assertEqual(render.render("Está en `a/` o `b/`.", "es"), "Está en estos.")
+
+    def test_a_joining_word_inside_a_word_joins_nothing(self):
+        self.assertEqual(render.render("Mira la playa y `x/`.", "es"), "Mira la playa y esto.")
+
+
 class SpanishNumbersTest(unittest.TestCase):
     """Spanish writes the decimal with a comma, and says percent and units after a figure in words."""
 

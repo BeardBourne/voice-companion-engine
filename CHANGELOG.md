@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Words of other languages join a run of literals
+
+- Several literals left out in a row ("`src/`, `tests/` y `docs/`") are said once as
+  "these", as in English; joining words of other languages now count too: y, e, o, u
+  (Spanish), et, ou (French), und, oder (German), e, ou (Portuguese), e, o (Italian),
+  と, や, か (Japanese), 和, 与, 或 (Chinese, 與 in Traditional), 와, 과, 또는 (Korean).
+  Before, "Revisa `src/`, `tests/` y `docs/`" was heard as "estos y esto".
+- A joining word inside a word joins nothing ("playa y `x/`" is "playa y esto").
+
 ### A speed for one language
 
 - `vc config rate.es 140` says Spanish readings at 140 words a minute while

@@ -406,6 +406,12 @@ class LiteralInOtherLanguagesTest(unittest.TestCase):
 
     # One test for each line of the readings that were agreed.
 
+    def test_pieces_joined_by_the_languages_own_word_are_said_once(self):
+        self.assertEqual(render.render("`a/` と `b/` を確認してください。", "ja"),
+                         "これら [[slnc 300]] を確認してください。")
+        self.assertEqual(render.render("打开 `a/` 和 `b/` 就行了。", "zh"),
+                         "打开 这些 [[slnc 300]] 就行了。")
+
     def test_japanese_a_path(self):
         out = render.render("設定を開いて、`src/auth/session.py` を編集します。", "ja")
         self.assertEqual(plain(out), "設定を開いて、 これ を編集します。")
