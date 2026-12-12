@@ -566,6 +566,15 @@ class QueuePolicyTest(ControllerCase):
         with open(os.path.join(self.home_dir, "control", "test.media.json"), encoding="utf-8") as handle:
             return json.load(handle)
 
+    def test_the_record_says_how_many_replies_wait_behind_the_reading(self):
+        self.enqueue("a", "Playing now. It is long enough.")
+        wait_for(self.say_log, "Playing now")
+        self.assertEqual(self.media_state()["waiting"], 0)
+        self.enqueue("b", "An update that waits.", "update")
+        self.assertEqual(self.media_state()["waiting"], 1)
+        wait_for(self.say_log, "An update that waits.")
+        self.assertEqual(self.media_state()["waiting"], 0)
+
     def test_now_playing_title_can_be_withheld(self):
         self.enqueue("a", "A sentence for the title. And more.")
         wait_for(self.say_log, "A sentence for the title.")
