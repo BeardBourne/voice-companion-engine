@@ -1276,6 +1276,15 @@ class ReadingTest(unittest.TestCase):
         # The beat before each cue (1 and 4), and the silence after the first one, which leads the sentence at 2.
         self.assertEqual(reading.leads, {1: 300, 2: 700, 4: 300})
 
+    def test_a_long_pause_the_renderer_wrote_begins_a_sentence_too(self):
+        # A heading without a stop, or a quoted lead line, is a step of its own, not glued to
+        # the sentence after it: the 450 ms silence marks where it begins.
+        reading = self.make([], text="Detail [[slnc 450]] The first sentence. [[slnc 200]] "
+                                     "A second one [[slnc 450]] One tap of Previous, [[slnc 400]] always the sentence before.")
+        self.assertEqual(reading.chunks, ["Detail", "[[slnc 450]] The first sentence.",
+                                          "[[slnc 200]] A second one",
+                                          "[[slnc 450]] One tap of Previous, [[slnc 400]] always the sentence before."])
+
     def test_a_cue_before_the_first_sentence_belongs_to_none(self):
         reading = self.make([{"text": "Brief.", "cue": True}, {"text": "One. Two."}])
         self.assertEqual((reading.stops, reading.numbers, reading.leads), ([1, 2], [-1, 0, 1], {}))

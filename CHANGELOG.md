@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A heading or quoted lead line is a sentence of its own
+
+- The keys step by sentences cut at stops; a line the renderer sets off with a long
+  silence but writes without a stop, such as a heading or a quoted lead line, was
+  glued to the sentence after it and stepped over in one. A pause of 450 ms or more
+  (between list items, quoted lines, paragraphs, before headings) now begins a
+  sentence too, so every bullet and every heading is its own step.
+
 ### Previous and Next lose every timing rule but one
 
 - Previous is always the sentence before this one, wherever in the sentence the
