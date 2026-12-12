@@ -16,6 +16,7 @@ sentence until the test lets the voice go on: what is cut and what follows never
 fast the test is. A voice spoken through one stream is tested in StreamCutTest with a stand-in
 stream that holds its sentences the same way.
 """
+import json
 import os
 import signal
 import subprocess
@@ -175,6 +176,21 @@ class CutTest(PriorityCase):
         answer = self.add("m", "An old update.", "mid")
         self.assertEqual((answer["ok"], answer["added"], answer["error"]), (False, False, "unknown kind: mid"))
         self.assertEqual(self.request({"cmd": "status"})["history"], 0)
+
+
+class SpeedPerLanguageTest(PriorityCase):
+    def test_a_reading_said_at_the_setting_takes_its_languages_speed(self):
+        # `vc config rate.es 140`: Spanish is said at 140 while the setting is 204. A reading a
+        # front end gives a speed of its own keeps it.
+        with open(os.path.join(self.home_dir, "config.json"), "w", encoding="utf-8") as handle:
+            json.dump({"rate": 204, "rates": {"es": 120}}, handle)
+        self.request({"cmd": "enqueue", "text": "Hola.", "reading_id": "es-1", "voice": "Test Voice",
+                      "rate": 204, "kind": "final", "language": "es"})
+        self.request({"cmd": "enqueue", "text": "Hola otra vez.", "reading_id": "es-2", "voice": "Test Voice",
+                      "rate": 150, "kind": "final", "language": "es"})
+        self.quiet()
+        self.assertEqual(self.rate_of("Hola."), "120")
+        self.assertEqual(self.rate_of("Hola otra vez."), "150")
 
 
 class PromptTest(PriorityCase):
@@ -886,6 +902,7 @@ class HushTest(PriorityCase):
 
 
 FAKE_STREAM = """import json
+import json
 import os
 import signal
 import sys

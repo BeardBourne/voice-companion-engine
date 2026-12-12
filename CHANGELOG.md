@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### A speed for one language
+
+- `vc config rate.es 140` says Spanish readings at 140 words a minute while
+  every other language keeps `rate`. `vc config` lists the speeds set, and
+  setting one back to `rate`'s own speed removes its line. For a listener who is
+  learning a language and cannot yet follow it at the setting's speed.
+- A reading is said at its language's speed when its front end asks for the
+  setting's speed; a speed a front end gives of its own (the reader app's, a
+  command's) is kept. The language of the reading decides, so Spanish texts
+  and their labels all slow down together.
+- The speeds are checked like `rate`: a whole number from 90 to 400; anything
+  else is left out when the settings are read.
+
 ### A second Spanish voice: Sharvard
 
 - Piper offers Sharvard (es_ES-sharvard-medium, a female voice, the Harvard

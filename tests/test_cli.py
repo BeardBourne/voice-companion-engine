@@ -189,6 +189,17 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.vc("config", "voice.en", "auto").stdout.strip(), "voice.en=auto")
         self.assertEqual(self.config()["voices"], {})
 
+    def test_a_speed_for_one_language(self):
+        done = self.vc("config", "rate.es", "140")
+        self.assertEqual(done.stdout.strip(), "rate.es=140")
+        self.assertEqual(self.config()["rates"], {"es": 140})
+        self.assertIn("rate.es=140", self.vc("config").stdout)
+        self.assertEqual(self.vc("config", "rate.es").stdout.strip(), "rate.es=140")
+        self.assertEqual(self.vc("config", "rate.es", "10").returncode, 1)
+        self.assertEqual(self.vc("config", "rate.japanese!", "140").returncode, 1)
+        self.assertEqual(self.vc("config", "rate.es", "204").stdout.strip(), "rate.es=204")
+        self.assertEqual(self.config()["rates"], {})  # the setting's own speed: no line of its own
+
     def test_the_voice_of_other_sessions(self):
         shown = self.vc("voice", "others")
         self.assertEqual(shown.returncode, 0, shown.stdout)

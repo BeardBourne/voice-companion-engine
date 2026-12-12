@@ -150,6 +150,27 @@ class SharedSettingsTest(HomeCase):
         self.assertEqual((config["summary"], config["summary_min_chars"], config["future"]), (False, 500, [1, 2]))
         self.assertEqual(config["voices"], {"ja": "Kyoko"})
 
+    def test_a_speed_for_one_language_is_a_whole_number_in_the_range(self):
+        with open(os.path.join(self.home, "config.json"), "w", encoding="utf-8") as handle:
+            handle.write('{"rate": 204, "rates": {"es": 140, "ja": "fast", "zh": 5000, "es-MX": 120.9}}')
+        out = json.loads(self.py(
+            "import json\n"
+            "from voice_companion import state\n"
+            "print(json.dumps(state.load_config()['rates']))"))
+        # A number out of the range is brought into it, a speed that is no number reads as none,
+        # and a tag of its own is kept as written (voices.reading_rate picks the base language first).
+        self.assertEqual(out, {"es": 140, "zh": 400, "es-MX": 120})
+
+    def test_the_speed_of_a_reading_is_its_languages_when_one_is_set(self):
+        out = json.loads(self.py(
+            "import json\n"
+            "from voice_companion import voices\n"
+            "config = {'rate': 204, 'rates': {'es': 120, 'zh-Hant': 110}}\n"
+            "print(json.dumps([voices.reading_rate(config, 'es'), voices.reading_rate(config, 'es-MX'),\n"
+            "                  voices.reading_rate(config, 'zh-Hant'), voices.reading_rate(config, 'ja'),\n"
+            "                  voices.reading_rate({'rate': 204}, 'es')]))"))
+        self.assertEqual(out, [120, 120, 110, 204, 204])
+
     def test_saving_one_setting_does_not_freeze_the_defaults_of_the_others(self):
         self.py("from voice_companion import state\nstate.save_config({'rate': 210})")
         self.assertEqual(self.config(), {"rate": 210})

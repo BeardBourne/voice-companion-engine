@@ -313,6 +313,7 @@ such as turning the media keys off.
 | `voice.LANG` | auto | A voice for one language, for example `voice.ja` |
 | `others-voice` | auto | The voice of the lines of other sessions, as `vc voice others` sets it; `auto` is the same voice |
 | `rate` | 204 | Words per minute, 90 to 400 |
+| `rate.LANG` | — | A speed for one language, for example `rate.es` 140; setting it to `rate`'s own speed removes the line |
 | `languages` | on | Read each text with a voice of its own language |
 | `media-keys` | on | The media keys control playback |
 | `now-playing-title` | on | macOS Now Playing shows the first sentence being read |
