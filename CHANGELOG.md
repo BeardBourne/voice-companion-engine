@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Japanese, Chinese and Spanish word lists
+
+- Everything Voice Companion says of its own comes from one word list per
+  language, of which only the English one existed. The default theme now
+  carries `ja.json`, `zh.json` and `es.json` with the same keys as the English
+  list, translated: the prompt and step lines, the pings, where things stand,
+  the first-run line, the durations and the rest. A front end does not pass a
+  language to the list yet, so the files are data for it and nothing said
+  changes.
+- Japanese is written in です・ます form, Chinese in standard Simplified
+  Chinese, and Spanish without addressing the listener. Counts use each
+  language's forms (3個, 3个, tres), and every field of the English lines
+  stands in the same order.
+- The wording is new and has no native speaker behind it yet: it should be
+  checked by one before it is trusted.
+
 ### Piper learns a Spanish voice, Davefx
 
 - Piper spoke English only. The table now holds es_ES-davefx-medium, a Spanish

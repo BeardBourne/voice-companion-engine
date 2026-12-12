@@ -24,8 +24,13 @@ words.say("prompt.approval", action="stop the old controller")
 - `words.number(2)` is "two", from the `number.` lines; a count the list has no word
   for is said in figures.
 
-Only the default theme exists, and only in English: other languages keep their
-words in `languages.py` and `cues.py` for now. A theme is a file of its own,
+The default theme has a word list for Japanese, Simplified Chinese and Spanish
+too: `ja.json`, `zh.json` and `es.json` hold the same keys as the English one,
+translated. A front end does not pass a language to the list yet, so the
+English lines are the ones said; the other files are data for that. Their
+wording is new and has no native speaker behind it yet: it should be checked
+by one before it is trusted. The renderer's and the cues' words for those
+languages still live in `languages.py` and `cues.py`. A theme is a file of its own,
 `themes/<theme>/<language>.json`, that holds only the lines it changes. A line it
 leaves out, and a line of its own that does not fit (a field the caller does not
 give, a brace out of place), is the default's. A theme cannot add a key.

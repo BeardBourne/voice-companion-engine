@@ -243,6 +243,28 @@ class SameEnglishTest(unittest.TestCase):
                          "Table on screen. Pause if you want to look.")
 
 
+class LanguageListTest(unittest.TestCase):
+    """Japanese, Chinese and Spanish have a word list of their own: the same keys as English, the same fields."""
+
+    def test_each_language_holds_every_key_with_the_same_fields(self):
+        english = words.keys()
+        for language in ("ja", "zh", "es"):
+            self.assertEqual(words.keys(language), english, language)
+            for key in english:
+                line = words.lines(language=language)[key]
+                self.assertEqual(words.fields(key, language), words.fields(key), (language, key))
+                self.assertNotIn("[[", line, (language, key))
+                self.assertNotRegex(line, r"[\x00-\x1f\x7f-\x9f]", (language, key))
+
+    def test_each_line_fills_with_its_fields(self):
+        for language in ("ja", "zh", "es"):
+            for key in words.keys():
+                said = words._fill(words.lines(language=language)[key], sample(key))
+                self.assertNotRegex(said, r"[{}]", (language, key))
+                for value in sample(key).values():
+                    self.assertIn(value, said.lower(), (language, key))
+
+
 class ThemeTest(unittest.TestCase):
     """A theme is a file of its own that holds the lines it changes; the rest is the default's."""
 
