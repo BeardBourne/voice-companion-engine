@@ -139,6 +139,7 @@ as they stand; otherwise it says the line without the field.
 | `step.command` | {action}. | the agent runs a command; `action` is the agent's own description of it, in the "-ing" form in English: "Running the tests." |
 | `step.command_plain` | Running a command. | the same, when the command has no description that can be said |
 | `step.task` | {task}. | a step of the agent's task list starts; `task` is its words in the present form: "Checking the queue rules." |
+| `focus.session` | The voice moved to a session: "VC focused on {name}." |
 | `step.web_search` | Searching the web for {query}. | a web search; `query` is what it searches for |
 | `step.web_search_plain` | Searching the web. | the same, when the query cannot be said |
 | `step.helper_starts` | A helper starts: {task}. | a helper agent starts; `task` is its description |

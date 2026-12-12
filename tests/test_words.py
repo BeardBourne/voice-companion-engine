@@ -46,6 +46,7 @@ FIELDS = {
     "step.helper_starts": ["task"],
     "step.command": ["action"],
     "step.task": ["task"],
+    "focus.session": ["name"],
 }
 
 # What the renderer said itself in English before its words moved to the list, as it was.
