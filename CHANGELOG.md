@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Japanese keeps the voice the ear chose
+
+The basic Kyoko is the voice Japanese gets, ahead of the Siri and Enhanced
+voices the ladder rates higher: by the owner's ear (2026-12-12) both say
+English words — install, issue, cache — far less clearly, and agent replies
+are full of them. Nothing suggests a 'better' Japanese voice any more, and the
+fallback after a failure is a different voice again.
+
 ### The Spanish of a test sentence is recognised as Spanish
 
 - "Ejecuta `make test` y abre `config.json` antes de subir." was read by an

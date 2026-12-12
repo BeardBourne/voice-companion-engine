@@ -61,10 +61,18 @@ class LadderTest(unittest.TestCase):
             self.assertTrue(voices.siri_available("zh"))
 
     def test_without_siri_the_best_quality_wins_and_say_speaks_it(self):
-        with machine():
-            self.assertEqual(voices.resolve_voice("auto", "ja"), "Otoya (Enhanced)")
-            self.assertFalse(voices.siri_available("ja"))
-            self.assertEqual(voices.speech_command("auto", 204, "ja")[0], voices.SAY)
+        # Korean, because Japanese keeps the basic Kyoko whatever its quality
+        # (see test_japanese_keeps_the_voice_the_ear_chose).
+        korean = (
+            V("com.apple.voice.compact.ko-KR.Yuna", "Yuna", "ko-KR", 1, False),
+            V("com.apple.voice.premium.ko-KR.Sora", "Sora", "ko-KR", 3, False),
+        )
+        table = dict(SAY_TABLE)
+        table["sora (premium)"] = ("Sora (Premium)", "ko-KR")
+        with machine(installed=korean, say=table):
+            self.assertEqual(voices.resolve_voice("auto", "ko"), "Sora (Premium)")
+            self.assertFalse(voices.siri_available("ko"))
+            self.assertEqual(voices.speech_command("auto", 204, "ko")[0], voices.SAY)
 
     def test_traditional_chinese_prefers_its_own_region(self):
         with machine():
@@ -87,7 +95,7 @@ class LadderTest(unittest.TestCase):
         with machine():
             samantha = "Samantha (English (US))"
             self.assertEqual(voices.resolve_voice(samantha, "en"), samantha)
-            self.assertEqual(voices.resolve_voice(samantha, "ja"), "Otoya (Enhanced)")
+            self.assertEqual(voices.resolve_voice(samantha, "ja"), "Kyoko (Japanese (Japan))")
 
     def test_a_voice_chosen_for_one_language_wins_there(self):
         with machine():
@@ -117,6 +125,15 @@ class LadderTest(unittest.TestCase):
             self.assertIn("basic", label)
             self.assertIn("would sound better", hint)
             self.assertEqual(voices.describe("sw")[0], None)
+
+    def test_japanese_keeps_the_voice_the_ear_chose(self):
+        # Siri and Enhanced rate higher, but say English words far less clearly;
+        # by ear the basic Kyoko reads agent replies best, so nothing suggests
+        # a "better" voice, and the fallback is a different voice again.
+        with machine():
+            self.assertEqual(voices.resolve_voice("auto", "ja"), "Kyoko (Japanese (Japan))")
+            self.assertEqual(voices.describe("ja")[1], "")
+            self.assertEqual(voices.fallback_voice("ja"), "Otoya (Enhanced)")
 
     def test_novelty_voices_are_never_chosen(self):
         with machine(installed=(), say={"zarvox": ("Zarvox", "en-US")}):
@@ -164,10 +181,10 @@ class ChosenVoiceTest(unittest.TestCase):
     def test_a_voice_for_a_language_must_be_able_to_read_it(self):
         with machine():
             wrong = {"ja": "Samantha (English (US))"}
-            self.assertEqual(voices.resolve_voice("auto", "ja", wrong), "Otoya (Enhanced)")
+            self.assertEqual(voices.resolve_voice("auto", "ja", wrong), "Kyoko (Japanese (Japan))")
             right = {"ja": "Kyoko (Japanese (Japan))"}
             self.assertEqual(voices.resolve_voice("auto", "ja", right), "Kyoko (Japanese (Japan))")
-            self.assertEqual(voices.resolve_voice("auto", "ja", {"ja": "auto"}), "Otoya (Enhanced)")
+            self.assertEqual(voices.resolve_voice("auto", "ja", {"ja": "auto"}), "Kyoko (Japanese (Japan))")
 
     def test_setting_a_voice_for_the_wrong_language_is_refused(self):
         with machine():
@@ -185,7 +202,7 @@ class ChosenVoiceTest(unittest.TestCase):
             # `say` takes "Kyoko" for "Kyoko (Japanese (Japan))", and so do we.
             self.assertEqual(voices.resolve_voice("Kyoko", "ja"), "Kyoko (Japanese (Japan))")
             self.assertEqual(voices.resolve_voice("samantha", "en"), "Samantha (English (US))")
-            self.assertEqual(voices.resolve_voice("Samantha", "ja"), "Otoya (Enhanced)")
+            self.assertEqual(voices.resolve_voice("Samantha", "ja"), "Kyoko (Japanese (Japan))")
             self.assertEqual(voices.check_voice("Kyoko", "ja"), (True, ""))
             self.assertFalse(voices.check_voice("Kyoko", "en")[0])
             # A name that exists for several languages reads each of them.
