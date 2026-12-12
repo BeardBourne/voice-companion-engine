@@ -406,6 +406,15 @@ class LiteralInOtherLanguagesTest(unittest.TestCase):
 
     # One test for each line of the readings that were agreed.
 
+    def test_a_place_or_a_number_after_the_placeholder(self):
+        cases = {
+            ("`config.json` を開いてください。", "ja"): "これ を開いてください。",
+            ("`src/` 内のファイルはそのままです。", "ja"): "ここのファイルはそのままです。",
+            ("`src/` の中のファイルを確認しました。", "ja"): "この中のファイルを確認しました。",
+        }
+        for (source, language), expected in cases.items():
+            self.assertEqual(plain(render.render(source, language)), expected, (source, language))
+
     def test_pieces_joined_by_the_languages_own_word_are_said_once(self):
         self.assertEqual(render.render("`a/` と `b/` を確認してください。", "ja"),
                          "これら [[slnc 300]] を確認してください。")

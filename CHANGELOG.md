@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### A place or a number after a Chinese placeholder, and ここの in Japanese
+
+- A battery of a dozen Chinese and eight Japanese sentences with paths and
+  flags in every position found these: a place right after a placeholder is
+  "here" (这个里 is 这里, 里面 is 这里面, 中 is 这里); a number of them is 这 plus
+  the number (这些两 个目录 is 这两个目录); the spaces a Latin literal leaves
+  between Chinese characters go; and in Japanese これ内の / これの中の are ここの /
+  この中の.
+- The 这 rule of the morning stays: a "这" phrase after a placeholder takes its
+  place (these two are one rule family: a placeholder gives way to the phrase
+  that already points).
+
 ### Chinese says "这两个地方", not "这些，这两个地方"
 
 - A run of left-out pieces is said 这些, and an agent often follows it with a

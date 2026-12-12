@@ -977,8 +977,8 @@ class LiteralTest(unittest.TestCase):
 
     def test_a_hash_is_left_out_in_every_language_as_an_address_is(self):
         cases = {
-            ("提交 a1b289a 修复了问题。", "zh"): "提交 这个 修复了问题。",
-            ("提交a1b289a修复了问题。", "zh"): "提交 这个 修复了问题。",
+            ("提交 a1b289a 修复了问题。", "zh"): "提交这个 修复了问题。",
+            ("提交a1b289a修复了问题。", "zh"): "提交这个 修复了问题。",
             ("コミット a1b289a で直しました。", "ja"): "コミット これ で直しました。",
             ("El commit a1b289a lo arregla.", "es"): "Este commit lo arregla.",
             ("Коммит a1b289a всё исправил.", "ru"): "Коммит всё исправил.",
@@ -1910,6 +1910,11 @@ class ChinesePlaceholderTest(unittest.TestCase):
             "改动在 `src/auth/session.py` 和 `tests/` 这两个地方。": "改动在这两个地方。",
             "文件在 `config.json` 这个目录里。": "文件在这个目录里。",
             "把它放在 `a/` 这里。": "把它放在这里。",
+            "`src/` 里的文件不要动。": "这里的文件不要动。",
+            "把结果放到 `out/` 里面。": "把结果放到这里面。",
+            "这个问题在 `session.py` 中就出现了。": "这个问题在这里就出现了。",
+            "`a/` 和 `b/` 两个目录都要改。": "这两个目录都要改。",
+            "`x/`、`y/` 和 `z/` 三个文件都删了。": "这三个文件都删了。",
         }
         for source, expected in cases.items():
             self.assertEqual(plain(render.render(source, "zh")), expected, source)
