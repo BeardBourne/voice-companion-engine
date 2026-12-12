@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Control-Option-R and Control-Option-V, for when another app owns the media keys
+
+The owner's report: after music or a video played, the media Play key goes to that app, not
+to Voice Companion, so a reading could not be started or paused from the keyboard.
+
+- The Now Playing helper also registers two Carbon hot keys on its own application: Control-
+  Option-R runs exactly what Play/pause runs through the helper (one press pauses, continues
+  or starts a reading, two quick presses stop), and Control-Option-V turns the whole engine
+  off and on again. They reach Voice Companion whatever macOS made Now Playing.
+- A shortcut another program already holds is left with that program and the other is still
+  registered; the helper's log names which took.
+- The double press window is the media helper's (0.45 s), shared with the media key.
+
 ### The demonstrative takes the noun, in every language
 
 Where a noun stands beside a left-out literal, the language's demonstrative

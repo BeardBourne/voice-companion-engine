@@ -26,6 +26,8 @@ spoken    The fix is in this. It took 350 milliseconds, down from 1.2 seconds.
 - A voice of the right language for each text, found by looking at the text.
 - Play, pause, stop, previous and next, from the media keys of your
   keyboard or from the command. Next, with nothing newer, says where things stand.
+- Control-Option-R and Control-Option-V, which reach Voice Companion even when another app
+  owns the media keys: the first is Play with its double press to stop, the second the switch.
 - Speech that stops while a program records from your microphone.
 - An optional neural voice, Kokoro, that runs on your Mac or on your Linux machine.
 - A speak tool, `vc mcp`, that an agent calls when it is asked to, as the plugin's
@@ -200,6 +202,10 @@ command, or a command with words it does not take, gets one line that points to
 `vc help`.
 
 With the media keys set up, the keyboard works too.
+
+Two shortcuts do not depend on which app macOS gave the media keys to: **Control-Option-R**
+does exactly what Play/pause does (a press pauses, continues or starts a reading; two quick
+presses stop), and **Control-Option-V** turns the whole engine off and on again.
 
 | Media key | What it does |
 |---|---|
