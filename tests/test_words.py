@@ -344,5 +344,26 @@ class ThemeTest(unittest.TestCase):
             words.say("prompt.plan")
 
 
+class AnotherLanguageTest(unittest.TestCase):
+    def test_a_language_with_a_file_says_its_lines(self):
+        from voice_companion import words
+        self.assertEqual(words.say("prompt.question", language="ja", question="名前は？"), "質問です。名前は？")
+        self.assertEqual(words.say("prompt.question", language="es", question="¿Nombre?"), "Pregunta: ¿Nombre?")
+        self.assertEqual(words.number(3, language="ja"), "3")
+
+    def test_a_language_without_a_file_says_english(self):
+        from voice_companion import words
+        self.assertEqual(words.say("prompt.question", language="ru", question="Name?"),
+                         words.say("prompt.question", question="Name?"))
+
+    def test_the_module_language_switches_every_line(self):
+        from voice_companion import words
+        try:
+            words.LANGUAGE = "zh"
+            self.assertEqual(words.say("prompt.question", question="名字？"), "问题：名字？")
+        finally:
+            words.LANGUAGE = "en"
+
+
 if __name__ == "__main__":
     unittest.main()
