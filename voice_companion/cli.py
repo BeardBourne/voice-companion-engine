@@ -10,7 +10,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 
 STARTED = time.time()  # as close as this program gets to the moment a key was pressed
@@ -1079,15 +1078,20 @@ def setup_quick_action(args):
 
 READER_URL = "https://github.com/BeardBourne/voice-companion-desktop-app"
 READER_CLONE_SECONDS = 300  # the longest the download of the app's repository may take
+READER_FOLDER = "reader-app"  # under the home folder: where the app's repository is kept (see setup_reader)
 
 
 def setup_reader(args):
-    """Install the Mac app that reads what you select: fetch its repository to a temporary folder and run its install.sh.
+    """Install the Mac app that reads what you select: fetch its repository to a folder of its own, run its install.sh.
 
-    The repository is private for now, so the clone uses the user's own git access and never asks for a
-    password. install.sh gets `--yes` (it asks nothing), and `--app-dir` and `--no-launch` when they were
-    given; VC_HOME is as it is. Its exit status is ours: 0 done, 1 failed. An option the command line does not
-    take is refused before this runs, with status 1, so install.sh never gets one.
+    The repository is kept in READER_FOLDER under the home folder, and replaced on each run, not fetched to a
+    temporary folder: what install.sh prints afterwards, `git pull` and `./install.sh` to update the app and
+    `./uninstall.sh` to remove it, is about the folder it ran in, and must name one that is still there. A fetch
+    that fails leaves the copy there was. The repository is private for now, so the clone uses the user's own
+    git access and never asks for a password. install.sh gets `--yes` (it asks nothing), and `--app-dir` and
+    `--no-launch` when they were given; VC_HOME is as it is. Its exit status is ours: 0 done, 1 failed.
+    An option the command line does not take is refused before this runs, with status 1, so install.sh
+    never gets one.
     """
     if sys.platform != "darwin":
         print("The reader app is for the Mac, so `%s` does nothing here." % as_typed("setup reader"))
@@ -1101,24 +1105,36 @@ def setup_reader(args):
         options += ["--app-dir", os.path.abspath(os.path.expanduser(args.app_dir))]  # install.sh runs in another folder
     if args.no_launch:
         options.append("--no-launch")
+    folder = os.path.join(vc_state.VC_HOME, READER_FOLDER)
     if args.dry_run:
-        print("Would fetch %s into a temporary folder and run: sh install.sh %s" % (READER_URL, " ".join(options)))
+        print("Would fetch %s into %s and run: sh install.sh %s" % (READER_URL, folder, " ".join(options)))
         return 0
-    with tempfile.TemporaryDirectory(prefix="vc-reader-") as folder:
-        clone = os.path.join(folder, "reader")
-        try:
-            fetched = subprocess.run(
-                ["git", "clone", "--quiet", "--depth", "1", READER_URL, clone], stdin=subprocess.DEVNULL,
-                env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), timeout=READER_CLONE_SECONDS).returncode == 0
-        except OSError:
-            print("Fetching the reader app needs git, which was not found.")
-            return 1
-        except subprocess.TimeoutExpired:
-            fetched = False
-        if not fetched or not os.path.isfile(os.path.join(clone, "install.sh")):
-            print("The reader app could not be fetched: access to its repository, %s, is needed." % READER_URL)
-            return 1
-        status = subprocess.run(["sh", "install.sh"] + options, cwd=clone).returncode
+    fresh = folder + ".new"  # fetched beside the copy there was, which goes only when this one is whole
+    shutil.rmtree(fresh, ignore_errors=True)
+    try:
+        fetched = subprocess.run(
+            ["git", "clone", "--quiet", "--depth", "1", READER_URL, fresh], stdin=subprocess.DEVNULL,
+            env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), timeout=READER_CLONE_SECONDS).returncode == 0
+    except OSError:
+        print("Fetching the reader app needs git, which was not found.")
+        return 1
+    except subprocess.TimeoutExpired:
+        fetched = False
+    if not fetched or not os.path.isfile(os.path.join(fresh, "install.sh")):
+        shutil.rmtree(fresh, ignore_errors=True)
+        print("The reader app could not be fetched: access to its repository, %s, is needed." % READER_URL)
+        return 1
+    try:
+        shutil.rmtree(folder, ignore_errors=True)
+        os.replace(fresh, folder)
+    except OSError as error:
+        shutil.rmtree(fresh, ignore_errors=True)
+        print("The reader app could not be put in %s: %s" % (folder, error.strerror or error))
+        return 1
+    status = subprocess.run(["sh", "install.sh"] + options, cwd=folder).returncode
+    if status == 0:
+        print("The app's repository is kept in %s: update the app with `git pull` and `./install.sh` there, "
+              "remove it with `./uninstall.sh`." % folder)
     return status if status >= 0 else 1  # a script that a signal ended has failed
 
 

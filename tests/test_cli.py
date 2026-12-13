@@ -1094,9 +1094,15 @@ class SetupReaderTest(unittest.TestCase):
     """`vc setup reader` fetches the app's repository and runs its install.sh.
 
     Git and install.sh are stand-ins here, and the platform is whatever a test says: nothing is cloned or installed.
+    The home folder, where the app's repository is kept, is a folder of the test.
     """
 
     def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = os.path.join(tmp.name, "home")
+        self.folder = os.path.join(self.home, "reader-app")  # where the repository is kept
+        self.fetches = 0  # how many repositories were fetched: the file `fetch` in each says which it is
         self.calls = []  # (argv, keywords) of every process it started
         self.clone_status = 0
         self.script_status = 0
@@ -1106,6 +1112,7 @@ class SetupReaderTest(unittest.TestCase):
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
         stack.enter_context(mock.patch.object(vc_cli, "sys", self.platform))
+        stack.enter_context(mock.patch.object(vc_cli.vc_state, "VC_HOME", self.home))
         stack.enter_context(mock.patch.object(vc_cli.subprocess, "run", side_effect=self.fake_run))
 
     def fake_run(self, argv, **keywords):
@@ -1114,12 +1121,23 @@ class SetupReaderTest(unittest.TestCase):
             if self.problem is not None:
                 raise self.problem
             if self.clone_status == 0:
+                self.fetches += 1
                 os.makedirs(argv[-1])
+                with open(os.path.join(argv[-1], "fetch"), "w", encoding="utf-8") as handle:
+                    handle.write(str(self.fetches))
                 if self.has_script:
                     with open(os.path.join(argv[-1], "install.sh"), "w", encoding="utf-8") as handle:
                         handle.write("exit 0\n")
             return types.SimpleNamespace(returncode=self.clone_status)
         return types.SimpleNamespace(returncode=self.script_status)
+
+    def fetched(self):
+        """Which fetch the kept copy is from, or None when there is no copy."""
+        try:
+            with open(os.path.join(self.folder, "fetch"), encoding="utf-8") as handle:
+                return int(handle.read())
+        except OSError:
+            return None
 
     def setup(self, target="reader", **fields):
         args = types.SimpleNamespace(target=target, remove=False, force=False, dry_run=False, app_dir=None,
@@ -1129,29 +1147,51 @@ class SetupReaderTest(unittest.TestCase):
             status = vc_cli.setup(args)
         return status, printed.getvalue()
 
-    def test_it_fetches_the_repository_to_a_temporary_folder_and_runs_its_install_with_yes(self):
+    def test_it_fetches_the_repository_to_a_folder_under_the_home_and_runs_its_install_with_yes_there(self):
         status, printed = self.setup()
-        self.assertEqual((status, printed), (0, ""))
+        self.assertEqual(status, 0)
         (git, git_keywords), (script, script_keywords) = self.calls
-        clone = git[-1]
-        self.assertEqual(git, ["git", "clone", "--quiet", "--depth", "1", vc_cli.READER_URL, clone])
+        self.assertEqual(git, ["git", "clone", "--quiet", "--depth", "1", vc_cli.READER_URL, self.folder + ".new"])
         self.assertEqual(vc_cli.READER_URL, "https://github.com/BeardBourne/voice-companion-desktop-app")
         self.assertEqual(git_keywords["env"]["GIT_TERMINAL_PROMPT"], "0")  # the user's own access, never a prompt
         self.assertEqual(script, ["sh", "install.sh", "--yes"])
-        self.assertEqual(script_keywords, {"cwd": clone})  # and the environment as it is: VC_HOME stays
-        self.assertFalse(os.path.exists(os.path.dirname(clone)))  # the temporary folder is gone again
+        self.assertEqual(script_keywords, {"cwd": self.folder})  # and the environment as it is: VC_HOME stays
+        # The folder stays: what install.sh says to do later, `git pull` and `./install.sh`, and `./uninstall.sh`,
+        # is about the folder it ran in. And it is said where that is.
+        self.assertEqual((self.fetched(), os.listdir(self.home)), (1, ["reader-app"]))
+        self.assertEqual(printed, "The app's repository is kept in %s: update the app with `git pull` and "
+                                  "`./install.sh` there, remove it with `./uninstall.sh`.\n" % self.folder)
+
+    def test_each_run_replaces_the_copy_there_was_and_a_fetch_that_fails_leaves_it(self):
+        self.setup()
+        self.setup()
+        self.assertEqual(self.fetched(), 2)  # the second copy took the place of the first
+        os.makedirs(self.folder + ".new")  # what a fetch that was cut off left beside it
+        self.clone_status = 128
+        self.assertEqual(self.setup()[0], 1)
+        self.assertEqual((self.fetched(), os.listdir(self.home)), (2, ["reader-app"]))  # the copy, and nothing else
+        self.clone_status, self.has_script = 0, False  # a fetch with no install.sh in it is no better
+        self.assertEqual(self.setup()[0], 1)
+        self.assertEqual((self.fetched(), os.listdir(self.home)), (2, ["reader-app"]))
+
+    def test_a_copy_that_cannot_take_its_place_is_said_and_install_is_not_run(self):
+        with mock.patch.object(vc_cli.os, "replace", side_effect=PermissionError(13, "Permission denied")):
+            self.assertEqual(self.setup(), (1, "The reader app could not be put in %s: Permission denied\n" % self.folder))
+        self.assertEqual([argv[0] for argv, _ in self.calls], ["git"])
+        self.assertEqual(os.listdir(self.home), [])  # and nothing is left of the fetch
 
     def test_the_app_dir_and_no_launch_are_passed_on_and_the_app_dir_is_made_absolute(self):
         self.setup(app_dir="Apps", no_launch=True)
         self.assertEqual(self.calls[1][0], ["sh", "install.sh", "--yes", "--app-dir", os.path.abspath("Apps"),
                                             "--no-launch"])
 
-    def test_the_exit_status_of_install_is_passed_on(self):
+    def test_the_exit_status_of_install_is_passed_on_and_where_the_repository_is_is_said_only_when_it_worked(self):
         for status in (0, 1, 2):
             self.script_status = status
-            self.assertEqual(self.setup()[0], status)
+            done, printed = self.setup()
+            self.assertEqual((done, "is kept in" in printed), (status, status == 0))
         self.script_status = -9  # a signal ended it
-        self.assertEqual(self.setup()[0], 1)
+        self.assertEqual(self.setup(), (1, ""))
 
     def test_a_clone_that_fails_says_in_one_sentence_that_access_is_needed_and_installs_nothing(self):
         sentence = ("The reader app could not be fetched: access to its repository, "
@@ -1177,8 +1217,9 @@ class SetupReaderTest(unittest.TestCase):
     def test_a_dry_run_changes_nothing_and_the_options_it_does_not_take_are_refused(self):
         status, printed = self.setup(dry_run=True, no_launch=True)
         self.assertEqual(status, 0)
-        self.assertEqual(printed, "Would fetch https://github.com/BeardBourne/voice-companion-desktop-app into a "
-                                  "temporary folder and run: sh install.sh --yes --no-launch\n")
+        self.assertEqual(printed, "Would fetch https://github.com/BeardBourne/voice-companion-desktop-app into %s "
+                                  "and run: sh install.sh --yes --no-launch\n" % self.folder)
+        self.assertFalse(os.path.exists(self.home))
         for fields in ({"remove": True}, {"force": True}):
             self.assertEqual(self.setup(**fields)[0], 1)  # it installs: --remove must not install
         self.assertEqual(self.setup(target="kokoro", no_launch=True)[0], 1)

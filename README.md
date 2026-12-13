@@ -140,13 +140,16 @@ The Quick Action runs `vc say --now`, so what it reads is in the list of reading
 too, and Previous and Next work in it.
 
 The Mac app that reads what you select, and marks the sentence being spoken, is a
-repository of its own. On a Mac, `vc setup reader` fetches it into a temporary folder and
-runs its `install.sh --yes` there. `--app-dir DIR` says where the app goes and
-`--no-launch` does not start it; `--dry-run` says what would run. The exit status is the
-script's: 0 done, 1 failed. An option `vc` does not take, or one that lacks its value, is
-refused in one line with status 1, before anything is fetched. The repository is private
-for now, so the fetch uses your own git access and never asks for a password; without
-access the command says so. Elsewhere it says that the app is for the Mac.
+repository of its own. On a Mac, `vc setup reader` fetches it into `reader-app` in the
+Voice Companion folder (`~/.voice-companion`), replacing the copy there was, and runs its
+`install.sh --yes` there. The folder stays: the installer's own advice, `git pull` and
+`./install.sh` there to update the app and `./uninstall.sh` to remove it, is about that
+folder. `--app-dir DIR` says where the app goes and `--no-launch` does not start it;
+`--dry-run` says what would run. The exit status is the script's: 0 done, 1 failed. An
+option `vc` does not take, or one that lacks its value, is refused in one line with
+status 1, before anything is fetched. The repository is private for now, so the fetch
+uses your own git access and never asks for a password; without access the command says
+so. Elsewhere it says that the app is for the Mac.
 
 ## From a terminal
 
