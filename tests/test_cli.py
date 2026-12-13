@@ -892,16 +892,23 @@ class SayTest(unittest.TestCase):
         command.assert_not_called()
 
     def test_stop_ends_what_plays_in_its_own_session_as_well_as_in_the_session_that_has_the_voice(self):
+        # And in the session whose controller is sounding, whichever it is: one voice at a time (sounding.py).
         from voice_companion import say
-        for owner, told in (("s-one", [("s-one", "interrupt"), (say.SESSION, "interrupt")]),
-                            (None, [(say.SESSION, "interrupt")])):
+        for owner, sounds, told in (
+                ("s-one", None, [("s-one", "interrupt"), (say.SESSION, "interrupt")]),
+                (None, None, [(say.SESSION, "interrupt")]),
+                ("s-one", "s-three", [("s-one", "interrupt"), (say.SESSION, "interrupt"), ("s-three", "interrupt")]),
+                ("s-one", "s-one", [("s-one", "interrupt"), (say.SESSION, "interrupt")]),
+                (None, "s-three", [(say.SESSION, "interrupt"), ("s-three", "interrupt")])):
             sent = []
             with mock.patch.object(say.ownership, "owner", return_value=owner), \
+                    mock.patch.object(say.sounding, "holder", return_value=sounds), \
                     mock.patch.object(say.client, "is_available", return_value=True), \
                     mock.patch.object(say.client, "command", side_effect=lambda *args: sent.append(args) or {}):
                 self.assertTrue(say.stop())
-            self.assertEqual(sent, told, owner)
-        with mock.patch.object(say.client, "is_available", return_value=False):
+            self.assertEqual(sent, told, (owner, sounds))
+        with mock.patch.object(say.client, "is_available", return_value=False), \
+                mock.patch.object(say.sounding, "holder", return_value=None):
             self.assertFalse(say.stop("s-two"))
 
     def test_now_stops_first_and_then_chooses_where_to_read(self):
@@ -912,11 +919,12 @@ class SayTest(unittest.TestCase):
                 mock.patch.object(say.state, "load_config", return_value={}), \
                 mock.patch.object(say, "stop", side_effect=lambda *args: order.append("stop")), \
                 mock.patch.object(say, "target_session", side_effect=lambda: order.append("choose") or "s"), \
-                mock.patch.object(say.client, "enqueue", return_value={"ok": True, "added": True}), \
+                mock.patch.object(say.client, "enqueue", return_value={"ok": True, "added": True}) as enqueue, \
                 mock.patch.object(say.voices, "resolve_voice", return_value="Voice"), \
                 mock.patch.object(say.voices, "label", return_value="Voice"):
             self.assertTrue(say.read_aloud("Hello there.", now=True)[0])
         self.assertEqual(order, ["stop", "choose"])
+        self.assertIs(enqueue.call_args[1]["take"], True)  # and the reading takes the voice, wherever it is
 
     def test_a_reading_the_user_asked_for_is_a_final_reply(self):
         # In the list that Previous and Next go through, and it cuts an update or a step that plays and
@@ -924,7 +932,12 @@ class SayTest(unittest.TestCase):
         # are kept out of the list. The Quick Action runs `vc say --now`, so it reads the same way.
         result, sent = self.read_aloud({"ok": True, "added": True})
         self.assertEqual(result, (True, "Reading 12 characters with Voice."))
-        self.assertEqual(sent[0]["kind"], "final")
+        self.assertEqual((sent[0]["kind"], sent[0]["take"]), ("final", False))  # it waits its turn
+
+    def test_a_reading_that_waits_for_the_voice_was_taken_and_says_that_it_waits(self):
+        # One voice at a time: the controller of another session is sounding, and the text is read after it.
+        result, _sent = self.read_aloud({"ok": True, "added": True, "voice": "elsewhere"})
+        self.assertEqual(result, (True, "Waiting for the voice: another reading has it. 12 characters with Voice."))
 
     def test_a_controller_that_answered_no_did_not_take_the_reading(self):
         # Switched off between the check here and the controller's own: it was reported as read.

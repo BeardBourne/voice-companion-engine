@@ -1014,12 +1014,15 @@ class UnitTest(unittest.TestCase):
         unit.ids, unit.session, unit.phase = ["a"], "s", phase
         return unit, events
 
-    def look(self, unit, status, history=None, disabled=False, at=None):
-        """One look of the bridge at a controller that answers with `status` (and `history`), at a moment of a made-up clock."""
+    def look(self, unit, status, history=None, disabled=False, at=None, voice=None):
+        """One look of the bridge at a controller that answers with `status` (and `history`), at a moment of a made-up clock.
+
+        `voice` is the session whose controller has the one voice, for the look that asks (see sounding.py)."""
         answers = {"status": status, "history": {"history": history or []}}
         clock = mock.patch.object(bridge.time, "monotonic", return_value=at if at is not None else 0.0)
         with clock, mock.patch.object(unit, "_ask", side_effect=lambda payload: answers[payload["cmd"]]), \
-                mock.patch.object(bridge.state, "is_disabled", return_value=disabled):
+                mock.patch.object(bridge.state, "is_disabled", return_value=disabled), \
+                mock.patch.object(bridge.sounding, "holder", return_value=voice):
             unit.poll()
 
     def where(self, source, paused=False, reading="a"):
@@ -1066,14 +1069,14 @@ class UnitTest(unittest.TestCase):
         self.look(unit, {"where": None, "moves": 1, "trail": []}, history=[{"id": "a", "status": "played"}], at=1.5)
         self.assertEqual(events[-1], FINISHED)
 
-    def settled(self, fates, where=None, disabled=False, error=None, ticks=(0.0, 0.2, 0.4)):
+    def settled(self, fates, where=None, disabled=False, error=None, ticks=(0.0, 0.2, 0.4), voice=None):
         """What the bridge writes when it looks at moments `ticks` and finds the voice out of its readings."""
         unit, events = self.following()
         unit.ids = ["r%d" % number for number in range(len(fates))]
         history = [{"id": "r%d" % number, "status": fate} for number, fate in enumerate(fates) if fate is not None]
         status = {"where": where, "error": error}
         for tick in ticks:
-            self.look(unit, status, history=history, disabled=disabled, at=tick)
+            self.look(unit, status, history=history, disabled=disabled, at=tick, voice=voice)
         return events
 
     def test_the_end_of_a_reading_waits_a_moment_for_an_append_that_may_be_on_its_way(self):
@@ -1092,6 +1095,13 @@ class UnitTest(unittest.TestCase):
             self.assertEqual(self.settled(fates, where=another, ticks=(0.0,)), [stopped("replaced")], fates)
             self.assertEqual(self.settled(fates, ticks=(0.0, 0.2)), [], fates)  # it may be about to be replaced
             self.assertEqual(self.settled(fates), [stopped("interrupted")], fates)
+
+    def test_a_reading_cut_short_is_replaced_when_the_controller_of_another_session_has_the_voice(self):
+        # One voice at a time: a reading that took the voice in another controller ended this one.
+        for fates in (["interrupted"], ["played", "dropped"]):
+            self.assertEqual(self.settled(fates, ticks=(0.0,), voice="another"), [stopped("replaced")], fates)
+            self.assertEqual(self.settled(fates, voice="s"), [stopped("interrupted")], fates)  # its own session has it
+        self.assertEqual(self.settled(["played"], voice="another"), [FINISHED])  # it had finished before
 
     def test_the_master_switch_is_the_reason_whatever_else_speaks(self):
         self.assertEqual(self.settled(["interrupted"], disabled=True, ticks=(0.0,)), [stopped("off")])

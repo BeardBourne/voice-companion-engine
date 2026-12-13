@@ -15,7 +15,7 @@ standard output, each flushed at once. docs/architecture.md tells the whole stor
     {"cmd":"pass","taken":true|false}       the Play key's answer: a reading started (true) or nothing selected
     {"cmd":"stop"}   {"cmd":"quit"}
 
-    {"event":"hello","engine":"0.1.0","protocol":6,"commands":[...],"rate":204,"speed":1,"rates":[90,400]}
+    {"event":"hello","engine":"0.1.0","protocol":7,"commands":[...],"rate":204,"speed":1,"rates":[90,400]}
     {"event":"sentence","id":2}     the voice has started sentence 2, also after a key moved it there
     {"event":"paused"}  {"event":"resumed"}
     {"event":"rate","rate":250}     the speed of this bridge's readings from now on
@@ -71,6 +71,7 @@ from voice_companion import prepare
 from voice_companion import protocol
 from voice_companion import readers
 from voice_companion import say
+from voice_companion import sounding
 from voice_companion import state
 from voice_companion import voices
 
@@ -332,10 +333,13 @@ class Bridge:
                 segments.append({"text": words, "source": identifier})
         return segments
 
-    def _add(self, session, segments, voice, rate, voice_language, continues=None):
+    def _add(self, session, segments, voice, rate, voice_language, continues=None, take=False):
         """Add one reading of these segments to a session's controller. Return its id, or a line about why not.
 
         `continues` is the id of the reading this one goes on from: an append names the last one added.
+        `take` is for a `read`: the listener asked for it now, so it takes the voice from whichever
+        controller has it (see sounding.py). Every batch says that it reads on: more may follow, and
+        the voice is kept for the moment in which the next batch may still come.
         """
         self.count += 1
         identifier = "%s-%d" % (self.name, self.count)
@@ -345,7 +349,7 @@ class Bridge:
         # that plays and drops the ones that wait, as a reply does. An append says which reading it goes
         # on from: a replay of that one, which gives way to anything new, does not give way to it.
         result = client.enqueue(session, text, identifier, voice, rate, kind="final", language=voice_language,
-                                segments=segments, continues=continues)
+                                segments=segments, continues=continues, take=take, reads_on=True)
         # A controller that is alive but slow to answer has the text and will read it. One that
         # answered no did not take it, and neither did one that turned it away (a microphone in use).
         if not result.get("ok") and not (result.get("unanswered") and client.is_available(session)):
@@ -397,7 +401,7 @@ class Bridge:
         session = override.strip() if isinstance(override, str) else say.target_session()
         self.voice, self.rate, self.language, self.voice_language = (
             config.get("voice"), rate, language, voice_language)
-        identifier, why = self._add(session, segments, self.voice, self.rate, voice_language)
+        identifier, why = self._add(session, segments, self.voice, self.rate, voice_language, take=True)
         if identifier is None:
             self._error("Could not start playback: %s" % why, command)
             self._finish("stopped", "off" if why == "disabled" else "interrupted")
@@ -588,7 +592,7 @@ class Bridge:
                 problem = status.get("error") if isinstance(status.get("error"), dict) else {}
                 self._error("The voice could not speak: %s" % (problem.get("message") or "no reason given"))
                 return self._finish("stopped", "interrupted")
-            if status.get("where") is not None:
+            if status.get("where") is not None or self._voice_elsewhere():
                 return self._finish("stopped", "replaced")  # somebody else's reading has the voice
         # Over, and nothing says how. Wait a moment: an append may be on its way, and a reading that
         # takes the voice with `interrupt` first adds itself a moment later.
@@ -597,6 +601,11 @@ class Bridge:
             self.gone_since = now
         elif now - self.gone_since >= GRACE_SECONDS:
             self._finish("finished") if played else self._finish("stopped", "interrupted")
+
+    def _voice_elsewhere(self):
+        """True when the controller of another session has the voice (see sounding.py): its reading took it."""
+        other = sounding.holder()
+        return other is not None and other != state.session_key(self.session)
 
     # --- the loop --------------------------------------------------------
     def run(self, lines):

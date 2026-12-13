@@ -23,6 +23,11 @@ reading that cut it.
 A front end can arm the heartbeat of a turn: "Still working." after a silence,
 from this controller's own timer, since no hook fires while an agent thinks
 (see Controller.heartbeat).
+
+Every session has a controller of its own, and at most one of them has a reading
+sounding: a controller takes the one voice of the machine before it starts a speech
+process, and what it has to say while another controller has the voice waits
+(see sounding.py and Controller._take_voice).
 """
 import argparse
 import collections
@@ -41,12 +46,14 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from voice_companion import __version__  # noqa: E402
+from voice_companion import client  # noqa: E402
 from voice_companion import cues as vc_cues  # noqa: E402
 from voice_companion import languages  # noqa: E402
 from voice_companion import microphone  # noqa: E402
 from voice_companion import ownership  # noqa: E402
 from voice_companion import protocol  # noqa: E402
 from voice_companion import readers  # noqa: E402
+from voice_companion import sounding  # noqa: E402
 from voice_companion import standing  # noqa: E402
 from voice_companion import state  # noqa: E402
 from voice_companion import voices  # noqa: E402
@@ -94,6 +101,17 @@ IDLE_EXIT = float(os.environ.get("VC_IDLE_EXIT") or "3600")
 # lock is asked for again for this long before a new controller gives up.
 LOCK_PATIENCE = 1.0
 STALE_FILE_SECONDS = 3600.0
+# One voice at a time (see sounding.py): a controller that has something to say while another one has
+# the voice asks again this often.
+VOICE_POLL = 0.1
+# How long a controller that acts for the listener waits for the one that has the voice to give way.
+GIVE_WAY_SECONDS = float(os.environ.get("VC_GIVE_WAY") or "1.5")
+# A reading that reads on (the reader bridge hands a text over in batches) keeps the voice this long
+# after its last sentence: the next batch may be on its way, and the bridge says that the reading is
+# over a moment after its end (bridge.GRACE_SECONDS, and one or two of its looks).
+KEEP_SECONDS = float(os.environ.get("VC_VOICE_KEEP") or "0.8")
+# What a key answers when the controller that has the voice did not give way in time.
+VOICE_ELSEWHERE = "another reading has the voice"
 # How many of the latest chunk starts the controller remembers for a front end that follows the voice
 # (see `status`). One that looks a few times a second never misses any, however fast the voice is.
 TRAIL = 64
@@ -134,6 +152,9 @@ USER_KEYS = ("pause", "resume", "toggle", "previous", "next", "sentence_back", "
              "reply_back", "reply_forward", "back", "forward", "replay")
 # Of those, the ones that start speech: pressed while a microphone holds speech back, they win.
 PLAYS = tuple(name for name in USER_KEYS if name != "pause")
+# What the listener does that may take the voice from another controller (see Controller._take_voice):
+# a key that starts speech, and the switch, which is heard.
+TAKES = PLAYS + ("on", "off")
 # The heartbeat (see Controller.heartbeat): "Still working." after this many seconds in which
 # nothing was said inside a turn (the plan: twenty), unless the front end asks for another number.
 HEARTBEAT_AFTER = 20.0
@@ -558,6 +579,9 @@ class Reading:
         # For a final reply: the id of the reading it is said right after, such as a line said after a
         # reply (see Controller._place), or None.
         self.follows = None
+        # For a final reply: more of its text may follow (the reader bridge hands a text over in batches).
+        # The voice is kept for a moment after its last sentence (see Controller._linger).
+        self.reads_on = False
         self.retried = False
         # The language the text is written in decides which voice can read it.
         self.language = language or "en"
@@ -698,6 +722,13 @@ class Controller:
         self.user_waits = False
         self.ended_turns = collections.deque(maxlen=MAX_HISTORY)  # turns a front end said have ended
         self.chime_proc = None  # the short sound that says a message arrived, while it plays
+        # One voice at a time (see sounding.py and _take_voice). `one_voice` is the lock between the
+        # controllers, opened in start(): a controller that does not serve, as a test drives one, shuts
+        # nobody out and waits for nobody.
+        self.one_voice = None
+        self.voice_elsewhere = False  # what was to start last found the voice with another controller
+        self.asked = False  # what is being done is the listener's own action: it may take the voice
+        self.keep_voice_until = 0.0  # the voice stays here until then though nothing sounds (see _linger)
 
     # --- setup ---------------------------------------------------------
     def start(self):
@@ -756,6 +787,7 @@ class Controller:
             os.chmod(self.pid_path, 0o600)
         except OSError:
             pass
+        self.one_voice = sounding.OneVoice(self.session)
         self._media("stopped", None)
         prune_control_dir(state.session_key(self.session))
         return 0
@@ -1252,9 +1284,15 @@ class Controller:
             pass
 
     def _start_next(self):
+        waited, self.voice_elsewhere = self.voice_elsewhere, False
         if self.proc is not None or self.replay_reading is not None:
             return
         if self.live_paused or state.is_disabled():
+            return
+        if self.queue and not self._take_voice():
+            # Another controller has the voice: what is here waits, and the serving loop asks again.
+            if not waited:
+                self._sync_media()  # written once, not at every ask
             return
         if self.queue:
             self._mic_tick(force=True)  # a look before a reading starts: a microphone may have come into use
@@ -1278,6 +1316,110 @@ class Controller:
             return
         self.cut_pause = False
         self._sync_media()
+
+    # --- one voice at a time ---------------------------------------------
+    def _take_voice(self, asked=False):
+        """Take the one voice of the machine for speech that is about to start. True when this controller has it.
+
+        At most one controller has a reading sounding (see sounding.py). When another one has
+        the voice, what was to start does not: the caller starts nothing, the reading stays in
+        line or paused, and the serving loop asks again (see _voice_tick). What comes by itself
+        never takes the voice. The listener's own action does (`asked`, here or for the whole
+        command, see handle): a key that starts speech, a reading sent with `take`, the switch.
+        Then the controller that has the voice is asked to give way first (see _ask_for_voice).
+        The session is marked current when it takes the voice, so the keys act on what sounds.
+        """
+        voice = self.one_voice
+        if voice is None or voice.mine:
+            return True  # it is here already; or this controller does not serve, and shuts nobody out
+        if not voice.take() and not ((asked or self.asked) and self._ask_for_voice()):
+            self.voice_elsewhere = True
+            return False
+        self._mark_current()
+        return True
+
+    def _ask_for_voice(self):
+        """Ask the controller that has the voice to give way, and take the voice. True when this controller has it.
+
+        The listener's own action takes the voice, as `vc say --now` always did: the controller
+        that has it is told `interrupt`, which ends what plays there and drops what waits, and
+        which a controller of any version obeys. It lets the voice go before it answers. One
+        that does not give way in time keeps the voice, and what was to start here waits.
+        """
+        voice, told = self.one_voice, None
+        deadline = time.monotonic() + GIVE_WAY_SECONDS
+        while True:
+            if voice.take():
+                return True
+            other = sounding.holder()
+            if other and other not in (voice.session, told):
+                told = other
+                try:
+                    client.command(other, "interrupt")
+                except (OSError, ValueError):
+                    pass  # it is gone, or slow to answer: the lock says which
+                state.log("VOICE asked of session %s, for the listener" % other)
+                continue
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.02)
+
+    def _sounding(self):
+        """True while a speech process of this controller makes sound. One the listener paused makes none."""
+        return self._active_proc() is not None and not self._active_paused()
+
+    def _waits_for_voice(self):
+        """True while a reading here waits because another controller has the voice."""
+        return bool(self.voice_elsewhere and self.queue)
+
+    def _settle_voice(self):
+        """Let the voice go when nothing of this controller sounds any more, so that what waits elsewhere may speak.
+
+        Called when the serving loop has looked at everything, and before a command is answered,
+        never between two sentences or two readings, which follow each other in one step. So the
+        voice stays here from the first sentence of a reading to the end of the last one that
+        waits behind it, and it is free the moment the listener pauses.
+        """
+        voice = self.one_voice
+        if voice is None or not voice.mine:
+            return
+        if self._sounding():
+            self.keep_voice_until = 0.0
+            return
+        if time.time() < self.keep_voice_until:
+            return
+        self.keep_voice_until = 0.0
+        voice.free()
+
+    def _linger(self, reading):
+        """Keep the voice for a moment after the last sentence of a reading that reads on.
+
+        The reader bridge hands a text over in batches, and says that a reading is over a moment
+        after its last sentence (bridge.GRACE_SECONDS): the next batch may be on its way. Without
+        this moment, what waits in another controller would start between two batches. Only a
+        reading that was said to its end keeps the voice, and only while nothing sounds or
+        waits here.
+        """
+        voice = self.one_voice
+        if (voice is not None and voice.mine and reading is not None and reading.reads_on
+                and reading.status == "played" and not self.queue and not self._sounding()):
+            self.keep_voice_until = time.time() + KEEP_SECONDS
+
+    def _voice_tick(self):
+        """One look of the serving loop at the one voice: what waited for it starts once it is free.
+
+        What still waits when the voice has been switched off is dropped: nothing is read from
+        then on, and said when the voice comes on again it would be old.
+        """
+        if self.queue and self.proc is None and self.replay_reading is None and not self.live_paused:
+            if state.is_disabled():
+                for reading in self.queue:
+                    reading.status = "dropped"
+                self.queue.clear()
+                self._sync_media()
+            else:
+                self._start_next()
+        self._settle_voice()
 
     # --- kinds, priorities and cuts --------------------------------------
     def _cut_due(self, reading=None):
@@ -1358,6 +1500,7 @@ class Controller:
         self.active_since = None
         self._sync_media()
         self._start_next()
+        self._linger(reading)
 
     def _signal(self, proc, sig):
         if not proc:
@@ -1511,6 +1654,8 @@ class Controller:
             return self.status()
         if not self._active_paused():
             return self.status()
+        if not self._take_voice(asked=True):
+            return self.status()  # the controller that has the voice did not give way: it stays paused
         if RESUME_MODE == "restart":
             if self.replay_reading is not None:
                 index = self.replay_chunk
@@ -1576,6 +1721,7 @@ class Controller:
         """
         kept = {kind for kind in keep if kind in KINDS} if isinstance(keep, list) else set()
         handed = []
+        self.keep_voice_until = 0.0  # the listener asked for quiet: the voice is kept for nothing
         # The heartbeat ends with everything else: the listener asked for quiet, or a new prompt
         # starts a turn of its own. The front end arms it again as its turn goes on.
         self.beat = None
@@ -1688,6 +1834,12 @@ class Controller:
         not said and kept in the list (`listed`). A line may name the session it speaks for,
         `sender`: the line of another session is read in the voice of other sessions (see
         _elsewhere), and so is the reply its ping announces.
+
+        A reading that was taken while another controller has the voice waits for it (see
+        _take_voice), and the answer says `voice` "elsewhere". A reading the listener asked for
+        now (`take` true: a `read` of the reader bridge, `vc say --now`) takes the voice from that
+        controller. A final reply may say that it `reads_on`: more of its text may follow, and
+        the voice is kept for a moment after its last sentence (see _linger).
         """
         if state.is_disabled():
             return {"ok": False, "error": "disabled", "added": False}
@@ -1725,6 +1877,7 @@ class Controller:
         follows = payload.get("follows")
         if kind == "final" and isinstance(follows, str) and follows:
             reading.follows = follows  # said right after that reading, or not at all (see _place)
+        reading.reads_on = kind == "final" and payload.get("reads_on") is True
         sender = payload.get("sender")
         if isinstance(sender, str) and sender:
             # The session the line speaks for. One ping of a session waits at a time (see _replace_ping),
@@ -1768,6 +1921,8 @@ class Controller:
             if self._cut_due() or self._replay_yields():
                 self._stop_after_sentence()
             self._start_next()
+            if self._waits_for_voice():
+                answer["voice"] = "elsewhere"  # it waits for the controller that has the voice
         answer.update(queued=len(self.queue), history=len(self.history))
         return answer
 
@@ -1901,6 +2056,7 @@ class Controller:
 
     def _why_no_step(self):
         """Why a step cannot be said at once: held, paused, playing or waiting. None when it can.
+        Another controller that has the voice turns it away too (`elsewhere`, see _take_step).
 
         A replay that plays gives way to it after its sentence, as a step that plays does (see
         _replay_yields), and the list it would have gone on with is not taken up again.
@@ -1923,6 +2079,7 @@ class Controller:
         the agent. A step that plays is cut by the newer one, gently: the newest wins.
         A replay that plays gives way to it the same way.
         The same words as the step said last, with nothing else said since, are a `repeat`.
+        While another controller has the voice it is not said either (`elsewhere`): it would wait.
         The look and the taking are one step of this controller, so no other reading can come
         between them.
         """
@@ -1931,6 +2088,8 @@ class Controller:
             why = "repeat"
         else:
             why = self._why_no_step()
+        if why is None and not self._take_voice():
+            why = "elsewhere"
         if why is None:
             self._drop(DROPS["step"])
             self.queue.append(reading)
@@ -1970,6 +2129,8 @@ class Controller:
         if reading is self.current:
             # This is the live reading. Replaying it beside itself would read it twice: start it again.
             return self._restart_live(chunk)
+        if not self._take_voice(asked=True):
+            return {"ok": False, "error": VOICE_ELSEWHERE}  # nothing here was touched
         self.cursor = index
         fresh = self.replay_reading is None  # a key pressed during a replay goes on with the same one
         if self.replay_proc:
@@ -2010,6 +2171,8 @@ class Controller:
     def _restart_live(self, chunk=0):
         """Read the live reading again from a sentence. There is no replay beside it (see _start_replay)."""
         reading = self.current
+        if not self._take_voice(asked=True):
+            return {"ok": False, "error": VOICE_ELSEWHERE}  # it was paused, and it stays paused
         if self.proc:
             self._stop_proc(self.proc)
         self.proc = None
@@ -2066,6 +2229,7 @@ class Controller:
         if not failed and not skipped and not yields and self._continue_after(reading):
             return
         self._start_next()
+        self._linger(reading)
 
     def _replay_yields(self):
         """True when a reading that came after the replay began waits: the replay gives way to it.
@@ -2153,15 +2317,20 @@ class Controller:
     def _play_default(self, command):
         """Play without a reader's answer: pause, continue, or read the reply the last ping announced.
 
-        The reader is not asked again here: it passed already."""
-        reading = self._active_reading()
-        if reading is None:
-            if not self.queue:
-                self._play_pinged()
-            return self.status()
-        if self._active_paused():
-            return self.resume()
-        return self.pause() if command == "toggle" else self.status()
+        The reader is not asked again here: it passed already. Play is the listener's own
+        action, whenever it comes to this: what it starts may take the voice (see _take_voice)."""
+        was, self.asked = self.asked, True
+        try:
+            reading = self._active_reading()
+            if reading is None:
+                if not self.queue:
+                    self._play_pinged()
+                return self.status()
+            if self._active_paused():
+                return self.resume()
+            return self.pause() if command == "toggle" else self.status()
+        finally:
+            self.asked = was
 
     def _drain_play_ask(self):
         """A reader that did not answer in time: Play does what it does without one."""
@@ -2188,7 +2357,11 @@ class Controller:
         if ask is not None:
             return self._play_default(ask[1])
         if self._active_reading() is None and not self.queue:
-            self._play_pinged()
+            was, self.asked = self.asked, True  # Play, answered late: still the listener's
+            try:
+                self._play_pinged()
+            finally:
+                self.asked = was
         return self.status()
 
     def _play_pinged(self):
@@ -2574,6 +2747,13 @@ class Controller:
             "paused": bool(self._active_paused()),
         }
 
+    def _where_voice(self):
+        """Where the one voice is, as far as this controller knows: "here" while it has it, "elsewhere"
+        while a reading here waits for the controller that has it, else None."""
+        if self.one_voice is not None and self.one_voice.mine:
+            return "here"
+        return "elsewhere" if self._waits_for_voice() else None
+
     def status(self, since=None):
         """What is playing and what is waiting.
 
@@ -2605,6 +2785,7 @@ class Controller:
             "held": self.held,
             "held_by": list(self.held_by),
             "heartbeat": self.beat is not None,
+            "voice": self._where_voice(),
             "protocol": protocol.CONTROL,
             "version": __version__,
             "root": state.ENGINE_ROOT,
@@ -2869,9 +3050,15 @@ class Controller:
         overridden = command in PLAYS and self.held and self._to_hear(command)
         if overridden:
             self._mic_override()
-        answer = self._dispatch(payload)
-        if overridden:
-            self._start_next()
+        # What the listener does may take the voice from another controller (see _take_voice): a key
+        # that starts speech, the switch, and a reading sent with `take`.
+        self.asked = command in TAKES or (command == "enqueue" and payload.get("take") is True)
+        try:
+            answer = self._dispatch(payload)
+            if overridden:
+                self._start_next()
+        finally:
+            self.asked = False
         return answer
 
     def _dispatch(self, payload):
@@ -2990,6 +3177,10 @@ class Controller:
             except Exception as error:  # a heartbeat that fails is silence, not a controller that stops
                 state.log("HEARTBEAT error: %s: %s" % (type(error).__name__, str(error)[:160]))
                 self.beat = None
+            try:
+                self._voice_tick()
+            except Exception as error:  # a reading that waits a look longer is better than a controller that stops
+                state.log("VOICE error: %s: %s" % (type(error).__name__, str(error)[:160]))
             if self.media_proc is not None and self.media_app:
                 self.media_proc.poll()  # `open` exits at once; collect it
             now = time.time()
@@ -3006,6 +3197,10 @@ class Controller:
             wait = 0.05 if (self.proc or self.replay_proc) else 0.5
             if self._mic_wanted():
                 wait = min(wait, microphone.POLL_SECONDS)
+            if self._waits_for_voice():
+                wait = min(wait, VOICE_POLL)  # another controller has the voice: ask again soon
+            if self.keep_voice_until:
+                wait = min(wait, max(0.01, self.keep_voice_until - time.time()))  # let it go on time
             try:
                 ready, _, _ = select.select([self.server], [], [], wait)
             except OSError:
@@ -3031,6 +3226,10 @@ class Controller:
                 response = self.handle(payload)
             except Exception as error:
                 response = {"ok": False, "error": str(error)}
+            try:
+                self._settle_voice()  # before the answer: whoever asked for the voice finds it free
+            except Exception as error:
+                state.log("VOICE error: %s: %s" % (type(error).__name__, str(error)[:160]))
             try:
                 conn.sendall((json.dumps(response) + "\n").encode("utf-8"))
             except OSError:
@@ -3079,6 +3278,8 @@ class Controller:
                 self.media_proc.terminate()
             except OSError:
                 pass
+        if self.one_voice is not None:
+            self.one_voice.close()
         self._media("stopped", None)
         for path in (
             self.sock_path,

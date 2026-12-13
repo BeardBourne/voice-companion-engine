@@ -208,7 +208,7 @@ def start(session_id, voice=None, rate=None):
 
 
 def enqueue(session_id, text, reading_id, voice, rate, kind="final", language="en", segments=None, reply=None,
-            continues=None, follows=None, sender=None):
+            continues=None, follows=None, sender=None, take=False, reads_on=False):
     """Add a reading of a kind. `sent` is False in an answer when nothing was sent.
 
     `text` is what a voice says, as `prepare.prepare` gives it. `segments`, when
@@ -241,14 +241,22 @@ def enqueue(session_id, text, reading_id, voice, rate, kind="final", language="e
     goes between them. When something else was said after that reading, the reply is not
     said: the answer says `added` False, `why` late and `listed`, since it is in the list.
 
+    One voice at a time (see sounding.py): a reading that is taken while the
+    controller of another session has the voice waits for it, and the answer says
+    `voice` "elsewhere". With `take`, the listener asked for this reading now (a
+    `read` of the reader bridge, `vc say --now`): that controller is asked to give
+    way. `reads_on` says that more of this text may follow, as the bridge's next
+    batch does: the voice is kept for a moment after its last sentence.
+
     The answer says `added`: True when the reading was taken, to play now or to
     wait its turn. While a microphone is in use no reading is taken (`why` is
     held); a final reply then goes into the list unheard, and `listed` says so. A
     step that cannot be said at once is not taken either, and `why` says why not:
-    playing, paused, held, waiting or repeat, from the controller; busy (a
-    controller did not say in time who it is) or version (one of another version
-    is still there, and was asked to leave), from here, with `sent` False. Looking
-    and taking are one step of the controller, so nothing can come between them.
+    playing, paused, held, waiting, repeat or elsewhere (another controller has
+    the voice), from the controller; busy (a controller did not say in time who it
+    is) or version (one of another version is still there, and was asked to
+    leave), from here, with `sent` False. Looking and taking are one step of the
+    controller, so nothing can come between them.
 
     `ok` is False when something went wrong, and `error` says what. `sent` is then
     False when nothing was sent, and `unanswered` is True when the reading was sent
@@ -282,6 +290,10 @@ def enqueue(session_id, text, reading_id, voice, rate, kind="final", language="e
         payload["follows"] = follows
     if sender:
         payload["sender"] = sender
+    if take:
+        payload["take"] = True
+    if reads_on:
+        payload["reads_on"] = True
     try:
         answer = request(session_id, payload, timeout=_wait(ENQUEUE_TIMEOUT))
     except (OSError, ValueError) as error:

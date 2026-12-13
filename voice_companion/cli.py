@@ -19,6 +19,7 @@ from voice_companion import client  # noqa: E402
 from voice_companion import ownership  # noqa: E402
 from voice_companion import prepare  # noqa: E402
 from voice_companion import protocol  # noqa: E402
+from voice_companion import sounding  # noqa: E402
 from voice_companion import state as vc_state  # noqa: E402
 from voice_companion import voices  # noqa: E402
 from voice_companion import words  # noqa: E402
@@ -150,7 +151,12 @@ def _start_for_next(args):
 
 
 def _need_session(args):
-    session = _session(args)
+    """The session a key typed as a command acts on, or None with a line that says why there is none.
+
+    It is the session whose controller is sounding now, whichever that is (one voice at a time,
+    see sounding.py): `vc pause` and `vc stop` act on what is heard. With nothing sounding it is
+    the session with the voice, as ever."""
+    session = sounding.holder() or _session(args)
     if not session:
         print("No session is active.")
         return None
@@ -745,6 +751,14 @@ def test_voice(args):
     if not result.get("ok"):
         print("Could not start playback: %s" % result.get("error", "unknown error"))
         return 1
+    if result.get("voice") == "elsewhere":
+        # One voice at a time: the sentence waits for the reading that sounds, and is said after it.
+        try:
+            client.command(session, "retire")
+        except (OSError, ValueError):
+            pass
+        print("Another reading has the voice. The test sentence is said when that reading ends or is paused.")
+        return 0
     outcome, problem = "unknown", None
     # A front-end that someone waits for sets client.PATIENCE: it cannot wait a minute.
     quick = client.PATIENCE is not None
@@ -1146,12 +1160,17 @@ def turn_off():
 
     With a controller listening, it says "VC off." and turns the switch off itself (the switch
     must be heard); the switch here is the fallback for when nothing can announce it. A controller
-    of another version is only ended, so its answer does not count as an announcement."""
+    of another version is only ended, so its answer does not count as an announcement.
+
+    One controller says the line, the one that is sounding first: it takes the voice for it. The
+    others are only told to stop, so the line is heard once and nothing waits behind it."""
     live = list(client.live_sessions())
+    sounds = sounding.holder()
+    live.sort(key=lambda session: session != sounds)  # the one that sounds says it
     announced = False
     for session in live:
         try:
-            answer = client.command(session, "off")
+            answer = client.command(session, "interrupt" if announced else "off")
             announced = announced or bool(isinstance(answer, dict) and answer.get("ok") and not answer.get("foreign"))
         except (OSError, ValueError):
             pass

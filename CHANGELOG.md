@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+### One voice at a time, between the controllers of every session
+
+- Every session has a playback controller of its own, and nothing tied the controllers together. While a
+  reader app read a selection in a session of its own, a ping or a reply that reached the controller of the
+  session with the voice was spoken at once, on top of it. Now at most one controller on the machine has a
+  reading sounding. A controller takes a lock in the state folder (`voice.lock`, with `flock`) before it
+  starts a speech process, and lets it go when nothing of it sounds any more: its readings have ended and
+  nothing waits there, or the listener paused it. The kernel frees the lock of a controller that dies.
+- A controller that has something to say while another one has the voice does not start. The reading waits
+  in line there, the controller asks again about ten times a second, and it starts when the voice is free.
+  The answer of `enqueue` says `voice` `elsewhere`, and so does `status` meanwhile. A step, which is said at
+  once or never, is not taken (`why` is `elsewhere`), and the heartbeat keeps quiet.
+- What comes by itself never takes the voice from another controller: a reply, an update, a prompt line, a
+  ping, a step, the heartbeat line. What the listener does takes it: Play on a paused reading, Previous,
+  Next and the other keys that start speech, a `read` of the reader bridge, `vc say --now`, the switch. The
+  controller that acts for the listener tells the one that has the voice `interrupt`, and starts.
+- A pause frees the voice, and what waited in another controller is said. Play on the paused reading takes
+  the voice back.
+- A batch of the reader bridge says that its reading reads on (`reads_on`). The next batch is in line
+  before the last one ends, and the controller keeps the voice for 0.8 seconds after a last sentence, so a
+  batch that comes a moment late still goes before what waits elsewhere.
+- `vc pause`, `vc stop`, `vc previous` and `vc next` act on the reading that sounds, whichever session it is
+  in, and `say.stop` (the bridge's `read`, `vc say --now`, the speak tool's stop) ends it too. `vc say`
+  without `--now`, and `vc test`, say so when their text waits for the voice.
+- `vc off` is said by one controller, the one that is sounding first; the others are only told to stop. What
+  still waits in a controller when the voice goes off is dropped.
+- A bridge whose reading was ended because a reading in another controller took the voice says `stopped`
+  with `replaced`.
+- The protocol number is 7. A controller of number 6 does not know the rule and would speak over the one
+  that has the voice, so it is asked to retire at the next reading. New in `enqueue`: `take` (the listener
+  asked for the reading now) and `reads_on`.
+
 ### Two quick presses of Next go to the paragraph after the one the listener was in
 
 - The second press counted from where the first had moved to. From the last sentence of a paragraph the

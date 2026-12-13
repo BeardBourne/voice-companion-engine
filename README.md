@@ -29,6 +29,8 @@ spoken    The fix is in this. It took 350 milliseconds, down from 1.2 seconds.
 - Control-Option-R and Control-Option-V, which reach Voice Companion even when another app
   owns the media keys: the first is Play with its double press to stop, the second the switch.
 - Speech that stops while a program records from your microphone.
+- One voice at a time, whatever reads: a reading that comes by itself while another one
+  sounds waits for its end or for your pause, and what you start yourself takes the voice.
 - An optional neural voice, Kokoro, that runs on your Mac or on your Linux machine.
 - A speak tool, `vc mcp`, that an agent calls when it is asked to, as the plugin's
   Brief mode does. The same server has an unlock tool for a front end that holds an
