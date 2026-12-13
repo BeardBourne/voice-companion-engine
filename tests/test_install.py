@@ -241,11 +241,14 @@ class BothInstalledTest(InstallCase):
             with open(os.path.join(self.home, name), "w", encoding="utf-8") as handle:
                 handle.write("{}")
 
-    def test_the_reader_answers_while_it_is_installed_and_the_plugin_takes_over_when_it_goes(self):
+    def test_the_plugin_answers_from_the_moment_it_is_there_and_goes_on_when_the_reader_goes(self):
         self.assertEqual(self.script("--quick-action").returncode, 0)
-        plugin = self.plugin()
         engine = os.path.join(self.home, "engine")
-        self.assertIn("the shared `vc` command runs: " + engine, self.vc("doctor").stdout)
+        self.assertIn("the shared `vc` command runs: " + engine, self.vc("doctor").stdout)  # the reader alone
+        plugin = self.plugin()
+        # A plugin's copy answers once it is recorded, though the reader was installed first.
+        out = self.vc("anything", "at", "all")
+        self.assertEqual((out.returncode, out.stdout.strip()), (0, "plugin answers: anything at all"))
         self.seed_plugin_files()
         with open(os.path.join(self.home, "config.json"), "w", encoding="utf-8") as handle:
             json.dump({"rate": 215, "summary": False}, handle)
@@ -253,7 +256,7 @@ class BothInstalledTest(InstallCase):
         done = self.script("--uninstall")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertFalse(os.path.exists(engine))
-        # The command is still there, and the plugin's copy answers it now.
+        # The command is still there, and the plugin's copy answers it as before.
         out = self.vc("anything", "at", "all")
         self.assertEqual((out.returncode, out.stdout.strip()), (0, "plugin answers: anything at all"))
         # What the plugin uses is untouched.

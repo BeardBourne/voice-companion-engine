@@ -177,19 +177,25 @@ class SentenceTest(HomeCase):
         self.write("voice.lock", {"session": "s-one", "pid": self.dead, "since": time.time()})
         self.assertEqual(self.now()["sentence"], "Ready.")
 
-    def test_of_several_paused_readings_the_one_the_keys_act_on_is_meant(self):
-        self.controller("vc-say", "paused", by="reader", label="Slack")
-        self.controller("s-one", "paused", by="agent")
+    def test_of_several_paused_readings_the_one_paused_last_is_meant(self):
+        self.controller("vc-say", "paused", by="reader", label="Slack", paused_since=time.time() - 60)
+        self.controller("s-one", "paused", by="agent", paused_since=time.time() - 5)
         self.named("s-one", "Alpha")
-        self.assertEqual(self.now()["sentence"], "Ready.")  # the keys act on neither: nothing says which read last
-        self.write("current", "s-one")
-        self.assertEqual(self.now()["sentence"], "Paused: Alpha.")
+        self.assertEqual(self.now()["sentence"], "Paused: Alpha.")  # whichever session read last, or none
         self.write("current", "vc-say")
+        self.assertEqual(self.now()["sentence"], "Paused: Alpha.")
+        self.write("current", "s-three")  # another session spoke since, and its reading is over
+        self.assertEqual(self.now()["sentence"], "Paused: Alpha.")  # the paused reading is still within reach
+        self.write("keys-session", "vc-say")  # a pin is for when nothing is paused: the reading paused last comes first
+        self.assertEqual(self.now()["sentence"], "Paused: Alpha.")
+        self.controller("s-one", "stopped")  # that reading is over: the other paused one is meant
         self.assertEqual(self.now()["sentence"], "Paused: Slack.")
-        self.write("current", "s-three")  # another session read since, and its reading is over
-        self.assertEqual(self.now()["sentence"], "Ready.")
-        self.write("keys-session", "vc-say")  # the keys are pinned: they fall back to the pin
-        self.assertEqual(self.now()["sentence"], "Paused: Slack.")
+
+    def test_a_controller_from_before_says_only_when_it_wrote_its_record_last(self):
+        self.controller("vc-say", "paused", by="reader", label="Slack", updated=time.time() - 60)
+        self.controller("s-one", "paused", by="agent", updated=time.time() - 5)
+        self.named("s-one", "Alpha")
+        self.assertEqual(self.now()["sentence"], "Paused: Alpha.")
 
     def test_the_reading_that_sounds_is_meant_whatever_is_paused_or_pinned(self):
         self.controller("vc-say", "paused", by="reader", label="Slack")
