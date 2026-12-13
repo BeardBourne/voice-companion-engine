@@ -280,7 +280,7 @@ of it). The whole conversation is in
 `vc state` says in one sentence what the voice is doing now, for a program that shows
 it: "Reading Slack.", "Paused: Slack.", "Voice companion engine has a reply waiting.",
 "Ready." or "Voice off." `vc state --json` gives the same as one object: the switch,
-the reading that sounds or is paused, the sessions in which replies wait, and the speed.
+the reading that sounds or is paused, the sessions whose replies wait, and the speed.
 
 ## Languages
 

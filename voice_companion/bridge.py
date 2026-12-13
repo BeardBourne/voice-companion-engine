@@ -68,7 +68,7 @@ of a reading by itself, when it writes `finished`.
 
 `state` is answered with what the voice is doing now, as one event: the object of sounding.now, with
 the master switch (`voice`), the reading that sounds or is paused (`sounding`: its `session`, a
-`title` to show, `paused`, and `by`, "reader" or "agent"), the sessions in which replies wait
+`title` to show, `paused`, and `by`, "reader" or "agent"), the sessions whose replies wait
 (`waiting`), the speed, and one `sentence` that says it all, the same that `vc state` prints. A front
 end that has asked once is told again whenever the sentence changes, at most about once a second,
 whatever changed it. One that never asks is never told: an older front end sees no event it does not
@@ -86,7 +86,9 @@ the `source`. The bridge learns where the voice is by asking the controller abou
 second. The controller keeps its latest chunk starts, so a voice faster than the looks loses no
 sentence, and `sentence` is written only when the sentence changes. The bridge ends only the
 readings it added, never those of another front end, and starts no controller before the first
-`read`.
+`read`. A `key` and a `cue` are the two exceptions, and both are the listener's own doing: a key
+acts on whatever sounds, as the key on the keyboard does, and Play, Next and the sound for nothing
+get a controller when none runs.
 """
 import json
 import os

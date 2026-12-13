@@ -23,7 +23,7 @@
 
 - `vc state` prints one sentence, and `vc state --json` one object: `voice` (`on` or `off`), `sounding`
   (null, or the reading that sounds or is paused: its `session`, a `title` to show, `paused`, and `by`,
-  `reader` or `agent`), `waiting` (the sessions in which readings wait, each with `name` and `count`), `speed`
+  `reader` or `agent`), `waiting` (the sessions whose readings wait, each with `name` and `count`), `speed`
   and `rate`, and `sentence`. The sentence is the first that is true of "Voice off.", "Reading TITLE.",
   "Paused: TITLE.", "NAME has a reply waiting." or "NAME has N replies waiting.", and "Ready." `vc` alone shows
   it among its lines. `vc state` is a command for programs, and is not in `vc help`.

@@ -348,7 +348,8 @@ readings of other front ends as well.
 the text a user selected, hands over the sentences from there on and marks the sentence
 being spoken. It is not for people. It talks JSON lines, one object per line on standard
 input and on standard output, each flushed at once. It starts no controller and no voice
-before the first `read`.
+before the first `read`; only a `key` that has something to do when nothing runs (Play,
+Next) and a `cue` get a controller before that.
 
 ```text
 {"cmd":"hello","client":"reader-mac","version":"0.1","keys":["play"]}
@@ -458,7 +459,9 @@ before the first `read`.
   (the history keeps both). A controller that was not reading, and only waited
   for the voice, keeps what waits: it is said after the new reading.
   Everything else the bridge does ends only the readings it added (`end`): `stop`,
-  `quit`, the end of its input and a signal leave the readings of others alone. The
+  `quit`, the end of its input and a signal leave the readings of others alone. A
+  `key` is the one command that reaches them: it is the listener's key, and acts on
+  whatever sounds. The
   bridge's readings are of the kind `final`, as `vc say` is: they are in the list,
   which is how the bridge learns what became of them, and they cut an update or a
   step that plays and drop the ones that wait, as a reply does. They go in the order the
