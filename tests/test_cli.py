@@ -1169,6 +1169,18 @@ class SetupReaderTest(unittest.TestCase):
         self.assertEqual(self.setup(target=None, app_dir="Apps")[0], 1)
         self.assertEqual(self.calls, [])
 
+    def test_an_option_it_does_not_take_is_refused_in_one_line_with_status_1_before_anything_is_fetched(self):
+        refused = (("--bogus", "`setup` does not take `--bogus`. Type `vc help` for the commands."),
+                   ("--app-dir", "`setup` needs more after it. Type `vc help` for the commands."))
+        with tempfile.TemporaryDirectory() as folder:  # the real command: the platform and the parser are the real ones
+            env = dict(os.environ, VC_HOME=os.path.join(folder, "home"), VC_MEDIA="0")
+            for option, said in refused:
+                real = subprocess.Popen([sys.executable, CLI, "setup", "reader", option], stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, text=True, env=env)
+                out, err = real.communicate(timeout=30)
+                self.assertEqual((real.returncode, out.strip(), err), (1, said, ""), option)  # not 2: install.sh is not run
+        self.assertEqual(self.calls, [])
+
     def test_it_is_in_the_help_beside_the_other_setup_commands_and_the_command_takes_the_options(self):
         words = [typed for typed, _what in vc_cli.COMMAND_HELP]
         self.assertEqual(words[words.index("setup quick-action") + 1], "setup reader")

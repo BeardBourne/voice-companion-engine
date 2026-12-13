@@ -1074,7 +1074,8 @@ def setup_reader(args):
 
     The repository is private for now, so the clone uses the user's own git access and never asks for a
     password. install.sh gets `--yes` (it asks nothing), and `--app-dir` and `--no-launch` when they were
-    given; VC_HOME is as it is. Its exit status is ours: 0 done, 1 failed, 2 a bad option.
+    given; VC_HOME is as it is. Its exit status is ours: 0 done, 1 failed. An option the command line does not
+    take is refused before this runs, with status 1, so install.sh never gets one.
     """
     if sys.platform != "darwin":
         print("The reader app is for the Mac, so `%s` does nothing here." % as_typed("setup reader"))
