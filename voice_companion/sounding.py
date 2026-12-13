@@ -22,15 +22,31 @@ the voice to give way, with `interrupt`, and starts when the voice is free
 The controller that has the voice writes its session and its process number into the lock
 file, and takes them out when it lets go. So anybody can read who has the voice without
 locking anything: `holder`. Nothing of what is read is ever in that file.
+
+What the voice is doing now is one object and one sentence, made here for every front end:
+`now`. It adds no record of its own. It reads what is already written: the master switch, the
+record each controller keeps of its own session (control/KEY.media.json, which the Now Playing
+helper and a menu read too), the names in the records of the sessions (standing.py) and the
+settings. `key_session` says from the same records which session a key acts on, so what the
+sentence names is what Play, Previous, Next and Stop steer.
 """
 import fcntl
 import json
 import os
 import time
 
+from voice_companion import ownership
+from voice_companion import standing
 from voice_companion import state
 
 LOCK = os.path.join(state.VC_HOME, "voice.lock")
+# What a reading is called in the sentence when nothing names it: a reader front end's that came
+# without a title, and an agent's whose session has no name.
+SELECTION = "a selection"
+REPLY = "a reply"
+TITLE_LENGTH = 80  # the longest a title is shown
+_RECORD = ".media.json"
+_ENDS = ".!?\u2026\u3002\uff01\uff1f"  # marks that end a sentence: no full stop is put after one
 
 
 class OneVoice:
@@ -135,3 +151,146 @@ def holder():
     if not isinstance(session, str) or not session or not state.pid_alive(record.get("pid")):
         return None
     return session
+
+
+# --- what the voice is doing now ------------------------------------------------
+
+def title(value):
+    """A title as it is shown: what a front end gave, on one line, at most TITLE_LENGTH long. "" for anything else."""
+    if not isinstance(value, str):
+        return ""
+    shown = "".join(mark if mark.isprintable() else " " for mark in value)
+    return " ".join(shown.split())[:TITLE_LENGTH].strip()
+
+
+def record(session):
+    """What the controller of one session says of it, or {} when no controller runs for that session.
+
+    A controller writes one small record at every change (Controller._media): whether a reading
+    plays there or is paused, how many readings wait, and who started the reading. The record
+    of a controller that is gone counts for nothing: the process number in the file beside it
+    names no process any more.
+    """
+    try:
+        with open(state.pid_path(session), encoding="utf-8") as handle:
+            alive = state.pid_alive(handle.read().strip())
+    except OSError:
+        alive = False
+    return state.read_json(state.media_path(session)) if alive else {}
+
+
+def records():
+    """What every controller that runs says of its own session (see record), by the key of the session."""
+    try:
+        names = os.listdir(state.CONTROL_DIR)
+    except OSError:
+        return {}
+    found = {}
+    for name in sorted(names):
+        if name.endswith(_RECORD):
+            said = record(name[:-len(_RECORD)])
+            if said:
+                found[name[:-len(_RECORD)]] = said
+    return found
+
+
+def key_session():
+    """The key of the session a key acts on, or None when there is none.
+
+    It is the session whose reading sounds, whichever it is. With nothing sounding, it is the
+    session that read last while its reading is paused; else the session the keys are pinned to
+    (`vc keys --session`); else the session that read last. A controller marks its session as
+    the last when it takes the voice, and a front end marks the session the user writes in.
+    The media keys, the keys typed as commands and the keys of the reader bridge all go by
+    this, and so does the sentence of `now`.
+    """
+    with_voice = holder()
+    if with_voice and record(with_voice).get("state") == "playing":
+        return with_voice
+    last = state.current_session()
+    if last and record(last).get("state") in ("playing", "paused"):
+        return last  # paused; or playing in a controller that could take no lock
+    return state.keys_pin() or last
+
+
+def active(found=None):
+    """(session key, its record) of the reading that sounds, or is paused where the keys act; None with neither.
+
+    At most one reading sounds. Several may be paused, each in a controller of its own: the one
+    meant is the one Play takes up (see key_session). `found` is what `records` gave, for a
+    caller that has it.
+    """
+    key = key_session()
+    said = (record(key) if found is None else found.get(key)) if key else None
+    if said and said.get("state") in ("playing", "paused"):
+        return key, said
+    return None
+
+
+def _waiting(found):
+    """The sessions in which readings wait, as {session, name, count}: the session with the voice first, then by name."""
+    owner = ownership.owner()
+    rows = []
+    for key, record in found.items():
+        count = record.get("waiting")
+        if isinstance(count, int) and not isinstance(count, bool) and count > 0:
+            rows.append({"session": key, "name": standing.name(key) or key, "count": count})
+    rows.sort(key=lambda row: (row["session"] != owner, row["name"].lower(), row["session"]))
+    return rows
+
+
+def now():
+    """What the voice is doing now: one object, the same for every front end, with one sentence that says it.
+
+      voice     "on" or "off": the master switch
+      sounding  None, or the reading that sounds or is paused: `session` (the key of the session
+                whose controller has it), `title` (what to show: see below), `paused`, and `by`:
+                "reader" when a reader front end started it (the bridge, `vc say`), "agent" when
+                an agent's session did
+      waiting   the sessions in which readings wait, each with `session`, `name` and `count`
+      speed     the multiple of the normal speed, and `rate`, the normal speed in words a minute
+      sentence  the sentence of `sentence`, below
+
+    The title of a reader's reading is the title its front end gave (the name of the app the
+    text is in, say), or "a selection". The title of an agent's reading is the name of its
+    session, or of the session a line speaks for, or "a reply" when that session has no name.
+    A title is never text of the reading.
+    """
+    config = state.load_config()
+    found = records()
+    sounding = None
+    reading = active(found)
+    if reading is not None:
+        key, record = reading
+        by = "reader" if record.get("by") == "reader" else "agent"
+        if by == "reader":
+            shown = title(record.get("label")) or SELECTION
+        else:
+            shown = standing.name(record.get("sender") or key) or REPLY
+        sounding = {"session": key, "title": shown, "paused": record.get("state") == "paused", "by": by}
+    answer = {"voice": "off" if state.is_disabled() else "on", "sounding": sounding, "waiting": _waiting(found),
+              "speed": config.get("speed"), "rate": config.get("rate")}
+    answer["sentence"] = sentence(answer)
+    return answer
+
+
+def sentence(found):
+    """The one sentence for what `now` found, the same wherever it is shown:
+
+      Voice off.  |  Reading TITLE.  |  Paused: TITLE.  |  NAME has a reply waiting.  |
+      NAME has N replies waiting.  |  Ready.
+
+    The first that is true is said. Of several sessions with readings that wait, the first is named.
+    """
+    if found.get("voice") == "off":
+        return "Voice off."
+    sounding = found.get("sounding")
+    if sounding:
+        said = ("Paused: %s" if sounding.get("paused") else "Reading %s") % sounding.get("title")
+        return said if said[-1:] in _ENDS else said + "."
+    waiting = found.get("waiting") or []
+    if waiting:
+        if waiting[0]["count"] == 1:
+            return "%s has a reply waiting." % waiting[0]["name"]
+        return "%s has %d replies waiting." % (waiting[0]["name"], waiting[0]["count"])
+    return "Ready."

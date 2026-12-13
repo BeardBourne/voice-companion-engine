@@ -208,7 +208,7 @@ def start(session_id, voice=None, rate=None):
 
 
 def enqueue(session_id, text, reading_id, voice, rate, kind="final", language="en", segments=None, reply=None,
-            continues=None, follows=None, sender=None, take=False, reads_on=False):
+            continues=None, follows=None, sender=None, take=False, reads_on=False, by=None, label=None):
     """Add a reading of a kind. `sent` is False in an answer when nothing was sent.
 
     `text` is what a voice says, as `prepare.prepare` gives it. `segments`, when
@@ -248,6 +248,12 @@ def enqueue(session_id, text, reading_id, voice, rate, kind="final", language="e
     `read` of the reader bridge, `vc say --now`): that controller is asked to give
     way. `reads_on` says that more of this text may follow, as the bridge's next
     batch does: the voice is kept for a moment after its last sentence.
+
+    `by` "reader" says that a reader front end started the reading, as the bridge
+    and `vc say` do, and `label` what that front end calls what it reads: the name
+    of the app the text is in, say, and never text of the reading. The state that
+    every front end shows names it by them (see sounding.now). Any other reading is
+    an agent's, and is named by its session.
 
     The answer says `added`: True when the reading was taken, to play now or to
     wait its turn. While a microphone is in use no reading is taken (`why` is
@@ -295,6 +301,10 @@ def enqueue(session_id, text, reading_id, voice, rate, kind="final", language="e
         payload["take"] = True
     if reads_on:
         payload["reads_on"] = True
+    if by:
+        payload["by"] = by
+    if label:
+        payload["label"] = label
     try:
         answer = request(session_id, payload, timeout=_wait(ENQUEUE_TIMEOUT))
     except (OSError, ValueError) as error:

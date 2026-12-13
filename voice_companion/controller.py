@@ -593,6 +593,11 @@ class Reading:
         # For a final reply: more of its text may follow (the reader bridge hands a text over in batches).
         # The voice is kept for a moment after its last sentence (see Controller._linger).
         self.reads_on = False
+        # Who started it, for the state every front end shows (sounding.now): "reader" for a reader front
+        # end (the bridge, `vc say`), "agent" for an agent's session. `label` is what a reader front end
+        # calls what it reads, such as the name of the app the text is in; never text of the reading.
+        self.by = "agent"
+        self.label = None
         self.retried = False
         # The language the text is written in decides which voice can read it.
         self.language = language or "en"
@@ -804,6 +809,14 @@ class Controller:
         return 0
 
     def _media(self, status, reading):
+        """Write the record of this session's voice: what the Now Playing helper, a menu and the state read.
+
+        `state` says whether a reading plays here or is paused, and `waiting` how many readings
+        wait: a batch that goes on with a reading (the reader bridge's next one) is more of that
+        reading, and is not counted. `by`, `label` and `sender` say who started the reading that
+        plays or is paused, what its front end calls it and which session a line speaks for
+        (see sounding.now). None of them is text of the reading.
+        """
         # The title is the reading's first sentence, shown by macOS as a song
         # title would be. It can be turned off; the helper then shows our name.
         title = None
@@ -817,7 +830,10 @@ class Controller:
                     "title": title,
                     "session": self.session,
                     "updated": time.time(),
-                    "waiting": len(self.queue),
+                    "waiting": sum(1 for waiting in self.queue if waiting.continues is None),
+                    "by": reading.by if reading is not None else None,
+                    "label": reading.label if reading is not None else None,
+                    "sender": reading.sender if reading is not None else None,
                 },
             )
         except OSError:
@@ -1853,6 +1869,11 @@ class Controller:
         now (`take` true: a `read` of the reader bridge, `vc say --now`) takes the voice from that
         controller. A final reply may say that it `reads_on`: more of its text may follow, and
         the voice is kept for a moment after its last sentence (see _linger).
+
+        `by` "reader" says that a reader front end started the reading (the bridge, `vc say`),
+        and `label` what that front end calls what it reads, such as the name of the app the
+        text is in. They are kept with the reading for the state every front end shows (see
+        _media and sounding.now). Any other reading is an agent's.
         """
         if state.is_disabled():
             return {"ok": False, "error": "disabled", "added": False}
@@ -1891,6 +1912,9 @@ class Controller:
         if kind == "final" and isinstance(follows, str) and follows:
             reading.follows = follows  # said right after that reading, or not at all (see _place)
         reading.reads_on = kind == "final" and payload.get("reads_on") is True
+        if payload.get("by") == "reader":
+            reading.by = "reader"
+            reading.label = sounding.title(payload.get("label")) or None
         sender = payload.get("sender")
         if isinstance(sender, str) and sender:
             # The session the line speaks for. One ping of a session waits at a time (see _replace_ping),

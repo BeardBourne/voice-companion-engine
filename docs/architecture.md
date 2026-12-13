@@ -102,7 +102,7 @@ line of JSON per request:
 
 | Request | Meaning |
 |---|---|
-| `enqueue` | add a reading of a `kind`: `final`, `update`, `prompt`, `step` or `ping` (see "Kinds and priorities"); `segments` says the same reading in pieces, some of them cues, and a piece of text may carry a `source`; a line may name the session it speaks for in `sender`, and the line of another session is read in the voice of the setting `others_voice` (see "The voice of other sessions"). With `take`, the listener asked for the reading now, and it takes the voice from the controller of another session; `reads_on` says that more of its text may follow (see "One voice at a time"). The answer says `added`, and for a reading that was not (a step, or any reading while a microphone is in use), `why`; for a reading that waits for the controller that has the voice, it says `voice` `elsewhere` |
+| `enqueue` | add a reading of a `kind`: `final`, `update`, `prompt`, `step` or `ping` (see "Kinds and priorities"); `segments` says the same reading in pieces, some of them cues, and a piece of text may carry a `source`; a line may name the session it speaks for in `sender`, and the line of another session is read in the voice of the setting `others_voice` (see "The voice of other sessions"). With `take`, the listener asked for the reading now, and it takes the voice from the controller of another session; `reads_on` says that more of its text may follow (see "One voice at a time"). `by` `reader` says that a reader front end started the reading, and `label` what that front end calls it (see "The state"). The answer says `added`, and for a reading that was not (a step, or any reading while a microphone is in use), `why`; for a reading that waits for the controller that has the voice, it says `voice` `elsewhere` |
 | `pause`, `resume`, `toggle`, `interrupt` | control what is playing; `interrupt` ends everything that plays or waits, except the readings of the kinds its `keep` lists: one of them that waits is said at once, and one that is being said is said to its end (the hush of a new message keeps the prompt lines of other sessions). With `hand_over`, those readings leave the controller instead, listed in the answer's `handed`, for the controller the voice moved to |
 | `end` | end the readings named in `readings` and no others: the one that waits is dropped, the one that plays is left as a skip leaves it, and what waits goes on |
 | `list` | make the list the session's own replies, `readings` oldest first, listed unheard (see "Pings and where things stand"); an older controller answers `unknown command` and keeps its list |
@@ -733,9 +733,11 @@ session of its own.
   After the last sentence the controller keeps the voice for 0.8 seconds more: a
   batch that comes a moment late still goes first.
 - **The keys act on what sounds.** A controller marks its session current when it
-  takes the voice, so the media keys follow it. `vc pause`, `vc stop`, `vc previous`
-  and `vc next` go to the controller that is sounding, whichever session it is in.
-  `vc say` without `--now` says so when its text waits for the voice.
+  takes the voice, so the media keys follow it. `vc play`, `vc pause`, `vc stop`,
+  `vc previous` and `vc next` go to the reading that sounds, whichever session it
+  is in, or with nothing sounding to the one that is paused where the keys act
+  (see "The state"). `vc say` without `--now` says so when its text waits for the
+  voice.
 - **The switch is heard once.** `vc off` tells one controller to say "VC off.", the
   one that is sounding first, and it takes the voice for the line. The others are
   only told to stop. What still waits in a controller when the voice goes off is
@@ -767,6 +769,54 @@ so every front end has the same ones.
 - After the last sentence of a reading that reads on, the voice is kept for the
   moment in which the bridge decides that the reading is over. Then comes `end`,
   and only after it what waited in another controller.
+
+### The state
+
+What the voice is doing now is one object and one sentence, made in one place for
+every front end (`sounding.now`). `vc state` prints the sentence and `vc state --json`
+the object; `vc` alone shows the sentence among its lines.
+
+```text
+{"voice":"on","sounding":{"session":"vc-say","title":"Slack","paused":false,"by":"reader"},
+ "waiting":[{"session":"s-one","name":"Voice companion engine","count":1}],
+ "speed":1,"rate":204,"sentence":"Reading Slack."}
+```
+
+- `voice` is the master switch, `on` or `off`.
+- `sounding` is null, or the reading that sounds or is paused: the key of its
+  `session`, a `title` to show, whether it is `paused`, and `by`: `reader` when a
+  reader front end started it (the bridge, `vc say`, the Quick Action), `agent` when
+  an agent's session did.
+- `waiting` lists the sessions in which readings wait, each with its `name` and a
+  `count`: the session with the voice first, then by name.
+- `speed` is the multiple of the normal speed, and `rate` the normal speed in words a
+  minute, as in the bridge's `hello`.
+- `sentence` is the first of these that is true: "Voice off." · "Reading TITLE." ·
+  "Paused: TITLE." · "NAME has a reply waiting." or "NAME has N replies waiting.",
+  for the first session of `waiting` · "Ready."
+- The title of a reader's reading is the one its front end gave it (`label` in the
+  `enqueue`: the name of the app the text is in, say), or "a selection". The title
+  of an agent's reading is the name of its session, or of the session a line speaks
+  for, or "a reply" when that session has no name. A title is never text of the
+  reading.
+- **Nothing new is written for the state.** It is read from what was there: the
+  switch, the settings, and the record each controller keeps of its own session,
+  `control/KEY.media.json`, which the Now Playing helper and a menu read too. That
+  record says whether a reading plays there or is paused (`state`) and how many
+  readings wait (`waiting`; a batch that goes on with a reading is more of that
+  reading, and is not counted). It gained three fields for the reading that plays
+  or is paused: `by`, `label` and `sender`, the session a line speaks for. A record
+  whose controller is gone counts for nothing. The names come from the records of
+  the sessions in `status/` (see "Pings and where things stand").
+- **The line Next says is another matter.** "Where things stand" says how the work
+  of the sessions stands, from those same records of the sessions. The state says
+  what the voice is doing.
+- **What the sentence names is what the keys steer** (`sounding.key_session`): the
+  session whose reading sounds; with nothing sounding, the session that read last
+  while its reading is paused, else the session the keys are pinned to
+  (`vc keys --session`), else the session that read last. The media-key helper and
+  the keys typed as commands go by this one rule. So of several readings that are
+  paused, each in a controller of its own, the one Play takes up is the one shown.
 
 ## A microphone in use
 

@@ -274,6 +274,11 @@ your settings, joins what is already being read like `vc say`, and ends only its
 reading when it leaves. The whole conversation is in
 [docs/architecture.md](docs/architecture.md).
 
+`vc state` says in one sentence what the voice is doing now, for a program that shows
+it: "Reading Slack.", "Paused: Slack.", "Voice companion engine has a reply waiting.",
+"Ready." or "Voice off." `vc state --json` gives the same as one object: the switch,
+the reading that sounds or is paused, the sessions in which replies wait, and the speed.
+
 ## Languages
 
 Each text is read by a voice of the language it is written in. The language is

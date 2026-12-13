@@ -58,15 +58,16 @@ class ProtocolTest(unittest.TestCase):
         # A stand-in takes the reading: nothing is said.
         calls = []
 
-        def read_aloud(text, now=False, kind="prompt"):
-            calls.append((text, now, kind))
+        def read_aloud(text, now=False, kind="prompt", by="reader"):
+            calls.append((text, now, kind, by))
             return True, "Reading %d characters with Voice." % len(text)
 
         with mock.patch.object(mcp_server.say, "read_aloud", side_effect=read_aloud):
             result = mcp_server.handle(request(7, "tools/call", name="speak",
                                                arguments={"text": "The tests pass. Shall I push?"}))["result"]
         self.assertFalse(result["isError"], result)
-        self.assertEqual(calls, [("The tests pass. Shall I push?", False, "final")])
+        # An agent called the tool: the state names the reading by its session, not as a selection.
+        self.assertEqual(calls, [("The tests pass. Shall I push?", False, "final", "agent")])
 
     def test_a_spoken_version_that_was_taken_closes_the_exchange(self):
         # Brief asks the agent to write nothing after the call: a result that tells what was read (how many

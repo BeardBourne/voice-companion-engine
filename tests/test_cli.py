@@ -297,7 +297,7 @@ class CliTest(unittest.TestCase):
                          sorted(["on", "off", "help", "doctor", "play", "pause", "stop", "previous", "next", "keys",
                                  "voice", "speed", "faster", "slower", "test", "say", "setup"]))
         # Hidden: the settings file, and what programs and installers start.
-        self.assertEqual(sorted(cli.command_names(hidden=True)), ["bridge", "config", "helpers", "mcp"])
+        self.assertEqual(sorted(cli.command_names(hidden=True)), ["bridge", "config", "helpers", "mcp", "state"])
 
     def test_help_lists_every_command_once_and_the_hidden_ones_never(self):
         from voice_companion import cli

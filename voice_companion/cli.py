@@ -4,6 +4,7 @@ import argparse
 import ast
 import contextlib
 import io
+import json
 import os
 import re
 import shutil
@@ -40,8 +41,9 @@ OTHERS_VOICE = "others_voice"
 # command say what to type there.
 TYPED = "vc"
 # Commands that work but are not in `vc help`: the settings file for the few switches that need an
-# escape hatch, and what programs and installers start.
-HIDDEN = ("config", "mcp", "bridge", "helpers")
+# escape hatch, and what programs and installers start. `vc state` is for a program that shows what the
+# voice is doing: `vc` alone shows a person the same sentence, with more.
+HIDDEN = ("config", "mcp", "bridge", "helpers", "state")
 KEYS_HELP = """\
 The play/pause media key. Pause or play.
 Double-press that key. Stop: end what plays, and drop what waits.
@@ -153,10 +155,12 @@ def _start_for_next(args):
 def _need_session(args):
     """The session a key typed as a command acts on, or None with a line that says why there is none.
 
-    It is the session whose controller is sounding now, whichever that is (one voice at a time,
-    see sounding.py): `vc pause` and `vc stop` act on what is heard. With nothing sounding it is
-    the session with the voice, as ever."""
-    session = sounding.holder() or _session(args)
+    It is the session whose reading sounds, whichever that is (one voice at a time, see
+    sounding.py), or with nothing sounding the one whose reading is paused where the keys act:
+    `vc pause`, `vc play` and `vc stop` act on what the state names. With neither it is the
+    session with the voice, as ever."""
+    reading = sounding.active()
+    session = reading[0] if reading else _session(args)
     if not session:
         print("No session is active.")
         return None
@@ -203,6 +207,7 @@ def show_state(args, profile):
     print(f"enabled={not vc_state.is_disabled()}{head}")
     for note in notes:
         print(note)
+    print(sounding.now()["sentence"])  # what the voice is doing now, in the one sentence every front end shows
     session = _session(args)
     if session and client.is_available(session):
         result = client.command(session, "status")
@@ -1180,6 +1185,16 @@ def turn_off():
     return 0
 
 
+def state_command(args):
+    """`vc state`: what the voice is doing now, in one sentence; with --json, as one object.
+
+    For a program that shows it, such as a menu: the object is that of sounding.now, and the
+    sentence is the one in it. Nothing is said aloud, and no controller is started or asked."""
+    found = sounding.now()
+    print(json.dumps(found) if args.json else found["sentence"])
+    return 0
+
+
 def keys_command(args):
     """Which session the media keys act on: pinned with --session, released with --last, shown alone."""
     if getattr(args, "last", False):
@@ -1284,6 +1299,9 @@ def build_parser(profile=None):
     keys_parser = sub.add_parser("keys")
     keys_parser.add_argument("--session", default=None, help="pin the media keys to this session")
     keys_parser.add_argument("--last", action="store_true", help="let the keys follow the last reading again")
+
+    state_parser = sub.add_parser("state")
+    state_parser.add_argument("--json", action="store_true", help="the whole state as one JSON object")
 
     helpers_parser = sub.add_parser("helpers")
     helpers_parser.add_argument("action", choices=("retire", "stop"))
@@ -1452,6 +1470,8 @@ def main(argv=None, profile=None):
         return helpers_command(args)
     if cmd == "keys":
         return keys_command(args)
+    if cmd == "state":
+        return state_command(args)
     if cmd == "test":
         return test_voice(args)
     if cmd == "say":

@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### The state: what the voice is doing now, in one sentence from one place
+
+- `vc state` prints one sentence, and `vc state --json` one object: `voice` (`on` or `off`), `sounding`
+  (null, or the reading that sounds or is paused: its `session`, a `title` to show, `paused`, and `by`,
+  `reader` or `agent`), `waiting` (the sessions in which readings wait, each with `name` and `count`), `speed`
+  and `rate`, and `sentence`. The sentence is the first that is true of "Voice off.", "Reading TITLE.",
+  "Paused: TITLE.", "NAME has a reply waiting." or "NAME has N replies waiting.", and "Ready." `vc` alone shows
+  it among its lines. `vc state` is a command for programs, and is not in `vc help`.
+- The title of a reader's reading is the one its front end gave, or "a selection"; the title of an agent's
+  reading is the name of its session, or of the session a line speaks for, or "a reply". A title is never
+  text of the reading.
+- Nothing new is written for it. The state is read from the switch, the settings, the names in the records
+  of the sessions (`status/`) and the record each controller keeps of its own session
+  (`control/KEY.media.json`). That record gained `by`, `label` and `sender` for the reading that plays or is
+  paused, and its `waiting` no longer counts a batch that goes on with a reading, which is no reply that
+  waits. `enqueue` takes `by` and `label`; `vc say` and the bridge say `by` `reader`.
+- One rule says which session a key acts on (`sounding.key_session`): the one whose reading sounds; with
+  nothing sounding, the session that read last while its reading is paused, else the session the keys are
+  pinned to, else the session that read last. The media-key helper had most of this rule in its own code; it
+  is written once now, and `vc play`, `vc pause`, `vc stop`, `vc previous` and `vc next` go by it too, so
+  `vc play` takes up a paused reading in whichever session it is. What the sentence names is what the keys
+  steer.
+
 ### Three short sounds: something arrived and waits, a reading has ended, nothing to read
 
 - `arrived`: something came for the listener and waits, because another controller has the voice. It is

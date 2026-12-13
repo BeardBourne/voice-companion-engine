@@ -52,7 +52,7 @@ def _going_on(session):
     return bool(status.get("current") or status.get("queue"))
 
 
-def read_aloud(source, now=False, kind="final"):
+def read_aloud(source, now=False, kind="final", by="reader", label=None):
     """Speak `source`. Return (ok, a line for the user).
 
     The user asked for this reading, and it is read as a final reply unless the caller
@@ -61,6 +61,10 @@ def read_aloud(source, now=False, kind="final"):
     `now` stops what is being read first, wherever it sounds, and the reading takes the
     voice (see sounding.py). Without it the reading waits its turn: behind what waits in its
     session, and for the voice while the controller of another session has it.
+
+    `by` says who started the reading, for the state every front end shows (sounding.now): a
+    reader front end, as the command and the Quick Action are, unless the caller says "agent",
+    as the speak tool does. `label` is what a reader front end calls what it reads.
     """
     if state.is_disabled():
         return False, "Voice Companion is off. Run `vc on` first."
@@ -81,7 +85,8 @@ def read_aloud(source, now=False, kind="final"):
     session = target_session()
     reading_id = "say-" + hashlib.sha1(("%s|%f" % (text, time.time())).encode("utf-8")).hexdigest()[:12]
     result = client.enqueue(session, text, reading_id, config.get("voice"), state.speech_rate(config),
-                            kind=kind, language=voice_language, segments=segments if labelled else None, take=now)
+                            kind=kind, language=voice_language, segments=segments if labelled else None, take=now,
+                            by=by, label=label)
     # A controller that is alive but slow to answer has the text and will read it. One that
     # answered no (switched off a moment ago, say) did not take it.
     if not result.get("ok") and not (result.get("unanswered") and client.is_available(session)):
