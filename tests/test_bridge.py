@@ -689,7 +689,12 @@ class EndsTest(BridgeCase):
         front.send(read(1, 0, 1))
         front.expect(spoke(0))
         self.control({"cmd": "off"})
-        front.expect(stopped("off"))
+        # The switch says "VC off." first, and goes off when nothing plays any more (Controller.off): the line
+        # has the voice meanwhile, so the reading is replaced by it, and a read is refused only after. The
+        # stand-in voice is slow, so the line is stopped, as a press of Stop would.
+        front.expect(stopped("replaced"))
+        self.control({"cmd": "interrupt"})
+        self.assertTrue(support.wait_until(lambda: os.path.exists(os.path.join(self.home, "disabled")), 10))
         front.send(read(2, 2))
         error = front.get()
         self.assertEqual((error["event"], error["cmd"], error["batch"]), ("error", "read", 2))
@@ -779,9 +784,10 @@ class AfterTheEndTest(BridgeCase):
         front = self.start()
         front.send(read(1, 0, 1))
         front.expect(spoke(0), spoke(1), FINISHED)
-        # With nothing playing, previous says the last sentence again.
+        # With nothing playing, previous goes to the sentence before the last one, as it does anywhere
+        # (one press is always the sentence before), and the reading goes on from there to its end.
         self.control({"cmd": "previous", "at": time.time()})
-        front.expect(spoke(1), FINISHED)
+        front.expect(spoke(0), spoke(1), FINISHED)
 
     def test_a_stopped_reading_stays_stopped_for_an_append(self):
         front = self.start()

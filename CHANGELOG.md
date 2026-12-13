@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### `vc keys` is in `vc help`
+
+- The command that pins the media keys to a session had no line in the help or the README. `vc keys --session
+  NAME` pins them until that session is gone, `vc keys --last` lets them follow the last reading again, and
+  `vc keys` alone says which. No behaviour changed.
+
+### `vc off` writes the switch when the controller that answered is of another version
+
+- A controller of another version is ended, not asked to say "VC off.". `vc off` took its answer for an
+  announcement, left the switch on, and still printed "Voice Companion is off." The switch is written now
+  whenever no controller of this version has taken the announcement.
+
 ### The speed is a multiple of the normal speed too: `vc speed 1.5x`, `vc faster`, `vc slower`
 
 - A new setting, `speed`, is a multiple of the normal speed (default 1). `vc speed 1.5x` (also `1.5×` and

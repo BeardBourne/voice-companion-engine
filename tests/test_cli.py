@@ -294,7 +294,7 @@ class CliTest(unittest.TestCase):
     def test_the_commands_there_are(self):
         from voice_companion import cli
         self.assertEqual(sorted(cli.command_names()),
-                         sorted(["on", "off", "help", "doctor", "play", "pause", "stop", "previous", "next",
+                         sorted(["on", "off", "help", "doctor", "play", "pause", "stop", "previous", "next", "keys",
                                  "voice", "speed", "faster", "slower", "test", "say", "setup"]))
         # Hidden: the settings file, and what programs and installers start.
         self.assertEqual(sorted(cli.command_names(hidden=True)), ["bridge", "config", "helpers", "mcp"])

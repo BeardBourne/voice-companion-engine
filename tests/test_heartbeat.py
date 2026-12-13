@@ -276,6 +276,8 @@ class ChimeTest(HeartbeatCase):
         self.end(turn="t2")
         self.assertEqual(self.arm(turn="t2", chime=True), {"ok": True, "armed": False, "why": "ended"})
         self.request({"cmd": "off"})  # the home folder is the test's own: nothing outside it is turned off
+        # The switch says "VC off." first, and goes off when that line has been said (Controller.off).
+        self.assertTrue(wait_until(lambda: os.path.exists(os.path.join(self.home_dir, "disabled")), timeout=10))
         self.arm(turn="t3", chime=True)
         time.sleep(0.5)
         self.assertEqual(self.played(), [])

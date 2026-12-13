@@ -58,6 +58,7 @@ COMMAND_HELP = (
     ("on | off", "the voice on or off"),
     ("play | pause | stop", "pause and play what is read; stop ends it and drops what waits"),
     ("previous | next", "what the keys do: once a sentence, twice quickly a paragraph"),
+    ("keys [--session NAME]", "pin the media keys to a session; --last lets them follow the last reading"),
     ("voice [NAME]", "the voice: with a name, use it; without one, the voice each language gets"),
     ("voice others [NAME]", "the voice of other sessions' pings and lines; auto is the same voice"),
     ("speed [NUMBER]", "how fast it speaks: NUMBER words a minute, or a multiple of the normal speed such as 1.5x"),
@@ -1143,14 +1144,15 @@ def helpers_command(args):
 def turn_off():
     """The master switch, off: nothing is read from now on, and every controller is told. A front end may add to this.
 
-    With a controller listening, it says "Voice off." and turns the switch off itself (the switch
-    must be heard); the switch here is the fallback for when nothing can announce it."""
+    With a controller listening, it says "VC off." and turns the switch off itself (the switch
+    must be heard); the switch here is the fallback for when nothing can announce it. A controller
+    of another version is only ended, so its answer does not count as an announcement."""
     live = list(client.live_sessions())
     announced = False
     for session in live:
         try:
             answer = client.command(session, "off")
-            announced = announced or bool(isinstance(answer, dict) and answer.get("ok"))
+            announced = announced or bool(isinstance(answer, dict) and answer.get("ok") and not answer.get("foreign"))
         except (OSError, ValueError):
             pass
     if not announced:
