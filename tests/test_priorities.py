@@ -192,6 +192,20 @@ class SpeedPerLanguageTest(PriorityCase):
         self.assertEqual(self.rate_of("Hola."), "120")
         self.assertEqual(self.rate_of("Hola otra vez."), "150")
 
+    def test_a_reading_at_the_speed_of_the_setting_takes_its_languages_speed_times_the_multiple(self):
+        # `vc speed 1.5x` with `rate.es` 120: the setting's speed is 204 times 1.5, and Spanish is said at 120
+        # times 1.5. A speed a front end gave of its own, even the normal speed itself, is kept.
+        with open(os.path.join(self.home_dir, "config.json"), "w", encoding="utf-8") as handle:
+            json.dump({"rate": 204, "speed": 1.5, "rates": {"es": 120}}, handle)
+        for reading_id, text, rate, language in (("m-1", "Hola otra.", 306, "es"), ("m-2", "Hola propia.", 204, "es"),
+                                                 ("m-3", "Hello again.", 306, "en")):
+            self.request({"cmd": "enqueue", "text": text, "reading_id": reading_id, "voice": "Test Voice",
+                          "rate": rate, "kind": "final", "language": language})
+        self.quiet()
+        self.assertEqual(self.rate_of("Hola otra."), "180")
+        self.assertEqual(self.rate_of("Hola propia."), "204")
+        self.assertEqual(self.rate_of("Hello again."), "306")
+
 
 class PromptTest(PriorityCase):
     def test_a_prompt_line_cuts_an_update(self):

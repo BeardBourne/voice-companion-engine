@@ -1710,9 +1710,9 @@ class Controller:
         except (TypeError, ValueError):
             rate = self.rate
         config = state.load_config()
-        # A reading said at the setting takes its language's own speed, if one is set
-        # (`vc config rate.es 140`); a speed a front end gave of its own is kept.
-        if rate == config.get("rate"):
+        # A reading said at the setting (its normal speed times the multiple) takes its language's own
+        # speed, if one is set (`vc config rate.es 140`); a speed a front end gave of its own is kept.
+        if rate == state.speech_rate(config):
             rate = voices.reading_rate(config, payload.get("language")) or rate
         reading = Reading(
             reading_id, text, voice, rate, kind,
@@ -2226,7 +2226,7 @@ class Controller:
         if not text.strip():
             return self.status()
         try:
-            rate = int(config.get("rate") or self.rate)
+            rate = int(state.speech_rate(config) or self.rate)
         except (TypeError, ValueError):
             rate = self.rate
         reading = Reading("standing-%d" % int(time.time() * 1000), text, config.get("voice") or self.voice,
@@ -2533,7 +2533,7 @@ class Controller:
         if not text.strip():
             return False
         try:
-            rate = int(config.get("rate") or self.rate)
+            rate = int(state.speech_rate(config) or self.rate)
         except (TypeError, ValueError):
             rate = self.rate
         answer = self.enqueue({"cmd": "enqueue", "kind": "final", "text": text,

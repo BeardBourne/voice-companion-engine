@@ -8,6 +8,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from voice_companion import speak  # noqa: E402
+from voice_companion import state  # noqa: E402
 from voice_companion import voices  # noqa: E402
 from unittest import mock  # noqa: E402
 
@@ -141,6 +142,59 @@ class LadderTest(unittest.TestCase):
     def test_novelty_voices_are_never_chosen(self):
         with machine(installed=(), say={"zarvox": ("Zarvox", "en-US")}):
             self.assertEqual(voices.resolve_voice("auto", "en"), voices.FALLBACK_VOICE)
+
+
+class SpeedTest(unittest.TestCase):
+    """The speed a voice is given: the normal speed times the multiple, held to the range (state.speech_rate)."""
+
+    def test_the_normal_speed_times_the_multiple_is_held_to_the_range(self):
+        for config, wanted in (({"rate": 204}, 204), ({"rate": 204, "speed": 1}, 204), ({"rate": 204, "speed": 1.25}, 255),
+                               ({"rate": 204, "speed": 0.75}, 153), ({"rate": 204, "speed": 2}, 400),
+                               ({"rate": 400, "speed": 2}, 400), ({"rate": 90, "speed": 0.5}, 90),
+                               ({"rate": 120, "speed": 0.5}, 90), ({"rate": 200, "speed": 1.333}, 267),
+                               ({"rate": 204, "speed": "1.5x"}, 306), ({"rate": 204, "speed": "junk"}, 204),
+                               ({"rate": 204, "speed": None}, 204), ({"rate": 204, "speed": True}, 204)):
+            self.assertEqual(state.speech_rate(config), wanted, config)
+        # A normal speed of its own, as a language has (`rate.es`), takes the same multiple.
+        self.assertEqual(state.speech_rate({"rate": 204, "speed": 1.5}, 120), 180)
+        self.assertEqual(state.speech_rate({"rate": 204, "speed": 3}, 150), 400)
+        self.assertEqual(state.speech_rate({}), 204)  # nothing to go by: the default
+
+    def test_what_a_settings_file_says_of_the_multiple_is_checked_when_it_is_read(self):
+        for stored, read in ((None, 1), (1, 1), (1.0, 1), (1.25, 1.25), ("1.5x", 1.5), ("x2", 2), (9, 4), (0.1, 0.5),
+                             ("junk", 1), (True, 1), ([1.5], 1), (1.234, 1.23), (float("inf"), 1)):
+            config = state.default_config() if stored is None else state._checked({"speed": stored})
+            self.assertEqual(config["speed"], read, stored)
+        self.assertEqual(state.DEFAULT_CONFIG["speed"], 1)
+
+    def test_a_multiple_is_a_number_with_an_x_before_or_after_it(self):
+        for text in ("1.5x", "1.5\u00d7", "x1.5", "X1.5", "\u00d71.5", "1.5 x", " 1.5x ", "1.50x", "1.5X"):
+            self.assertEqual(state.parse_multiple(text), 1.5, text)
+        for text in ("2x", ".5x", "x2", "10x"):
+            self.assertIn(state.parse_multiple(text), (2.0, 0.5, 10.0), text)
+        # A number alone is words a minute; anything else is no multiple.
+        for text in ("204", "1.5", "x", "xx1", "1.5xx", "1,5x", "-1x", "fast", "", "1.5y", None, True, [1]):
+            self.assertIsNone(state.parse_multiple(text), text)
+        self.assertEqual(state.parse_multiple(1.5), 1.5)  # a number a settings file holds is one already
+        self.assertEqual(state.held_multiple(1.0), 1)
+        self.assertIsInstance(state.held_multiple(1.0), int)
+
+    def test_the_steps_are_six_and_stop_at_the_ends(self):
+        self.assertEqual(state.SPEED_STEPS, (0.75, 1, 1.25, 1.5, 1.75, 2))
+        up = [state.next_speed(step, 1) for step in state.SPEED_STEPS]
+        down = [state.next_speed(step, -1) for step in state.SPEED_STEPS]
+        self.assertEqual(up, [1, 1.25, 1.5, 1.75, 2, None])
+        self.assertEqual(down, [None, 0.75, 1, 1.25, 1.5, 1.75])
+        # Between two steps, or past the ends, the step beside it in that direction; nothing beyond the ends.
+        self.assertEqual((state.next_speed(1.3, 1), state.next_speed(1.3, -1)), (1.5, 1.25))
+        self.assertEqual((state.next_speed(3, 1), state.next_speed(3, -1)), (None, 2))
+        self.assertEqual((state.next_speed(0.5, 1), state.next_speed(0.5, -1)), (0.75, None))
+
+    def test_a_languages_normal_speed_takes_the_multiple_too(self):
+        config = {"rate": 204, "speed": 1.5, "rates": {"es": 120}}
+        self.assertEqual((voices.reading_rate(config, "es"), voices.reading_rate(config, "es-MX"),
+                          voices.reading_rate(config, "ja"), voices.reading_rate(config, None)), (180, 180, 306, 306))
+        self.assertEqual(voices.reading_rate({"rate": 204, "rates": {"es": 120}}, "es"), 120)  # no multiple: as it was
 
 
 class SpeechCommandTest(unittest.TestCase):

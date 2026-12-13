@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### The speed is a multiple of the normal speed too: `vc speed 1.5x`, `vc faster`, `vc slower`
+
+- A new setting, `speed`, is a multiple of the normal speed (default 1). `vc speed 1.5x` (also `1.5×` and
+  `x1.5`) sets it, from 0.5 to 4 times. `vc faster` and `vc slower` step through 0.75, 1, 1.25, 1.5, 1.75 and
+  2, and stop at the ends; from a multiple that is no step they go to the step beside it.
+- `vc speed 204` still sets the normal speed in words a minute (the setting `rate`, 90 to 400) and leaves the
+  multiple alone. `vc speed` alone says both: "1.25× (255 words a minute; normal speed 204)", and so does
+  `vc config` (`speed=1.25`, which also takes `1.25x`).
+- The speed a voice is given is the normal speed times the multiple, held to 90 to 400, wherever the setting's
+  speed was used: the reading `vc say` and `vc test` make, the standing line and the switch's announcement of the
+  controller, a controller started by Next, the reader bridge (a `read` or a `rate` with no speed), the
+  speed of a language (`rate.es` times the multiple) and the preview script. A front end that gives
+  `client.enqueue` the speed of the setting takes it from `state.speech_rate(config)`.
+- A reading that is going on is not touched, as it never was by `vc speed NUMBER`: what is read next takes the
+  new speed.
+- The bridge's `hello` keeps `rate`, the normal speed, and gains `speed`, the multiple.
+
 ### `vc help` says what two quick presses of Previous and Next do
 
 - The help said a reading; the keys move by a paragraph. Previous twice goes to the start of the paragraph

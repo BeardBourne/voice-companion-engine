@@ -55,7 +55,7 @@ class StandsAloneTest(unittest.TestCase):
     def test_the_settings_are_the_engines_own(self):
         from voice_companion import state
         self.assertEqual(sorted(state.DEFAULT_CONFIG),
-                         ["languages", "media_keys", "now_playing_title", "others_voice", "rate", "voice"])
+                         ["languages", "media_keys", "now_playing_title", "others_voice", "rate", "speed", "voice"])
         self.assertEqual(state.EXTRA_SETTINGS, {})
 
 
@@ -202,7 +202,7 @@ class DocsTest(unittest.TestCase):
         from voice_companion import cli
         from voice_companion import state
         readme = read("README.md")
-        for key in list(cli.BOOL_SETTINGS) + ["voice", cli.OTHERS_VOICE, "rate"]:
+        for key in list(cli.BOOL_SETTINGS) + ["voice", cli.OTHERS_VOICE, "rate", "speed"]:
             self.assertIn(key, state.DEFAULT_CONFIG, key)
             self.assertIn("| `%s` |" % key.replace("_", "-"), readme, key)
         self.assertEqual(sorted(cli.BOOL_SETTINGS), sorted(state.BOOL_KEYS))

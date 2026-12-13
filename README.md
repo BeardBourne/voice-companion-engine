@@ -191,7 +191,8 @@ These work from any terminal.
 | `vc previous`, `vc next` | What the keys below do, for a key of your own; `vc next` with nothing newer says where things stand |
 | `vc voice [NAME]` | Use a voice; without a name, the voice each language gets |
 | `vc voice others [NAME]` | A voice of their own for the lines of other sessions; `auto` gives them the same voice |
-| `vc speed [NUMBER]` | How fast it speaks, in words a minute |
+| `vc speed [NUMBER]` | How fast it speaks. `vc speed` alone says both numbers, as in "1.25× (255 words a minute; normal speed 204)". `vc speed 204` sets the normal speed, in words a minute (90 to 400), and leaves the multiple alone; `vc speed 1.5x` (also `1.5×` and `x1.5`) sets a multiple of the normal speed, from 0.5× to 4× |
+| `vc faster`, `vc slower` | Step the multiple through 0.75, 1, 1.25, 1.5, 1.75 and 2, and stop at the ends. A reading that is going on is not touched: what is read next takes the new speed, as with `vc speed 204` |
 | `vc say TEXT` | Read any text aloud |
 | `vc test` | Speak one test sentence |
 | `vc setup [kokoro \| quick-action]` | Add Siri voices and the media keys, a neural voice, or the Services entry |
@@ -309,7 +310,7 @@ still read by a matching voice; those phrases are left out there.
 
 ## Settings
 
-`vc voice` and `vc speed` change the voice and the speed. The rest are in
+`vc voice`, `vc speed`, `vc faster` and `vc slower` change the voice and the speed. The rest are in
 `~/.voice-companion/config.json`. `vc config` lists them and `vc config NAME
 VALUE` changes one; it is not in `vc help`, because these are for a rare need,
 such as turning the media keys off.
@@ -319,8 +320,9 @@ such as turning the media keys off.
 | `voice` | auto | A voice name, an identifier or an engine voice such as `kokoro:bf_emma`, or `auto` |
 | `voice.LANG` | auto | A voice for one language, for example `voice.ja` |
 | `others-voice` | auto | The voice of the lines of other sessions, as `vc voice others` sets it; `auto` is the same voice |
-| `rate` | 204 | Words per minute, 90 to 400 |
-| `rate.LANG` | — | A speed for one language, for example `rate.es` 140; setting it to `rate`'s own speed removes the line |
+| `rate` | 204 | The normal speed, in words per minute, 90 to 400 |
+| `speed` | 1 | A multiple of the normal speed, 0.5 to 4: `1.5` or `1.5x` is one and a half times. The speed a voice is given is `rate` times `speed`, held to 90 to 400 words a minute |
+| `rate.LANG` | — | A normal speed for one language, for example `rate.es` 140; setting it to `rate`'s own speed removes the line. `speed` applies to it too |
 | `languages` | on | Read each text with a voice of its own language |
 | `media-keys` | on | The media keys control playback |
 | `now-playing-title` | on | macOS Now Playing shows the first sentence being read |

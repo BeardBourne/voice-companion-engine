@@ -244,8 +244,9 @@ class CliTest(unittest.TestCase):
             self.assertEqual(result.returncode, 1, bad)
             self.assertIn("Speed is a number of words a minute from 90 to 400. The default is 204.", result.stdout)
         self.assertEqual(self.config()["rate"], 240)
-        # Alone, it says the speed; the settings file takes the same number, as an escape hatch.
-        self.assertIn("The voice speaks 240 words a minute.", self.vc("speed").stdout)
+        # Alone, it says the speed (see test_the_speed_alone_says_the_multiple_and_the_normal_speed); the settings
+        # file takes the same number, as an escape hatch.
+        self.assertEqual(self.vc("speed").stdout.splitlines()[0], "1× (240 words a minute; normal speed 240)")
         self.assertEqual(self.vc("config", "rate", "250").stdout.strip(), "rate=250")
         self.assertEqual(self.vc("config", "rate", "900").returncode, 1)
         self.assertEqual(self.config()["rate"], 250)
@@ -294,7 +295,7 @@ class CliTest(unittest.TestCase):
         from voice_companion import cli
         self.assertEqual(sorted(cli.command_names()),
                          sorted(["on", "off", "help", "doctor", "play", "pause", "stop", "previous", "next",
-                                 "voice", "speed", "test", "say", "setup"]))
+                                 "voice", "speed", "faster", "slower", "test", "say", "setup"]))
         # Hidden: the settings file, and what programs and installers start.
         self.assertEqual(sorted(cli.command_names(hidden=True)), ["bridge", "config", "helpers", "mcp"])
 
@@ -393,6 +394,96 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.vc("on").stdout.strip(), "Voice Companion is on.")
         self.assertEqual(self.vc("pause").stdout.strip(), "Nothing is playing.")
 
+    def test_a_multiple_of_the_normal_speed_is_written_three_ways(self):
+        for written in ("1.5x", "1.5\u00d7", "x1.5", "X1.5", "\u00d71.5", "1.5 x"):
+            done = self.vc("speed", written)
+            self.assertEqual((done.returncode, done.stdout.strip()),
+                             (0, "The voice now speaks at 1.5\u00d7 (306 words a minute; normal speed 204)."), written)
+            self.assertEqual(self.config()["speed"], 1.5)
+            self.vc("speed", "1x")
+            self.assertEqual(self.config()["speed"], 1)
+        # None of them touched the normal speed.
+        self.assertNotIn("rate", self.config())
+
+    def test_the_speed_alone_says_the_multiple_and_the_normal_speed(self):
+        self.assertEqual(self.vc("speed").stdout.splitlines()[0], "1\u00d7 (204 words a minute; normal speed 204)")
+        self.vc("speed", "1.25x")
+        out = self.vc("speed").stdout.splitlines()
+        self.assertEqual(out[0], "1.25\u00d7 (255 words a minute; normal speed 204)")
+        self.assertIn("`vc faster`", out[1])  # and how to change it
+        self.assertEqual(self.vc("speed", "240").stdout.strip(),
+                         "The normal speed is now 240 words a minute; at 1.25\u00d7 the voice speaks 300.")
+        self.assertEqual(self.vc("speed").stdout.splitlines()[0], "1.25\u00d7 (300 words a minute; normal speed 240)")
+        # Held to the range there is for a voice, and said as it is held.
+        self.vc("speed", "2x")
+        self.vc("speed", "250")
+        self.assertEqual(self.vc("speed").stdout.splitlines()[0], "2\u00d7 (400 words a minute; normal speed 250)")
+        self.vc("speed", "0.5x")
+        self.vc("speed", "120")
+        self.assertEqual(self.vc("speed").stdout.splitlines()[0], "0.5\u00d7 (90 words a minute; normal speed 120)")
+
+    def test_a_number_of_words_a_minute_sets_the_normal_speed_and_leaves_the_multiple_alone(self):
+        self.vc("speed", "1.5x")
+        self.assertEqual(self.vc("speed", "240").returncode, 0)
+        self.assertEqual((self.config()["rate"], self.config()["speed"]), (240, 1.5))
+        self.vc("faster")
+        self.vc("speed", "180")
+        self.assertEqual((self.config()["rate"], self.config()["speed"]), (180, 1.75))
+
+    def test_faster_and_slower_step_through_the_steps_and_stop_at_the_ends(self):
+        # From the normal speed up: each step, with the words a minute a voice is given at it (204 times it, held).
+        for step, said in ((1.25, "1.25\u00d7 (255"), (1.5, "1.5\u00d7 (306"), (1.75, "1.75\u00d7 (357"), (2, "2\u00d7 (400")):
+            done = self.vc("faster")
+            self.assertEqual((done.returncode, self.config()["speed"]), (0, step))
+            self.assertEqual(done.stdout.strip(), "The voice now speaks at %s words a minute; normal speed 204)." % said)
+        done = self.vc("faster")  # the end: nothing changes, and it says so
+        self.assertEqual((done.returncode, self.config()["speed"]), (0, 2))
+        self.assertEqual(done.stdout.strip(), "That is already the fastest: 2\u00d7 (400 words a minute; normal speed 204).")
+        for step in (1.75, 1.5, 1.25, 1, 0.75):
+            self.assertEqual(self.vc("slower").returncode, 0)
+            self.assertEqual(self.config()["speed"], step)
+        done = self.vc("slower")
+        self.assertEqual((done.returncode, self.config()["speed"]), (0, 0.75))
+        self.assertEqual(done.stdout.strip(),
+                         "That is already the slowest: 0.75\u00d7 (153 words a minute; normal speed 204).")
+        self.vc("faster")
+        self.assertEqual(self.config()["speed"], 1)
+        # A multiple that is no step goes to the step beside it, and one past the ends to the nearest step.
+        for typed, after_faster, after_slower in (("1.3x", 1.5, 1.25), ("3x", 3, 2), ("0.5x", 0.75, 0.5)):
+            self.vc("speed", typed)
+            self.vc("faster")
+            self.assertEqual(self.config()["speed"], after_faster, typed)
+            self.vc("speed", typed)
+            self.vc("slower")
+            self.assertEqual(self.config()["speed"], after_slower, typed)
+
+    def test_a_multiple_out_of_range_and_what_is_no_speed_are_refused(self):
+        self.vc("speed", "1.25x")
+        for bad in ("5x", "0.1x", "0x", "100x", "x0.4"):
+            done = self.vc("speed", bad)
+            self.assertEqual((done.returncode, done.stdout.strip()),
+                             (1, "A multiple of the normal speed is from 0.5\u00d7 to 4\u00d7."), bad)
+        for bad in ("x", "1.5xx", "1,5x", "1.5", "fast", "x1.5x"):
+            done = self.vc("speed", bad)
+            self.assertEqual(done.returncode, 1, bad)
+            self.assertIn("Speed is a number of words a minute from 90 to 400. The default is 204.", done.stdout)
+            self.assertIn("A multiple of it is written 1.5x, from 0.5\u00d7 to 4\u00d7.", done.stdout)
+        self.assertEqual(self.config()["speed"], 1.25)
+        self.assertEqual(self.vc("faster", "now").stdout.strip(),
+                         "`faster` takes nothing after it. Type `vc help` for the commands.")
+
+    def test_the_settings_file_takes_the_multiple_too(self):
+        self.assertIn("speed=1\n", self.vc("config").stdout)
+        self.assertEqual(self.vc("config", "speed").stdout.strip(), "speed=1")
+        for typed, kept in (("1.25", "speed=1.25"), ("2x", "speed=2"), ("x0.75", "speed=0.75"), ("1.333", "speed=1.33")):
+            self.assertEqual(self.vc("config", "speed", typed).stdout.strip(), kept, typed)
+        self.assertEqual(self.config()["speed"], 1.33)
+        self.assertIn("speed=1.33\n", self.vc("config").stdout)
+        for bad in ("9", "abc", "0", "5x"):
+            self.assertEqual(self.vc("config", "speed", bad).returncode, 1, bad)
+        self.assertEqual(self.config()["speed"], 1.33)
+        self.assertIn("speed", self.vc("config", "nonsense").stdout)  # listed among the settings there are
+
     def run_where_the_slash_is_typed(self, *args):
         """Run a command the way a front end inside a session does: with the command written `/vc`."""
         code = ("import sys; sys.path.insert(0, %r)\n"
@@ -413,7 +504,11 @@ class CliTest(unittest.TestCase):
             (("on", "please"), "`on` takes nothing after it. Type `/vc help` for the commands."),
         ):
             self.assertEqual(self.run_where_the_slash_is_typed(*typed).strip(), said, typed)
-        self.assertIn("with `/vc speed NUMBER`", self.run_where_the_slash_is_typed("speed"))
+        said = self.run_where_the_slash_is_typed("speed")
+        for typed in ("`/vc faster`", "`/vc slower`", "`/vc speed 1.5x`", "`/vc speed NUMBER`"):
+            self.assertIn(typed, said)
+        self.assertEqual(self.run_where_the_slash_is_typed("speed", "5x").strip(),
+                         "A multiple of the normal speed is from 0.5× to 4×.")
         self.assertIn("Choose one with `/vc voice NAME`.", self.run_where_the_slash_is_typed("voice"))
         self.vc("off")
         self.assertEqual(self.run_where_the_slash_is_typed("next").strip(),

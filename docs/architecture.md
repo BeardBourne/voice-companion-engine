@@ -337,7 +337,7 @@ before the first `read`.
 
 ```text
 {"cmd":"hello","client":"reader-mac","version":"0.1","keys":["play"]}
-    ->  {"event":"hello","engine":"0.1.0","protocol":6,"commands":[...],"rate":204,"rates":[90,400]}
+    ->  {"event":"hello","engine":"0.1.0","protocol":6,"commands":[...],"rate":204,"speed":1,"rates":[90,400]}
 {"cmd":"read","batch":1,"language":null,"rate":null,"sentences":[{"id":1,"text":"First."},{"id":2,"text":"Second."}]}
 {"cmd":"append","batch":2,"sentences":[{"id":3,"text":"Third."}]}
 {"cmd":"pause"}   {"cmd":"resume"}   {"cmd":"toggle"}
@@ -355,17 +355,20 @@ before the first `read`.
 
 - **What it takes.** The `hello` lists the bridge's `commands`, so that a front end shows
   only the controls it can use; a bridge from before them lists none and takes `hello`,
-  `read`, `append`, `stop` and `quit`. It also gives the speed of the setting (`rate`, in
-  words a minute) and the range a voice is given (`rates`).
+  `read`, `append`, `stop` and `quit`. It also gives the normal speed of the setting (`rate`, in
+  words a minute), the multiple of it that `vc speed 1.5x`, `vc faster` and `vc slower` set (`speed`;
+  1 is the normal speed; a bridge from before it sends none) and the range a voice is given (`rates`).
+  The speed a voice is given is `rate` times `speed`, held to that range.
 - **Steering.** `pause`, `resume` and `toggle` do to the reading going on what the media
   key does, and `back` and `forward` what Previous and Next do once, a sentence at a
   time, but never out of the bridge's own readings (`within`, see protocol.py): back at
   the first sentence says it again, and forward at the last sentence handed over goes
   nowhere. `rate` gives the bridge's readings a new speed at once: the sentence being said
   starts again at it, and what is appended later is read at it too. `rate` in a `read`
-  is the speed of that reading; null or none is the speed of the setting. A speed is held
-  to the range. The events that follow come from the looks, as for a key: `paused`,
-  `resumed`, `sentence`. Without a reading going on, each of these is an `error`.
+  is the speed of that reading, in words a minute as given; null or none is the speed of
+  the setting, `rate` times `speed`. A speed is held to the range. The events that follow
+  come from the looks, as for a key: `paused`, `resumed`, `sentence`. Without a reading
+  going on, each of these is an `error`.
 - **The Play key, with nothing to read.** A front end that names `"keys": ["play"]` in its
   `hello` takes the Play key whenever the voice has nothing to read, so that Play reads
   what the user selected, as the front end's own shortcut does. Its bridge listens on a
@@ -818,6 +821,12 @@ A front-end needs a moment when it has text, and a way to say who owns the voice
 
 1. Take the text and call `prepare.languages_of` and `prepare.prepare`.
 2. Call `client.enqueue(session, text, reading_id, voice, rate, kind, language)`.
+   The `rate` of the setting is `state.speech_rate(config)`: the normal speed `rate` times
+   the multiple `speed` (`vc speed 1.5x`, `vc faster`, `vc slower`), held to 90 to 400
+   words a minute; the bare `config["rate"]` is the normal speed only. A reading that
+   is given this number is said at its language's own speed times the multiple, if the
+   setting `rate.LANG` names one. A reading that is going on keeps its speed: what is
+   read next takes a new one, as it does after `vc speed 204`.
    It starts the controller of the session when none is running. The `kind` is
    one of "Kinds and priorities" above. To have cues, pass the reading as
    `segments=` (see "Cues on the way to the voice"); `text` stays the reading

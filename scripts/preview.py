@@ -45,7 +45,8 @@ def main():
         for piece in pieces:
             print(("  cue   " if piece.get("cue") else "  text  ") + piece["text"])
     if args.speak:
-        command = voices.speech_command(config.get("voice"), config.get("rate"), voice_language, config.get("voices"))
+        command = voices.speech_command(config.get("voice"), state.speech_rate(config), voice_language,
+                                        config.get("voices"))
         return subprocess.run(command, input=spoken.encode("utf-8")).returncode
     return 0
 

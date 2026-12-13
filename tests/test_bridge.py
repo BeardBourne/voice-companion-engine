@@ -32,9 +32,10 @@ CLI = os.path.join(ROOT, "voice_companion", "cli.py")
 SESSION = "vc-say"  # where a reading goes when no session has the voice
 TEXTS = ["Apples are red.", "Bananas are yellow.", "Cherries are dark.", "Dates are sweet.", "Eggplants are purple."]
 FINISHED = {"event": "finished"}
-# The hello of this version: what it takes, the speed of the setting (the test's config has none: the default) and the range.
+# The hello of this version: what it takes, the normal speed of the setting and the multiple of it (the test's config has
+# neither: the defaults) and the range.
 HELLO = {"event": "hello", "engine": __version__, "protocol": protocol.CONTROL, "commands": list(bridge.COMMANDS),
-         "rate": 204, "rates": [90, 400]}
+         "rate": 204, "speed": 1, "rates": [90, 400]}
 
 
 def sentence(number):
@@ -431,6 +432,26 @@ class SteeringTest(BridgeCase):
         front.expect(spoke(2))
         self.assertTrue(support.wait_until(lambda: self.rates() == [204, 300, 300, 300], 5),
                         support.read(os.path.join(self.dir, "say.log")))
+
+    def test_the_speed_of_the_setting_is_the_normal_speed_times_the_multiple(self):
+        # `vc speed 1.5x`: the hello keeps `rate`, the normal speed, and gains `speed`, the multiple. A read that names
+        # no speed, and a `rate` of null, are said at the two together; a speed of its own is kept as it was given.
+        support.write_config(self.dir, rate=200, speed=1.5)
+        front = self.start()
+        front.send({"cmd": "hello", "client": "reader-mac", "version": "0.1"})
+        front.expect(dict(HELLO, rate=200, speed=1.5))
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0))
+        self.assertTrue(support.wait_until(lambda: self.rates() == [300], 5), self.rates())
+        front.send({"cmd": "rate", "rate": 250})
+        front.expect({"event": "rate", "rate": 250})
+        front.send({"cmd": "rate", "rate": None})
+        front.expect({"event": "rate", "rate": 300})
+        # Held to the range, however the two come together.
+        support.write_config(self.dir, rate=300, speed=2)
+        front.send(read(2, 0, 1))
+        front.expect({"event": "stopped", "reason": "replaced"}, spoke(0))
+        self.assertTrue(support.wait_until(lambda: self.rates()[-1:] == [400], 5), self.rates())
 
     def test_a_read_may_carry_a_speed_of_its_own_held_to_the_range(self):
         front = self.start()
