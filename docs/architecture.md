@@ -455,8 +455,9 @@ Next) and a `cue` get a controller before that.
   that looked and found nothing, and `end` the sound that says its text has ended, for a
   front end that knows it has (see "The three sounds"). `state` is answered with what
   the voice is doing now, the object of "The state" as one event, and a front end that
-  has asked once is told again whenever the sentence changes, at most about once a
-  second. One that never asks is never told, so an older front end sees no event it
+  has asked once is told again whenever any part of it changes (the sentence, what
+  waits, the speed), at most about once a second. One that never asks is never told,
+  so an older front end sees no event it
   does not know. The steering commands above keep their meaning: they act on the
   bridge's own reading and never leave it.
 - **How it reads.** Each sentence goes through `prepare` as plain text and is a segment of
@@ -484,9 +485,13 @@ Next) and a `cue` get a controller before that.
   voice is. `sentence` is written when the sentence changes. When a key brings the voice
   back into a reading that had ended, it is followed again and ends again.
 - **Reasons.** `stop` is the front end's own `stop`, answered at once, and only when there
-  was a reading to end. `off` is the master switch. `replaced` is another front end's
-  reading having the voice. `interrupted` is anything else: a key, an interrupt, a
-  controller that went away.
+  was a reading to end. `off` is the master switch. `replaced` is another reading
+  having taken its place: this front end's next `read`, another reading in the same
+  controller, or one the listener started elsewhere, which took the voice (the
+  lock's record says `asked`). `interrupted` is anything else: a key, an interrupt,
+  a controller that went away. A reading the listener stopped was `interrupted`
+  also when a reply that had waited elsewhere is said next: that one took nobody's
+  place.
 - **Other front ends.** The bridge joins the session that has the voice, as `vc say` does.
   A `read` takes the voice as `vc say --now` does: it interrupts that session, a
   reading still going in `vc say`'s own controller, and the controller that is
@@ -771,7 +776,10 @@ session of its own.
   reading to the end of the last reading that waits behind it. The kernel frees the
   lock of a controller that dies. The controller that has the voice writes its
   session and its process number into the file, and nothing of what it reads:
-  `sounding.holder()` says who has the voice, without locking anything.
+  `sounding.holder()` says who has the voice, without locking anything. It goes by
+  whether that process still runs. A controller that waits for the voice asks the
+  lock itself once a second: a record left by a controller that died, whose process
+  number another process has since, is taken out, so nothing waits for ever.
 - **What comes by itself waits.** A reply, an update, a prompt line or a ping that
   reaches a controller while another one has the voice is taken, and waits in line
   there by the rules of its kind. The controller asks again about ten times a second.
@@ -793,6 +801,15 @@ session of its own.
   joined. It starts when the voice is free. A controller that does not give way
   within a second and a half keeps the voice: what was to start waits, and a
   paused reading stays paused.
+- **Nothing slips into a take.** The voice is free for a moment in the middle of a
+  take: between the reading that is ended and the one that starts, and for longer
+  when the controller that is to read has to be started first. Whoever takes the
+  voice for the listener says so before it ends anything (`sounding.take_begins`, the
+  file `voice.taking`, whose age counts), and says when the take has come. Until
+  then nothing that comes by itself starts, anywhere: what waited keeps waiting, and
+  a reply that arrives in that moment waits too. A take that never comes is
+  forgotten after three seconds. Without this, a reply that had waited would start
+  in the gap, say a word and be cut off, and the take would drop it.
 - **What only waited is not lost to a stop.** `vc say --now` and a `read` of the
   bridge stop what is being read before they read (`say.stop`): in the session with
   the voice, in `vc say`'s own, and in the one that is sounding. A controller there
@@ -802,7 +819,9 @@ session of its own.
   waited is said after it.
 - **A pause frees the voice.** What waited in another controller is said then. Play
   on the paused reading takes the voice back, and the reading goes on with the
-  sentence it was paused in.
+  sentence it was paused in. The keys still reach it when the other one has ended:
+  with nothing sounding they act on the reading that was paused last (see "The
+  state"), not on the session that spoke last.
 - **A reading that reads on keeps the voice for a moment.** The reader bridge hands
   a text over in batches, and each batch says `reads_on`. The next batch is in line
   before the last one ends, so nothing of another controller comes between them.
@@ -817,7 +836,8 @@ session of its own.
 - **The switch is heard once.** `vc off` tells one controller to say "VC off.", the
   one that is sounding first, and it takes the voice for the line. The others are
   only told to stop. What still waits in a controller when the voice goes off is
-  dropped: said when the voice comes on again, it would be old.
+  dropped: said when the voice comes on again, it would be old. `on` to a voice that
+  is on already switches nothing, so it takes no voice: what waits there waits on.
 - **Where the lock cannot be used,** as in a state folder that cannot be written,
   nothing waits: every controller speaks, as before there was a rule.
 
@@ -829,7 +849,7 @@ so every front end has the same ones.
 | Sound | It means | When it is played |
 |---|---|---|
 | `arrived` | something came for the listener, and waits because another controller has the voice | once, when the reading comes: its words follow when that reading ends or is paused. A reading that takes the place of one that waited already (a newer update, a newer ping of the same session) gives none |
-| `end` | the text that a reader front end handed over through the bridge has ended | when the front end asks for it with `cue`, after the `finished` of its last batch and with no `read` to follow. The bridge never plays it by itself: it cannot know whether the text goes on. Never for an agent's reply, and never over a reading that has begun in the same controller meanwhile |
+| `end` | the text that a reader front end handed over through the bridge has ended | when the front end asks for it with `cue`, after the `finished` of its last batch and with no `read` to follow. The bridge never plays it by itself: it cannot know whether the text goes on. Never for an agent's reply, and never over a reading that has begun meanwhile, in any controller |
 | `nothing` | Play was pressed, and there is nothing to read | no reading to continue, no reader front end took the key (or there is none), and no reply waits. Also when a front end asks for it, having found nothing to read |
 
 - A fourth sound is older and stays as it was: the chime for the user's own message
@@ -845,7 +865,10 @@ so every front end has the same ones.
 - After the last sentence of a reading that reads on, the voice is kept for the
   moment in which the bridge decides that the reading is over. A front end that asks
   for `end` then is heard before what waited in another controller: the voice is kept
-  until the sound has been heard.
+  until the sound has been heard. The sound is played with the voice. A request that
+  comes after the voice was let go takes it again for the sound when it is free;
+  when another controller has it by then, or the listener is taking it, the end
+  goes unmarked (`played` is false).
 
 ### The state
 
@@ -884,17 +907,20 @@ the object; `vc` alone shows the sentence among its lines.
   record says whether a reading plays there or is paused (`state`) and how many
   readings wait (`waiting`; a batch that goes on with a reading is more of that
   reading, and is not counted). It gained `waiting_by`, which says for which
-  sessions they wait, and three fields for the reading that plays or is paused:
-  `by`, `label` and `sender`, the session a line speaks for. A record whose
+  sessions they wait, three fields for the reading that plays or is paused:
+  `by`, `label` and `sender`, the session a line speaks for, and `paused_since`,
+  the time since when a reading is paused. A record whose
   controller is gone counts for nothing. The names come from the records of the
   sessions in `status/` (see "Pings and where things stand").
 - **The line Next says is another matter.** "Where things stand" says how the work
   of the sessions stands, from those same records of the sessions. The state says
   what the voice is doing.
 - **What the sentence names is what the keys steer** (`sounding.key_session`): the
-  session whose reading sounds; with nothing sounding, the session that read last
-  while its reading is paused, else the session the keys are pinned to
-  (`vc keys --session`), else the session that read last. The media-key helper
+  session whose reading sounds; with nothing sounding, the session whose reading
+  was paused last, in whichever controller it is; else the session the keys are
+  pinned to (`vc keys --session`), else the session that read last. A paused reading
+  lets the voice go, and what is said meanwhile in another controller makes that
+  session the last: the paused reading is still the one Play takes up. The media-key helper
   goes by this rule. A key typed as a command (`vc play`, `vc next`) goes by it
   while a reading sounds or is paused; with neither it goes to the session with the
   voice, as it always did. So of several readings that are paused, each in a
@@ -1036,6 +1062,7 @@ recorded folder stops counting once it is gone.
 | `config.json`, `disabled`, `owner.json`, `sessions.json`, `current` | any copy | every copy |
 | `hints.json`, `keys-used` | the controllers | every copy |
 | `voice.lock` | the controller that is sounding | every copy |
+| `voice.taking` | whoever takes the voice for the listener, for the moment of the take | the controllers |
 | `control/` | the controllers | every copy |
 | `venv/`, `engines/` | `vc setup` | every copy |
 | `VoiceCompanionMedia.app`, `media.*` | the controllers, and bridges that answer Play | every copy |

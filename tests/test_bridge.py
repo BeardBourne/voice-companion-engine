@@ -520,7 +520,7 @@ class TitleTest(BridgeCase):
 
 
 class StateTest(BridgeCase):
-    """`state`: what the voice is doing now, as one object; and from then on every change of its sentence."""
+    """`state`: what the voice is doing now, as one object; and from then on every change of it."""
 
     SLEEP = "30"
 
@@ -562,6 +562,28 @@ class StateTest(BridgeCase):
         self.assertEqual(self.states_until(front, "Ready."), ["Ready."])
         self.assertEqual([event for event in front.seen if event["event"] == "state"][1]["sounding"],
                          {"session": "vc-say", "title": "Slack", "paused": False, "by": "reader"})
+
+    def test_it_is_told_of_a_change_that_leaves_the_sentence_as_it_is(self):
+        front = self.start()
+        front.send({"cmd": "state"})
+        self.assertEqual(front.get()["sentence"], "Ready.")
+        front.send(read(1, 0, 1, title="Slack", session="vc-say"))
+        self.states_until(front, "Reading Slack.")
+        # A reply comes for another session and waits behind the reading: the sentence still names what sounds.
+        done = subprocess.run(support.python(
+            "from voice_companion import client",
+            "client.enqueue('s-one', 'A reply that waits.', 'w1', %r, 204)" % support.VOICE),
+            env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            event = front.get(timeout=max(0.1, deadline - time.time()))
+            if event is not None and event.get("event") == "state":
+                break
+        else:
+            self.fail("no state after a reply came to wait; seen: %s" % front.seen)
+        self.assertEqual(event["sentence"], "Reading Slack.")
+        self.assertEqual([(row["session"], row["count"]) for row in event["waiting"]], [("s-one", 1)])
 
     def test_it_is_told_of_what_other_front_ends_read_too(self):
         done = subprocess.run(support.python("from voice_companion import standing",
@@ -1306,15 +1328,21 @@ class UnitTest(unittest.TestCase):
         unit.ids, unit.session, unit.phase = ["a"], "s", phase
         return unit, events
 
-    def look(self, unit, status, history=None, disabled=False, at=None, voice=None):
+    def look(self, unit, status, history=None, disabled=False, at=None, voice=None, asked=True):
         """One look of the bridge at a controller that answers with `status` (and `history`), at a moment of a made-up clock.
 
-        `voice` is the session whose controller has the one voice, for the look that asks (see sounding.py)."""
+        `voice` is the session whose controller has the one voice, for the look that asks (see sounding.py),
+        and `asked` whether the listener's own action took it for that controller."""
         answers = {"status": status, "history": {"history": history or []}}
         clock = mock.patch.object(bridge.time, "monotonic", return_value=at if at is not None else 0.0)
+
+        def took(session=None):
+            return bool(voice and voice != session and asked)
+
         with clock, mock.patch.object(unit, "_ask", side_effect=lambda payload: answers[payload["cmd"]]), \
                 mock.patch.object(bridge.state, "is_disabled", return_value=disabled), \
-                mock.patch.object(bridge.sounding, "holder", return_value=voice):
+                mock.patch.object(bridge.sounding, "holder", return_value=voice), \
+                mock.patch.object(bridge.sounding, "took", side_effect=took):
             unit.poll()
 
     def where(self, source, paused=False, reading="a"):
@@ -1361,14 +1389,14 @@ class UnitTest(unittest.TestCase):
         self.look(unit, {"where": None, "moves": 1, "trail": []}, history=[{"id": "a", "status": "played"}], at=1.5)
         self.assertEqual(events[-1], FINISHED)
 
-    def settled(self, fates, where=None, disabled=False, error=None, ticks=(0.0, 0.2, 0.4), voice=None):
+    def settled(self, fates, where=None, disabled=False, error=None, ticks=(0.0, 0.2, 0.4), voice=None, asked=True):
         """What the bridge writes when it looks at moments `ticks` and finds the voice out of its readings."""
         unit, events = self.following()
         unit.ids = ["r%d" % number for number in range(len(fates))]
         history = [{"id": "r%d" % number, "status": fate} for number, fate in enumerate(fates) if fate is not None]
         status = {"where": where, "error": error}
         for tick in ticks:
-            self.look(unit, status, history=history, disabled=disabled, at=tick, voice=voice)
+            self.look(unit, status, history=history, disabled=disabled, at=tick, voice=voice, asked=asked)
         return events
 
     def test_the_end_of_a_reading_waits_a_moment_for_an_append_that_may_be_on_its_way(self):
@@ -1394,11 +1422,13 @@ class UnitTest(unittest.TestCase):
             self.assertEqual(self.settled(fates, ticks=(0.0, 0.2)), [], fates)  # it may be about to be replaced
             self.assertEqual(self.settled(fates), [stopped("interrupted")], fates)
 
-    def test_a_reading_cut_short_is_replaced_when_the_controller_of_another_session_has_the_voice(self):
+    def test_a_reading_cut_short_is_replaced_when_the_listener_took_the_voice_for_another_session(self):
         # One voice at a time: a reading that took the voice in another controller ended this one.
         for fates in (["interrupted"], ["played", "dropped"]):
             self.assertEqual(self.settled(fates, ticks=(0.0,), voice="another"), [stopped("replaced")], fates)
             self.assertEqual(self.settled(fates, voice="s"), [stopped("interrupted")], fates)  # its own session has it
+            # A reading that had only waited there, and is said now that this one was stopped, took nobody's place.
+            self.assertEqual(self.settled(fates, voice="another", asked=False), [stopped("interrupted")], fates)
         self.assertEqual(self.settled(["played"], voice="another"), [FINISHED])  # it had finished before
 
     def test_the_master_switch_is_the_reason_whatever_else_speaks(self):

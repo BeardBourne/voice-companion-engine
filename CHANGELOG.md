@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+### One voice at a time: what a review found
+
+- **A paused reading stays within reach of the keys.** A pause lets the voice go, and what waited in another
+  controller is said meanwhile and makes its session the last one. The keys then acted on that session: once
+  it had ended, the state said "Ready." though a reading was still paused, Play said there was nothing to
+  play, and a later reply of the paused session waited behind it where no key reached it. With nothing
+  sounding the keys now act on the reading that was paused last, in whichever controller it is
+  (`sounding.key_session`). The record of a controller says since when its reading is paused (`paused_since`).
+- **Nothing slips into a take.** A `read` of the bridge and `vc say --now` end what sounds first and hand their
+  text over after it, to a controller that may have to be started. A reply that had waited elsewhere could
+  start in that gap, say a word and be cut off, and the take dropped it. Whoever takes the voice for the
+  listener now says so before it ends anything (`sounding.take_begins`, the file `voice.taking`), a controller
+  that asks another one to give way says so as well, and until the take has come nothing that comes by itself
+  starts. What waited is said after the listener's reading. A take that never comes is forgotten after three
+  seconds.
+- **The sound of an end is played with the voice.** A `cue` for `end` that came after the voice was let go
+  played over whatever another controller was saying by then. It now takes the voice for the sound when the
+  voice is free, and is not played when another controller has it, when the listener is taking it, or when a
+  reading waits in the same controller and is about to start.
+- **`on` to a voice that is on takes no voice.** It counted as the listener's own action, so a reply that
+  waited in the session it reached cut off the reading that sounded elsewhere.
+- **A front end is told of every change of the state,** not only of its sentence: while one reading goes on
+  the sentence stays the same, and the readings that wait behind it, the speed and the session still change.
+- **`stopped` says `interrupted` for a reading the listener stopped,** also when a reply that had waited
+  elsewhere is said a moment later. `replaced` is for a reading whose place another one took: the lock's
+  record says whether the listener's action took the voice (`asked`).
+- **A record nobody stands behind does not keep the voice.** A controller that died leaves its record in the
+  lock file, and a reader of it goes by whether that process still runs. With the process number gone to
+  another process, what waited elsewhere waited until some other reading took the voice. A controller that
+  waits now asks the lock itself once a second and takes such a record out.
+- **`on` said while "VC off." is still heard leaves the voice on.** The switch goes off when that line has been
+  said, and an `on` that came before its end changed nothing, so the voice went off after the listener had
+  switched it on again. The last word counts now, and "VC on." is said after it.
+- **A reply that is about to start is not said to wait.** The record of a controller said for an instant that a
+  reading waits while nothing plays, between taking a reply and starting it. A front end that looked in that
+  instant showed "has a reply waiting" for a second while the reply was being read.
+- The voice is let go also when a start raised an error in the look of the serving loop, and a record of a
+  controller whose pid file is no text no longer ends `vc` and `vc state` with a traceback.
+
 ### The first press of Play after a login reaches the app that reads the selection
 
 - The key helper sends a key it catches to the controller of the session the keys act on, and with none running
@@ -67,7 +106,7 @@
 - `{"cmd":"cue","name":"nothing"}` plays the sound that says there is nothing to read, for a front end that
   looked and found nothing.
 - `{"cmd":"state"}` is answered with `{"event":"state", ...}`, the object of `vc state --json`. A front end
-  that has asked once is told again whenever the sentence changes, at most about once a second, whatever
+  that has asked once is told again whenever any part of it changes, at most about once a second, whatever
   changed it. One that never asks is never told, so an older front end sees no event it does not know.
 - The `hello` lists the new commands, and its protocol number is 8 (see the sound of the end above, and "One voice
   at a time" below).
@@ -92,7 +131,7 @@
   the controller of the session with the voice, and the state names the session that sent it. The record of a
   controller says so in `waiting_by`.
 - One rule says which session a key acts on (`sounding.key_session`): the one whose reading sounds; with
-  nothing sounding, the session that read last while its reading is paused, else the session the keys are
+  nothing sounding, the session whose reading was paused last, else the session the keys are
   pinned to, else the session that read last. The media-key helper had most of this rule in its own code; it
   is written once now, and `vc play`, `vc pause`, `vc stop`, `vc previous` and `vc next` go by it too while a
   reading sounds or is paused, so `vc play` takes up a paused reading in whichever session it is. What the

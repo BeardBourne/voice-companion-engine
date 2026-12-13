@@ -31,7 +31,9 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
 from test_bridge import BridgeCase, FINISHED, TEXTS, append, read as read_batch, spoke, stopped  # noqa: E402
+from voice_companion import say  # noqa: E402
 from voice_companion import sounding  # noqa: E402
+from voice_companion import state  # noqa: E402
 
 VOICE = "Test Voice"
 
@@ -360,8 +362,75 @@ class PauseTest(VoicesCase):
                                         ["Reading of one.", "Reading of two."], ["Reading of two.", "Reading of one."]))
 
 
+class PausedLastTest(VoicesCase):
+    """With nothing sounding, the keys act on the reading that was paused last, in whichever controller it is."""
+
+    def key_session(self):
+        return self.python("from voice_companion import sounding", "print(sounding.key_session())").stdout.strip()
+
+    def sentence(self):
+        return self.python("from voice_companion import sounding", "print(sounding.now()['sentence'])").stdout.strip()
+
+    def test_play_reaches_a_reading_that_was_paused_before_another_session_spoke(self):
+        # One is paused, and the ping that waited in two is said meanwhile: two is the last session from then on.
+        self.add("one", "r", "The app reads this. It goes on.")
+        self.wait_said("The app reads this.")
+        self.add("two", "g", "Alpha replied: done.", "ping")
+        self.request("one", {"cmd": "pause"})
+        self.wait_said("The app reads this.", "Alpha replied: done.")
+        self.assertEqual(self.key_session(), "two")  # what sounds is what a key acts on
+        self.quiet(["two"])
+        self.assertEqual(self.key_session(), "one")  # the paused reading, not the session that spoke last
+        self.assertEqual(self.sentence(), "Paused: a reply.")
+        self.assertEqual(self.vc("play").stdout.strip(), "Playing.")
+        self.wait_said("The app reads this.", "Alpha replied: done.", "The app reads this.")
+        self.assertEqual(self.status("one")["voice"], "here")
+
+    def test_a_reply_that_came_behind_the_paused_reading_is_reached_with_it(self):
+        self.add("one", "r", "The app reads this.")
+        self.wait_said("The app reads this.")
+        self.add("two", "g", "Alpha replied: done.", "ping")
+        self.request("one", {"cmd": "pause"})
+        self.quiet(["two"])
+        self.add("one", "f", "A later reply of one.")  # it waits behind the paused reading
+        self.assertEqual(self.vc("play").stdout.strip(), "Playing.")
+        self.quiet()
+        self.assertEqual(self.said()[2:], ["The app reads this.", "A later reply of one."])
+
+    def test_of_two_paused_readings_the_keys_act_on_the_one_paused_last(self):
+        self.add("one", "a", "Reading of one. More of one.")
+        self.wait_said("Reading of one.")
+        self.request("one", {"cmd": "pause"})
+        self.add("two", "b", "Reading of two. More of two.")
+        self.wait_said("Reading of one.", "Reading of two.")
+        self.request("two", {"cmd": "pause"})
+        self.assertEqual(self.key_session(), "two")
+        self.request("two", {"cmd": "interrupt"})  # the listener ends that one
+        self.assertEqual(self.key_session(), "one")
+
+    def test_a_pinned_session_gets_the_keys_only_when_no_reading_is_paused(self):
+        self.python("from voice_companion import state", "state.set_keys_pin('two')")
+        self.add("one", "a", "Reading of one. More of one.")
+        self.wait_said("Reading of one.")
+        self.request("one", {"cmd": "pause"})
+        self.assertEqual(self.key_session(), "one")
+        self.request("one", {"cmd": "interrupt"})
+        self.assertEqual(self.key_session(), "two")
+
+
 class ListenerTest(VoicesCase):
     """What the listener does takes the voice from another controller; what comes by itself never does."""
+
+    def test_the_switch_that_is_on_already_takes_no_voice(self):
+        # `vc on` goes to the session with the voice. Nothing was switched, so what waits there came by itself.
+        self.add("one", "r", "The app reads this. It goes on.")
+        self.wait_said("The app reads this.")
+        self.add("two", "f", "A reply that waits.")
+        self.request("two", {"cmd": "on"})
+        time.sleep(0.4)
+        self.assertEqual(self.sounding(), ["one"])
+        self.assertEqual(self.statuses("one"), {"r": "playing"})
+        self.assertEqual(self.status("two")["queue"], 1)
 
     def test_a_key_that_starts_speech_takes_the_voice(self):
         self.add("one", "old", "An old reply.")
@@ -396,6 +465,17 @@ class ListenerTest(VoicesCase):
         self.assertEqual(answer.get("standing"), "Nothing is running.")
         self.wait_said("The app reads this.", "Nothing is running.")
         self.assertEqual(self.sounding(), ["two"])
+
+    def test_on_said_while_the_line_of_the_switch_is_still_heard_leaves_the_voice_on(self):
+        self.add("one", "r", "The app reads this.")
+        self.wait_said("The app reads this.")
+        self.request("one", {"cmd": "off"})
+        self.wait_said("The app reads this.", "VC off.")
+        self.request("one", {"cmd": "on"})  # the listener's last word, before the line has ended
+        self.let_go()
+        self.wait_said("The app reads this.", "VC off.", "VC on.")
+        time.sleep(0.5)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "disabled")))
 
     def test_the_switch_is_heard_once_and_ends_every_reading(self):
         self.add("one", "r", "The app reads this. It goes on.")
@@ -484,6 +564,108 @@ class TakeOverTest(VoicesCase):
         status = self.request("two", stop)  # paused, with a reply behind it: ended, as a stop always did
         self.assertEqual((status["paused"], status["queue"]), (False, 0))
         self.assertEqual(self.request("two", {"cmd": "interrupt"})["queue"], 0)
+
+
+class TakingTest(VoicesCase):
+    """While the listener's own action is taking the voice, nothing that comes by itself starts."""
+
+    SESSIONS = ("one", "two", "three")
+
+    def mark(self, call):
+        self.python("from voice_companion import sounding", "sounding.%s()" % call)
+
+    def test_what_waited_does_not_start_in_the_gap_of_a_take_and_is_said_after_it(self):
+        # What `vc say --now` and a `read` of the bridge do when the controller they read in is slow to come:
+        # the reading that sounds is ended first, and the text is handed over a while later.
+        self.add("one", "r", "The app reads this. It goes on.")
+        self.wait_said("The app reads this.")
+        self.add("two", "f", "A reply that waits. Its second sentence.")
+        self.mark("take_begins")
+        self.request("one", {"cmd": "interrupt", "unless_waiting": True})  # what say.stop sends
+        time.sleep(0.8)  # three beats with the voice free
+        self.assertEqual(self.said(), ["The app reads this."])  # and what waited did not start
+        self.add("three", "t", "Selected text.", take=True)
+        self.mark("take_ends")
+        self.wait_said("The app reads this.", "Selected text.")
+        self.quiet()
+        self.assertEqual(self.said(), ["The app reads this.", "Selected text.", "A reply that waits.",
+                                       "Its second sentence."])
+        self.assertEqual(self.statuses("two"), {"f": "played"})  # it was never cut off, and never dropped
+
+    def test_a_reply_that_comes_in_the_gap_waits_as_well(self):
+        self.add("one", "r", "The app reads this.")
+        self.wait_said("The app reads this.")
+        self.mark("take_begins")
+        self.request("one", {"cmd": "interrupt"})
+        answer = self.add("two", "f", "A reply that just came.")  # the voice is free, and it is not its turn
+        self.assertEqual(answer.get("voice"), "elsewhere")
+        time.sleep(0.5)
+        self.assertEqual(self.said(), ["The app reads this."])
+        self.mark("take_ends")
+        self.wait_said("The app reads this.", "A reply that just came.")
+
+
+class TakeForgottenTest(VoicesCase):
+    EXTRA_ENV = {"VC_TAKE_SECONDS": "1.0"}
+
+    def test_a_take_that_never_comes_is_forgotten(self):
+        self.add("one", "r", "The app reads this.")
+        self.wait_said("The app reads this.")
+        self.add("two", "f", "A reply that waits.")
+        self.python("from voice_companion import sounding", "sounding.take_begins()")
+        began = time.time()
+        self.request("one", {"cmd": "interrupt", "unless_waiting": True})
+        self.wait_said("The app reads this.", "A reply that waits.")  # whoever was to take the voice is gone
+        self.assertGreaterEqual(time.time() - began, 0.9)
+
+
+class EndSoundTest(VoicesCase):
+    """The sound of an end is played with the voice: never over a reading of another controller."""
+
+    EXTRA_ENV = {"VC_SOUND": "/usr/bin/true"}  # a stand-in for the player of the short sounds
+
+    def test_it_is_not_played_over_the_voice_of_another_controller(self):
+        self.add("one", "b1", "Batch one.", reads_on=True)
+        self.wait_said("Batch one.")
+        self.add("two", "g", "Alpha replied: done. And more.", "ping")
+        self.let_go()
+        self.assertTrue(wait_until(lambda: not self.status("one")["playing"], 5))
+        os.unlink(os.path.join(self.dir, "open"))
+        self.wait_said("Batch one.", "Alpha replied: done.")  # the moment the voice was kept for has passed
+        self.assertEqual(self.request("one", {"cmd": "cue", "name": "end"}), {"ok": True, "played": False})
+        self.assertEqual(self.sounding(), ["two"])
+
+    def test_it_takes_a_voice_that_is_free_and_keeps_it_while_it_sounds(self):
+        self.add("one", "f", "A reply.")
+        self.quiet()
+        self.assertIsNone(self.status("one")["voice"])
+        self.assertEqual(self.request("one", {"cmd": "cue", "name": "end"}), {"ok": True, "played": True})
+        self.assertEqual(self.status("one")["voice"], "here")  # what waits elsewhere is said after the sound
+        self.assertTrue(wait_until(lambda: self.status("one")["voice"] is None, 5))
+
+    def test_it_is_not_played_while_the_listener_is_taking_the_voice(self):
+        self.add("one", "f", "A reply.")
+        self.quiet()
+        self.python("from voice_companion import sounding", "sounding.take_begins()")
+        self.assertEqual(self.request("one", {"cmd": "cue", "name": "end"}), {"ok": True, "played": False})
+
+
+class GhostTest(VoicesCase):
+    EXTRA_ENV = {"VC_VOICE_BEAT": "1.0"}  # long enough to write the record before what waits looks again
+
+    def test_what_waits_starts_though_the_record_names_a_holder_whose_number_another_process_has(self):
+        self.add("one", "r", "The app reads this.")
+        self.wait_said("The app reads this.")
+        self.add("two", "g", "Alpha replied: done.", "ping")
+        os.kill(self.procs["one"].pid, signal.SIGKILL)
+        self.procs["one"].wait(timeout=5)
+        self.stop_voices()
+        # The record it left names its process number. This test's own number stands for a process that got it.
+        with open(os.path.join(self.home, "voice.lock"), "w", encoding="utf-8") as handle:
+            json.dump({"session": "one", "pid": os.getpid(), "since": time.time()}, handle)
+        self.assertEqual(self.holder(), "one")
+        self.wait_said("The app reads this.", "Alpha replied: done.")
+        self.assertEqual(self.status("two")["voice"], "here")
 
 
 class DiesTest(VoicesCase):
@@ -662,6 +844,21 @@ class BridgeNextReadTest(BridgeVoiceCase):
         self.assertEqual(self.spoken(), ["A first reply.", TEXTS[0], TEXTS[2], "Alpha replied: done."])
 
 
+class BridgeStopTest(BridgeVoiceCase):
+    SLEEP = "1.0"
+
+    def test_a_reading_the_listener_stopped_was_interrupted_though_what_waited_speaks_next(self):
+        self.session_with_a_reply_read()
+        front = self.start()
+        front.send(read_batch(1, 0, 1, session="vc-say"))
+        front.expect(spoke(0))
+        answer = self.other_reading("g", "Alpha replied: done.", kind="ping", session="s-one")
+        self.assertEqual(answer.get("voice"), "elsewhere")
+        self.control({"cmd": "interrupt"}, "vc-say")  # a key: the listener's Stop
+        front.expect(stopped("interrupted"))  # nothing took its place: the ping had only waited
+        self.wait_spoken("Alpha replied: done.")
+
+
 class BridgeTakeTest(BridgeVoiceCase):
     SLEEP = "30"  # a sentence lasts until something ends it
 
@@ -723,7 +920,7 @@ class LockTest(unittest.TestCase):
         one.take()
         with open(self.path, encoding="utf-8") as handle:
             record = json.load(handle)
-        self.assertEqual(sorted(record), ["pid", "session", "since"])
+        self.assertEqual(sorted(record), ["asked", "pid", "session", "since"])
         self.assertEqual((record["session"], record["pid"]), ("a_session_with_a_name", os.getpid()))
         self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
         one.free()
@@ -739,6 +936,49 @@ class LockTest(unittest.TestCase):
         one = self.voice("one")
         self.assertTrue(one.take())  # and the kernel freed its lock
         self.assertEqual(sounding.holder(), "one")
+
+    def test_a_record_that_nobody_stands_behind_is_taken_out(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, "w", encoding="utf-8") as handle:  # a number that another process has now: this one
+            json.dump({"session": "ghost", "pid": os.getpid(), "since": time.time()}, handle)
+        self.assertEqual(sounding.holder(), "ghost")
+        one = self.voice("one")
+        self.assertTrue(one.clear_stale())
+        self.assertIsNone(sounding.holder())
+        self.assertFalse(one.mine)  # it only looked
+        self.assertFalse(one.clear_stale())  # nothing is left to take out
+        self.assertTrue(one.take())
+
+    def test_the_record_of_a_controller_that_has_the_voice_is_left(self):
+        one, two = self.voice("one"), self.voice("two")
+        self.assertTrue(one.take())
+        self.assertFalse(two.clear_stale())
+        self.assertFalse(one.clear_stale())
+        self.assertEqual(sounding.holder(), "one")
+
+    def test_the_record_says_whether_the_listener_took_the_voice(self):
+        one = self.voice("one")
+        one.take()
+        self.assertFalse(sounding.took("two"))  # it came by itself
+        one.free()
+        one.take(asked=True)
+        self.assertTrue(sounding.took("two"))
+        self.assertFalse(sounding.took("one"))  # its own
+        one.free()
+        self.assertFalse(sounding.took("two"))
+
+    def test_a_take_is_under_way_until_it_is_said_to_be_over_or_is_forgotten(self):
+        with mock.patch.object(sounding, "TAKING", os.path.join(self.tmp.name, "home", "voice.taking")):
+            self.assertFalse(sounding.take_under_way())
+            sounding.take_begins()
+            self.assertTrue(sounding.take_under_way())
+            sounding.take_ends()
+            self.assertFalse(sounding.take_under_way())
+            sounding.take_ends()  # saying it twice is no matter
+            sounding.take_begins()
+            long_ago = time.time() - sounding.TAKE_SECONDS - 1
+            os.utime(sounding.TAKING, (long_ago, long_ago))
+            self.assertFalse(sounding.take_under_way())  # whoever said so is gone
 
     def test_a_process_that_ends_frees_the_voice_it_had(self):
         code = ("import sys, time; sys.path.insert(0, %r)\n"
@@ -784,6 +1024,48 @@ class LockTest(unittest.TestCase):
             one.take()
             self.assertEqual(log.call_count, 2)  # said once by each, and not at every sentence
             one.free()
+
+
+class SayNowTest(unittest.TestCase):
+    """`vc say --now` says that it takes the voice before it ends anything, and that the take has come once
+    its text is handed over."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.seen = []
+        self.answer = {"ok": True, "added": True}
+        for target, name, value in (
+                (sounding, "TAKING", os.path.join(self.tmp.name, "home", "voice.taking")),
+                (say, "stop", lambda *a, **k: self.seen.append(("stop", sounding.take_under_way()))),
+                (say, "target_session", lambda: "vc-say"),
+                (say.state, "is_disabled", lambda: False),
+                (say.state, "load_config", state.default_config),
+                (say.client, "enqueue", self.enqueue),
+                (say.client, "is_available", lambda session: True),
+                (say.voices, "resolve_voice", lambda *a, **k: "Test Voice"),
+                (say.voices, "label", lambda *a, **k: "Test Voice")):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def enqueue(self, *args, **kwargs):
+        self.seen.append(("enqueue", sounding.take_under_way(), kwargs.get("take")))
+        return self.answer
+
+    def test_the_take_is_under_way_from_before_the_stop_until_the_text_is_handed_over(self):
+        self.assertEqual(say.read_aloud("A text for now.", now=True)[0], True)
+        self.assertEqual(self.seen, [("stop", True), ("enqueue", True, True)])
+        self.assertFalse(sounding.take_under_way())
+
+    def test_a_text_that_waits_its_turn_takes_nothing(self):
+        self.assertEqual(say.read_aloud("A text for later.")[0], True)
+        self.assertEqual(self.seen, [("enqueue", False, False)])
+
+    def test_a_controller_that_is_slow_to_answer_may_still_take_the_voice(self):
+        self.answer = {"ok": False, "unanswered": True}
+        self.assertEqual(say.read_aloud("A text for now.", now=True)[0], True)
+        self.assertTrue(sounding.take_under_way())  # the mark runs out by itself
 
 
 if __name__ == "__main__":
