@@ -267,6 +267,18 @@ class CliTest(unittest.TestCase):
         out = self.vc("help").stdout
         self.assertIn("Double-press that key. Stop: end what plays, and drop what waits.", out)
         self.assertIn("vc say", out)
+        # What two quick presses do, in matching words for the two keys: a paragraph, and at the edges the
+        # reading before or after (Controller.paragraph_back and paragraph_forward; tests.test_playback).
+        self.assertIn("The previous media key. Go back to the sentence before this one, wherever in it you are.", out)
+        self.assertIn("Double-press that key. Go back to the start of the paragraph before this one; from the first "
+                      "paragraph, to the last paragraph of the reading before it (in the first reading, to its "
+                      "start).", out)
+        self.assertIn("Double-press that key. Skip to the start of the next paragraph; from the last paragraph, to "
+                      "the next reading.", out)
+        self.assertIn("previous | next", out)
+        self.assertIn("what the keys do: once a sentence, twice quickly a paragraph", out)
+        self.assertNotIn("quickly a reading", out)
+        self.assertNotIn("Say the sentence again", out)
         # The reader has no sessions of its own to move the voice between.
         for word in ("vc here", "vc sessions", "vc move", "vc report"):
             self.assertNotIn(word, out)

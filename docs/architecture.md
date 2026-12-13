@@ -104,7 +104,7 @@ line of JSON per request:
 | `pause`, `resume`, `toggle`, `interrupt` | control what is playing; `interrupt` ends everything that plays or waits, except the readings of the kinds its `keep` lists: one of them that waits is said at once, and one that is being said is said to its end (the hush of a new message keeps the prompt lines of other sessions). With `hand_over`, those readings leave the controller instead, listed in the answer's `handed`, for the controller the voice moved to |
 | `end` | end the readings named in `readings` and no others: the one that waits is dropped, the one that plays is left as a skip leaves it, and what waits goes on |
 | `list` | make the list the session's own replies, `readings` oldest first, listed unheard (see "Pings and where things stand"); an older controller answers `unknown command` and keeps its list |
-| `previous`, `next` | a key press: once a sentence, twice quickly a reading |
+| `previous`, `next` | a key press: once a sentence, twice quickly a paragraph (see the keys in the README) |
 | `sentence_back`, `sentence_forward`, `reply_back`, `reply_forward` | the same steps, said outright |
 | `replay`, `back`, `forward` | move through the readings |
 | `status`, `history` | what is playing and what was read; the sentences counted, and the title, are those of the reading, never its cues. `status` also says `where` the voice is, see below |
@@ -277,7 +277,8 @@ or to none at the start of a reading. So the keys step over it:
 - Heard in a cue, next goes to the sentence after it, and previous says the
   sentence it follows again. The time that decides this counts from where that
   sentence began. At the start of a reading, next goes to the first sentence.
-- Two quick presses of next leave the reading, as they do anywhere.
+- Two quick presses of next go to the start of the next paragraph, and from the last paragraph
+  to the next reading, as they do anywhere.
 
 That is why the hint says "Press next twice to skip." and not once. One press goes
 to the next sentence, and a detail is the rest of its reading.

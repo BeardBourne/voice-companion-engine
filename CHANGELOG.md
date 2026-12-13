@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### `vc help` says what two quick presses of Previous and Next do
+
+- The help said a reading; the keys move by a paragraph. Previous twice goes to the start of the paragraph
+  before this one; from the first paragraph, to the last paragraph of the reading before it, and in the
+  first reading to its start. Next twice goes to the start of the next paragraph; from the last paragraph,
+  to the next reading. The line for Previous once no longer promises "the sentence again": it is the
+  sentence before, as it has been since 2026-12-12. No behaviour changed. The README and the docs say the
+  same, in the same words for both keys.
+
 ### Characters no voice should be given are dropped first, in every language
 
 - The guard on incoming text drops private-use characters (U+E000 to U+F8FF and the two planes above:

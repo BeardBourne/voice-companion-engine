@@ -48,7 +48,7 @@ fails, the text is read by another voice instead, and `vc` shows the reason.
   follows the session with the voice; the desktop's media keys and its Now
   Playing menu talk to it. PlayPause pauses or resumes (a quick double press
   interrupts), Next and Previous step sentence by sentence, and a double press
-  steps a reply. The title comes from the setting `now-playing-title`.
+  steps a paragraph. The title comes from the setting `now-playing-title`.
 - **Microphone hold.** A program recording on the microphone holds speech back,
   asked of PulseAudio or PipeWire through `pactl`, the same rule as on macOS.
 - **Selected text.** The Quick Action is macOS-only; on Linux bind a shortcut to

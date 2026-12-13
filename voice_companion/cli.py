@@ -44,10 +44,10 @@ HIDDEN = ("config", "mcp", "bridge", "helpers")
 KEYS_HELP = """\
 The play/pause media key. Pause or play.
 Double-press that key. Stop: end what plays, and drop what waits.
-The previous media key. Say the sentence again, or the one before it.
-Double-press that key. This reading from its start, or the reading before it.
+The previous media key. Go back to the sentence before this one, wherever in it you are.
+Double-press that key. Go back to the start of the paragraph before this one; from the first paragraph, to the last paragraph of the reading before it (in the first reading, to its start).
 The next media key. Skip to the next sentence; with nothing newer, say where things stand.
-Double-press that key. Skip to the next reading."""
+Double-press that key. Skip to the start of the next paragraph; from the last paragraph, to the next reading."""
 # The commands, as (what to type, what it does). `vc help` prints them in this order, and a
 # front-end's own lines (Profile.help_lines) come after the first two.
 STATE_HELP = (
@@ -57,7 +57,7 @@ STATE_HELP = (
 COMMAND_HELP = (
     ("on | off", "the voice on or off"),
     ("play | pause | stop", "pause and play what is read; stop ends it and drops what waits"),
-    ("previous | next", "what the keys do: once a sentence, twice quickly a reading"),
+    ("previous | next", "what the keys do: once a sentence, twice quickly a paragraph"),
     ("voice [NAME]", "the voice: with a name, use it; without one, the voice each language gets"),
     ("voice others [NAME]", "the voice of other sessions' pings and lines; auto is the same voice"),
     ("speed [NUMBER]", "how fast it speaks, in words a minute"),
@@ -1284,7 +1284,7 @@ def _control(args, cmd):
         return 1
     if cmd in ("previous", "next"):
         # Bound to a key, this runs once per press; the controller makes a
-        # reading step of two quick presses, so it needs the moment of each.
+        # paragraph step of two quick presses, so it needs the moment of each.
         result = client.command(session, CONTROLS[cmd], at=STARTED)
     else:
         result = client.command(session, CONTROLS[cmd])

@@ -212,9 +212,9 @@ presses stop), and **Control-Option-V** turns the whole engine off and on again.
 | Play/pause | Pause or play |
 | Play/pause, twice | Stop: end what plays and drop what waits |
 | Previous | The sentence before this one, wherever in it you are |
-| Previous, twice | The paragraph before this one, from its start; at the first, the reading before |
+| Previous, twice | Go back to the start of the paragraph before this one; from the first paragraph, to the last paragraph of the reading before it (in the first reading, to its start) |
 | Next | Skip to the next sentence; with nothing newer, say where things stand |
-| Next, twice | Skip to the next paragraph; after the last, the next reading |
+| Next, twice | Skip to the start of the next paragraph; from the last paragraph, to the next reading |
 
 One press moves by a sentence, two quick presses by a paragraph. There is no
 timing rule but the one that tells a double press: a single press acts at once.
