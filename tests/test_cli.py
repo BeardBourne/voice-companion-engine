@@ -901,12 +901,16 @@ class SayTest(unittest.TestCase):
                 ("s-one", "s-one", [("s-one", "interrupt"), (say.SESSION, "interrupt")]),
                 (None, "s-three", [(say.SESSION, "interrupt"), ("s-three", "interrupt")])):
             sent = []
+            fields = []
             with mock.patch.object(say.ownership, "owner", return_value=owner), \
                     mock.patch.object(say.sounding, "holder", return_value=sounds), \
                     mock.patch.object(say.client, "is_available", return_value=True), \
-                    mock.patch.object(say.client, "command", side_effect=lambda *args: sent.append(args) or {}):
+                    mock.patch.object(say.client, "command",
+                                      side_effect=lambda *args, **more: sent.append(args) or fields.append(more) or {}):
                 self.assertTrue(say.stop())
             self.assertEqual(sent, told, (owner, sounds))
+            # What only waits for the voice there was not being read: it is left to be said later.
+            self.assertEqual(fields, [{"unless_waiting": True}] * len(told))
         with mock.patch.object(say.client, "is_available", return_value=False), \
                 mock.patch.object(say.sounding, "holder", return_value=None):
             self.assertFalse(say.stop("s-two"))

@@ -114,12 +114,16 @@ def stop(session=None):
     it, and nothing else would end it (`vc say --now`, the reader bridge and the
     speak tool's stop_speaking all stop here). And in the session whose controller
     is sounding now, whichever it is (sounding.holder): Stop ends what is heard.
+
+    What only waits for the voice in one of those sessions is left there
+    (`unless_waiting`): a ping that came while another controller was sounding was
+    not being read, and it is said when the voice is free again.
     """
     stopped = False
     for name in dict.fromkeys(filter(None, (session or ownership.owner() or SESSION, SESSION, sounding.holder()))):
         try:
             if client.is_available(name):
-                client.command(name, "interrupt")
+                client.command(name, "interrupt", unless_waiting=True)
                 stopped = True
         except (OSError, ValueError):
             pass

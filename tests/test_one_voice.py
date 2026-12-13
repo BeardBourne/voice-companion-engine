@@ -192,7 +192,7 @@ class VoicesCase(unittest.TestCase):
         try:
             def idle():
                 found = [self.status(session) for session in sessions or self.SESSIONS
-                         if self.procs[session].poll() is None]
+                         if session not in self.procs or self.procs[session].poll() is None]  # or one a command started
                 return not any(status["playing"] or status["queue"] for status in found)
             self.assertTrue(wait_until(idle, timeout), "the voices did not come to rest: %s" % self.said())
         finally:
@@ -382,12 +382,12 @@ class ListenerTest(VoicesCase):
         self.assertEqual(self.sounding(), ["one"])
         taken = self.add("two", "b", "A text asked for now.", take=True)
         self.assertNotIn("voice", taken)
-        # It took the voice for its controller: what waited there is said first, as it would be anyway.
-        self.wait_said("The app reads this.", "A text that waits.")
+        # It took the voice, and it goes first: what only waited for the voice there is said after it.
+        self.wait_said("The app reads this.", "A text asked for now.")
         self.assertEqual(self.sounding(), ["two"])
         self.assertEqual(self.statuses("one"), {"r": "interrupted"})
         self.quiet()
-        self.assertEqual(self.said(), ["The app reads this.", "A text that waits.", "A text asked for now."])
+        self.assertEqual(self.said(), ["The app reads this.", "A text asked for now.", "A text that waits."])
 
     def test_next_with_nothing_newer_says_where_things_stand_over_no_other_voice(self):
         self.add("one", "r", "The app reads this. It goes on.")
@@ -411,6 +411,81 @@ class ListenerTest(VoicesCase):
         self.assertEqual([self.status(session)["queue"] for session in self.SESSIONS], [0, 0])
 
 
+class BeatTest(VoicesCase):
+    """What waited starts a beat after the voice is free, and what the listener does in that beat lets nothing in."""
+
+    EXTRA_ENV = {"VC_VOICE_BEAT": "1.0"}  # long enough to act in
+
+    def test_what_waited_starts_a_beat_after_the_voice_is_free(self):
+        self.add("one", "r", "The app reads this.")
+        self.wait_said("The app reads this.")
+        self.add("two", "g", "Alpha replied: done.", "ping")
+        self.request("one", {"cmd": "interrupt"})
+        freed = time.time()
+        time.sleep(0.5)
+        self.assertEqual(self.said(), ["The app reads this."])  # the beat between two voices
+        self.assertEqual(self.status("two")["voice"], "elsewhere")  # it still waits
+        self.wait_said("The app reads this.", "Alpha replied: done.")
+        self.assertGreaterEqual(time.time() - freed, 0.9)
+
+    def test_a_pause_that_is_taken_back_at_once_lets_nothing_in(self):
+        self.add("one", "r", "The app reads this. It goes on.")
+        self.wait_said("The app reads this.")
+        self.add("two", "g", "Alpha replied: done.", "ping")
+        self.request("one", {"cmd": "pause"})
+        self.request("one", {"cmd": "resume"})
+        self.wait_said("The app reads this.", "The app reads this.")
+        time.sleep(1.5)
+        self.assertEqual(self.said(), ["The app reads this.", "The app reads this."])
+        self.assertEqual(self.status("two")["queue"], 1)
+
+    def test_what_did_not_have_to_wait_starts_at_once(self):
+        self.add("two", "g", "Alpha replied: done.", "ping")
+        self.wait_said("Alpha replied: done.", timeout=0.8)
+
+    def test_what_comes_after_a_wait_that_was_dropped_has_not_waited(self):
+        self.add("one", "r", "The app reads this.")
+        self.wait_said("The app reads this.")
+        self.add("two", "g", "Alpha replied: done.", "ping")
+        self.assertEqual(self.request("two", {"cmd": "interrupt"})["queue"], 0)  # what waited is dropped
+        self.quiet()
+        time.sleep(0.3)  # the voice is free
+        answer = self.add("two", "h", "Beta replied: done.", "ping")
+        self.assertNotIn("voice", answer)
+        self.wait_said("The app reads this.", "Beta replied: done.", timeout=0.8)
+
+
+class TakeOverTest(VoicesCase):
+    """Whoever stops what is being read to read something else leaves what only waits for the voice."""
+
+    def test_a_text_asked_for_now_ends_the_reading_and_what_waited_elsewhere_is_said_after_it(self):
+        self.python("from voice_companion import ownership", "ownership.is_owner('two', '/work/alpha')")
+        self.add("one", "r", "The app reads this. It goes on.")
+        self.wait_said("The app reads this.")
+        self.add("two", "g", "Beta replied: done.", "ping")  # it waits in the session with the voice
+        now = self.vc("say", "--now", "A text for now.")  # read where the replies are read, at once
+        self.assertEqual(now.returncode, 0, now.stdout)
+        self.wait_said("The app reads this.", "A text for now.")
+        self.assertEqual(self.statuses("one"), {"r": "interrupted"})
+        self.quiet()
+        # The ping was never being read, so the stop did not drop it: it is said in its turn.
+        self.assertEqual(self.said(), ["The app reads this.", "A text for now.", "Beta replied: done."])
+
+    def test_a_stop_for_something_else_leaves_a_controller_that_only_waits_and_ends_one_that_reads_or_is_paused(self):
+        stop = {"cmd": "interrupt", "unless_waiting": True}  # what say.stop sends
+        self.add("one", "r", "The app reads this. It goes on.")
+        self.wait_said("The app reads this.")
+        self.add("two", "g", "Alpha replied: done.", "ping")
+        self.assertEqual(self.request("two", stop)["queue"], 1)  # nothing of it was being read
+        self.assertIsNone(self.request("one", stop)["current"])  # this one was reading
+        self.wait_said("The app reads this.", "Alpha replied: done.")
+        self.request("two", {"cmd": "pause"})
+        self.add("two", "f", "A reply behind it.")
+        status = self.request("two", stop)  # paused, with a reply behind it: ended, as a stop always did
+        self.assertEqual((status["paused"], status["queue"]), (False, 0))
+        self.assertEqual(self.request("two", {"cmd": "interrupt"})["queue"], 0)
+
+
 class DiesTest(VoicesCase):
     def test_a_controller_that_dies_frees_the_voice(self):
         self.add("one", "r", "The app reads this. It goes on.")
@@ -429,7 +504,7 @@ class DiesTest(VoicesCase):
 class ReadsOnTest(VoicesCase):
     """A reading that reads on keeps the voice for a moment after its last sentence: its next batch may be on its way."""
 
-    EXTRA_ENV = {"VC_VOICE_KEEP": "1.5"}
+    EXTRA_ENV = {"VC_VOICE_KEEP": "3"}  # long enough to tell it from the beat between two voices on a busy machine
 
     def test_the_voice_is_kept_for_a_moment_and_a_batch_that_comes_in_it_goes_first(self):
         self.add("one", "b1", "Batch one.", reads_on=True)
@@ -450,21 +525,21 @@ class ReadsOnTest(VoicesCase):
         self.assertTrue(wait_until(lambda: not self.status("one")["playing"], 5))
         ended = time.time()
         self.wait_said("Batch one.", "Alpha replied: done.")
-        self.assertGreaterEqual(time.time() - ended, 1.0)
+        self.assertGreaterEqual(time.time() - ended, 2.5)
 
     def test_a_reading_that_does_not_read_on_keeps_nothing_and_a_stop_keeps_nothing(self):
         self.add("one", "f", "A reply.")
         self.wait_said("A reply.")
         self.add("two", "g", "Alpha replied: done.", "ping")
         self.let_go()
-        self.wait_said("A reply.", "Alpha replied: done.", timeout=1.2)
+        self.wait_said("A reply.", "Alpha replied: done.", timeout=2.0)
         os.unlink(os.path.join(self.dir, "open"))
         self.quiet()
         self.add("one", "b1", "Batch one. More of it.", reads_on=True)
         self.wait_said("A reply.", "Alpha replied: done.", "Batch one.")
         self.add("two", "g2", "Beta replied: done.", "ping")
         self.request("one", {"cmd": "interrupt"})  # the listener's Stop: the reading did not end by itself
-        self.wait_said("A reply.", "Alpha replied: done.", "Batch one.", "Beta replied: done.", timeout=1.2)
+        self.wait_said("A reply.", "Alpha replied: done.", "Batch one.", "Beta replied: done.", timeout=2.0)
 
 
 class CommandTest(VoicesCase):
@@ -491,9 +566,11 @@ class CommandTest(VoicesCase):
         self.assertEqual(self.said(), ["The app reads this."])
         now = self.vc("say", "--now", "A text for now.")
         self.assertIn("Reading 15 characters", now.stdout)
-        self.wait_said("The app reads this.", "A text for now.")
+        self.wait_said("The app reads this.", "A text for now.")  # at once, before the text that waited
         self.assertEqual(self.statuses("one"), {"r": "interrupted"})
         self.assertEqual(self.holder(), "vc-say")
+        self.quiet(["one", "two", "vc-say"])
+        self.assertEqual(self.said(), ["The app reads this.", "A text for now.", "A text for later."])
 
     def test_vc_test_says_that_its_sentence_waits(self):
         self.add("one", "r", "The app reads this.")
@@ -564,6 +641,25 @@ class BridgeLateAppendTest(BridgeVoiceCase):
         front.expect(spoke(1), FINISHED)
         self.wait_spoken("Alpha replied: done.")
         self.assertEqual(self.spoken(), ["A first reply.", TEXTS[0], TEXTS[1], "Alpha replied: done."])
+
+
+class BridgeNextReadTest(BridgeVoiceCase):
+    SLEEP = "0.5"
+
+    def test_a_new_read_lets_nothing_in_before_it_and_what_waited_is_said_after_it(self):
+        # The listener reads another selection while a ping waits for the first one to end. The bridge ends
+        # its reading and starts the next: the ping neither slips in between nor is dropped with the stop.
+        self.session_with_a_reply_read()
+        front = self.start()
+        front.send(read_batch(1, 0, 1, session="vc-say"))
+        front.expect(spoke(0))
+        self.wait_spoken(TEXTS[0])  # the stand-in writes its sentence a moment after it starts
+        answer = self.other_reading("g", "Alpha replied: done.", kind="ping", session="s-one")
+        self.assertEqual(answer.get("voice"), "elsewhere")
+        front.send(read_batch(2, 2, session="vc-say"))
+        front.expect(stopped("replaced"), spoke(2), FINISHED)
+        self.wait_spoken("Alpha replied: done.")
+        self.assertEqual(self.spoken(), ["A first reply.", TEXTS[0], TEXTS[2], "Alpha replied: done."])
 
 
 class BridgeTakeTest(BridgeVoiceCase):

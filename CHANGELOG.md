@@ -38,9 +38,9 @@
 - One rule says which session a key acts on (`sounding.key_session`): the one whose reading sounds; with
   nothing sounding, the session that read last while its reading is paused, else the session the keys are
   pinned to, else the session that read last. The media-key helper had most of this rule in its own code; it
-  is written once now, and `vc play`, `vc pause`, `vc stop`, `vc previous` and `vc next` go by it too, so
-  `vc play` takes up a paused reading in whichever session it is. What the sentence names is what the keys
-  steer.
+  is written once now, and `vc play`, `vc pause`, `vc stop`, `vc previous` and `vc next` go by it too while a
+  reading sounds or is paused, so `vc play` takes up a paused reading in whichever session it is. What the
+  sentence names is what the keys steer.
 
 ### Three short sounds: something arrived and waits, a reading has ended, nothing to read
 
@@ -78,6 +78,15 @@
   controller that acts for the listener tells the one that has the voice `interrupt`, and starts.
 - A pause frees the voice, and what waited in another controller is said. Play on the paused reading takes
   the voice back.
+- What waited starts a beat after the voice is free, a quarter of a second, and not the instant it is: a
+  pause between two voices, in which a reader app that ends its reading to read the next selection, or a
+  pause that is taken back at once, lets nothing in between. A reading that comes while the voice is free
+  starts at once, and one that comes within the beat gives no `arrived` sound.
+- What only waited for the voice is not lost to a stop. `say.stop` sends `interrupt` with `unless_waiting`,
+  which leaves a controller alone in which nothing plays or is paused and whose readings only wait for the
+  controller that has the voice. The reading the listener asked for (`take`) goes first in line where it is
+  read, and what waited is said after it: a ping that waited while the app read is still said after the next
+  selection, or after `vc say --now`.
 - A batch of the reader bridge says that its reading reads on (`reads_on`). The next batch is in line
   before the last one ends, and the controller keeps the voice for 0.8 seconds after a last sentence, so a
   batch that comes a moment late still goes before what waits elsewhere.
@@ -90,7 +99,7 @@
   with `replaced`.
 - The protocol number is 7. A controller of number 6 does not know the rule and would speak over the one
   that has the voice, so it is asked to retire at the next reading. New in `enqueue`: `take` (the listener
-  asked for the reading now) and `reads_on`.
+  asked for the reading now) and `reads_on`; new in `interrupt`: `unless_waiting`.
 
 ### Two quick presses of Next go to the paragraph after the one the listener was in
 

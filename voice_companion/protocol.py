@@ -74,6 +74,9 @@ reading waits for the controller that has it), and one more reason why a step is
 "elsewhere". A controller asks the one that has the voice to give way with `interrupt`,
 which a controller of any number obeys. `cue` is a new command, which plays one of the
 three short sounds (arrived, end, nothing); a controller that does not know it refuses it.
+`unless_waiting` in an `interrupt` leaves a controller alone in which nothing plays or is
+paused and whose readings only wait for the controller that has the voice: whoever stops
+what is being read to read something else (say.stop) sends it.
 
 The hold of speech while a microphone is in use needed no number of its own. The
 `held` and `held_by` fields of `status` are answers that a copy which does not know

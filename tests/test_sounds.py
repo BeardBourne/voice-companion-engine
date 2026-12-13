@@ -148,6 +148,35 @@ class ArrivedTest(HeardCase):
         self.assertEqual(self.heard(), [])
 
 
+class ArrivedBeatTest(HeardCase):
+    EXTRA_ENV = {"VC_VOICE_BEAT": "1.0"}  # the beat between two voices, long enough to come in
+
+    def test_what_comes_in_the_beat_after_the_voice_was_let_go_gives_none(self):
+        self.add("one", "r", "The app reads this.")
+        self.wait_said("The app reads this.")
+        self.add("two", "a", "Alpha replied: done.", "ping", sender="alpha")
+        self.wait_said("The app reads this.", "(arrived)")
+        self.request("one", {"cmd": "interrupt"})
+        time.sleep(0.4)  # nobody has the voice now: what waited starts in a moment
+        answer = self.add("two", "b", "Beta replied: done.", "ping", sender="beta")
+        self.assertEqual(answer["queued"], 2)
+        self.wait_said("The app reads this.", "(arrived)", "Alpha replied: done.")
+        self.quiet()
+        self.assertEqual(self.said(), ["The app reads this.", "(arrived)", "Alpha replied: done.", "Beta replied: done."])
+        self.assertEqual(self.heard(), ["arrived"])
+
+    def test_what_comes_after_a_wait_that_was_dropped_gives_none(self):
+        self.add("one", "r", "The app reads this.")
+        self.wait_said("The app reads this.")
+        self.add("two", "a", "Alpha replied: done.", "ping", sender="alpha")
+        self.wait_said("The app reads this.", "(arrived)")
+        self.request("two", {"cmd": "interrupt"})  # what waited is dropped
+        self.quiet()
+        self.add("two", "b", "Beta replied: done.", "ping", sender="beta")  # the voice is free: it is said at once
+        self.wait_said("The app reads this.", "(arrived)", "Beta replied: done.", timeout=0.8)
+        self.assertEqual(self.heard(), ["arrived"])
+
+
 class ArrivedMicTest(HeardCase):
     EXTRA_ENV = {"VC_MIC_FIRST_LOOK": "0"}  # a microphone in use is found at once
 
