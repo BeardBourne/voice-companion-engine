@@ -240,7 +240,7 @@ class CliTest(unittest.TestCase):
         said = self.vc("speed", "240")
         self.assertEqual((said.returncode, said.stdout.strip()), (0, "The voice now speaks 240 words a minute."))
         self.assertEqual(self.config()["rate"], 240)
-        for bad in ("fast", "20", "900", "2.5"):
+        for bad in ("fast", "20", "900", "4.5", "0.4"):  # neither words a minute nor a multiple, bare or written
             result = self.vc("speed", bad)
             self.assertEqual(result.returncode, 1, bad)
             self.assertIn("Speed is a number of words a minute from 90 to 400. The default is 204.", result.stdout)
@@ -406,6 +406,22 @@ class CliTest(unittest.TestCase):
         # None of them touched the normal speed.
         self.assertNotIn("rate", self.config())
 
+    def test_a_number_alone_from_half_to_four_is_a_multiple_and_a_comma_may_be_the_decimal_mark(self):
+        # Words a minute run from 90 to 400, so a number that small cannot be them; and 1,5x is how many write 1.5x.
+        for typed, kept in (("2", 2), ("1.5", 1.5), ("1,5", 1.5), ("1,5x", 1.5), ("x1,25", 1.25), ("0,75\u00d7", 0.75),
+                            ("0.5", 0.5), (".75", 0.75), ("4", 4), ("1", 1), ("2.50", 2.5)):
+            self.vc("speed", "1.25x")
+            done = self.vc("speed", typed)
+            self.assertEqual((done.returncode, self.config()["speed"]), (0, kept), typed)
+            self.assertTrue(done.stdout.startswith("The voice now speaks at %g\u00d7 (" % kept), done.stdout)
+        self.assertNotIn("rate", self.config())  # none of them touched the normal speed
+        # The words a minute are as they were, at both ends, and so is the settings command.
+        for typed in ("90", "204", "400"):
+            self.assertEqual(self.vc("speed", typed).returncode, 0, typed)
+            self.assertEqual((self.config()["rate"], self.config()["speed"]), (int(typed), 2.5), typed)
+        self.assertEqual(self.vc("config", "speed", "1,5").stdout.strip(), "speed=1.5")
+        self.assertEqual(self.vc("config", "speed", "3").stdout.strip(), "speed=3")
+
     def test_the_speed_alone_says_the_multiple_and_the_normal_speed(self):
         self.assertEqual(self.vc("speed").stdout.splitlines()[0], "1\u00d7 (204 words a minute; normal speed 204)")
         self.vc("speed", "1.25x")
@@ -458,13 +474,32 @@ class CliTest(unittest.TestCase):
             self.vc("slower")
             self.assertEqual(self.config()["speed"], after_slower, typed)
 
+    def test_a_multiple_set_beyond_the_last_step_is_not_called_the_fastest_and_the_way_on_is_said(self):
+        # `vc speed 3x` is allowed, so "already the fastest" would be untrue: the stop is the step's, and the way on is told.
+        for typed, command, said in (
+            ("3x", "faster", "The voice speaks at 3\u00d7 (400 words a minute; normal speed 204). "
+                             "`vc faster` stops at 2\u00d7; `vc speed Nx` sets a multiple up to 4\u00d7."),
+            ("0.6x", "slower", "The voice speaks at 0.6\u00d7 (122 words a minute; normal speed 204). "
+                               "`vc slower` stops at 0.75\u00d7; `vc speed Nx` sets a multiple down to 0.5\u00d7."),
+            # The limits themselves are the fastest and the slowest there are.
+            ("4x", "faster", "That is already the fastest: 4\u00d7 (400 words a minute; normal speed 204)."),
+            ("0.5x", "slower", "That is already the slowest: 0.5\u00d7 (102 words a minute; normal speed 204)."),
+        ):
+            self.vc("speed", typed)
+            done = self.vc(command)
+            self.assertEqual((done.returncode, done.stdout.strip(), self.config()["speed"]),
+                             (0, said, float(typed[:-1])), typed)  # and nothing moved
+        self.vc("speed", "3x")
+        self.assertEqual(self.vc("slower").stdout.strip(),  # the other way, it goes on to the step beside it
+                         "The voice now speaks at 2\u00d7 (400 words a minute; normal speed 204).")
+
     def test_a_multiple_out_of_range_and_what_is_no_speed_are_refused(self):
         self.vc("speed", "1.25x")
         for bad in ("5x", "0.1x", "0x", "100x", "x0.4"):
             done = self.vc("speed", bad)
             self.assertEqual((done.returncode, done.stdout.strip()),
                              (1, "A multiple of the normal speed is from 0.5\u00d7 to 4\u00d7."), bad)
-        for bad in ("x", "1.5xx", "1,5x", "1.5", "fast", "x1.5x"):
+        for bad in ("x", "1.5xx", "1,5,5x", "1,x", "1.5.5", "4.5", "0.4", "5", "0", "fast", "x1.5x"):
             done = self.vc("speed", bad)
             self.assertEqual(done.returncode, 1, bad)
             self.assertIn("Speed is a number of words a minute from 90 to 400. The default is 204.", done.stdout)
@@ -842,6 +877,13 @@ class CliTest(unittest.TestCase):
         self.assertIn("vc setup quick-action", out.stdout)
         self.assertIn("vc setup kokoro", out.stdout)
 
+    def test_every_command_it_names_is_in_quotes_and_the_last_two_are_joined_by_or(self):
+        out = self.vc("setup", "bogus")
+        self.assertEqual((out.returncode, out.stdout.strip()), (1, (
+            "`vc setup bogus` is not known. Use `vc setup`, `vc setup quick-action`, `vc setup reader`, "
+            "`vc setup espeak`, `vc setup kokoro` or `vc setup piper`.")))
+        self.assertEqual(out.stdout.count("`") % 2, 0)  # no quote is left open
+
 
 class SayTest(unittest.TestCase):
     """`vc say` hands its reading over as a final reply, and believes only an answer that took it."""
@@ -1052,9 +1094,15 @@ class SetupReaderTest(unittest.TestCase):
     """`vc setup reader` fetches the app's repository and runs its install.sh.
 
     Git and install.sh are stand-ins here, and the platform is whatever a test says: nothing is cloned or installed.
+    The home folder, where the app's repository is kept, is a folder of the test.
     """
 
     def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = os.path.join(tmp.name, "home")
+        self.folder = os.path.join(self.home, "reader-app")  # where the repository is kept
+        self.fetches = 0  # how many repositories were fetched: the file `fetch` in each says which it is
         self.calls = []  # (argv, keywords) of every process it started
         self.clone_status = 0
         self.script_status = 0
@@ -1064,6 +1112,7 @@ class SetupReaderTest(unittest.TestCase):
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
         stack.enter_context(mock.patch.object(vc_cli, "sys", self.platform))
+        stack.enter_context(mock.patch.object(vc_cli.vc_state, "VC_HOME", self.home))
         stack.enter_context(mock.patch.object(vc_cli.subprocess, "run", side_effect=self.fake_run))
 
     def fake_run(self, argv, **keywords):
@@ -1072,12 +1121,23 @@ class SetupReaderTest(unittest.TestCase):
             if self.problem is not None:
                 raise self.problem
             if self.clone_status == 0:
+                self.fetches += 1
                 os.makedirs(argv[-1])
+                with open(os.path.join(argv[-1], "fetch"), "w", encoding="utf-8") as handle:
+                    handle.write(str(self.fetches))
                 if self.has_script:
                     with open(os.path.join(argv[-1], "install.sh"), "w", encoding="utf-8") as handle:
                         handle.write("exit 0\n")
             return types.SimpleNamespace(returncode=self.clone_status)
         return types.SimpleNamespace(returncode=self.script_status)
+
+    def fetched(self):
+        """Which fetch the kept copy is from, or None when there is no copy."""
+        try:
+            with open(os.path.join(self.folder, "fetch"), encoding="utf-8") as handle:
+                return int(handle.read())
+        except OSError:
+            return None
 
     def setup(self, target="reader", **fields):
         args = types.SimpleNamespace(target=target, remove=False, force=False, dry_run=False, app_dir=None,
@@ -1087,29 +1147,51 @@ class SetupReaderTest(unittest.TestCase):
             status = vc_cli.setup(args)
         return status, printed.getvalue()
 
-    def test_it_fetches_the_repository_to_a_temporary_folder_and_runs_its_install_with_yes(self):
+    def test_it_fetches_the_repository_to_a_folder_under_the_home_and_runs_its_install_with_yes_there(self):
         status, printed = self.setup()
-        self.assertEqual((status, printed), (0, ""))
+        self.assertEqual(status, 0)
         (git, git_keywords), (script, script_keywords) = self.calls
-        clone = git[-1]
-        self.assertEqual(git, ["git", "clone", "--quiet", "--depth", "1", vc_cli.READER_URL, clone])
+        self.assertEqual(git, ["git", "clone", "--quiet", "--depth", "1", vc_cli.READER_URL, self.folder + ".new"])
         self.assertEqual(vc_cli.READER_URL, "https://github.com/BeardBourne/voice-companion-desktop-app")
         self.assertEqual(git_keywords["env"]["GIT_TERMINAL_PROMPT"], "0")  # the user's own access, never a prompt
         self.assertEqual(script, ["sh", "install.sh", "--yes"])
-        self.assertEqual(script_keywords, {"cwd": clone})  # and the environment as it is: VC_HOME stays
-        self.assertFalse(os.path.exists(os.path.dirname(clone)))  # the temporary folder is gone again
+        self.assertEqual(script_keywords, {"cwd": self.folder})  # and the environment as it is: VC_HOME stays
+        # The folder stays: what install.sh says to do later, `git pull` and `./install.sh`, and `./uninstall.sh`,
+        # is about the folder it ran in. And it is said where that is.
+        self.assertEqual((self.fetched(), os.listdir(self.home)), (1, ["reader-app"]))
+        self.assertEqual(printed, "The app's repository is kept in %s: update the app with `git pull` and "
+                                  "`./install.sh` there, remove it with `./uninstall.sh`.\n" % self.folder)
+
+    def test_each_run_replaces_the_copy_there_was_and_a_fetch_that_fails_leaves_it(self):
+        self.setup()
+        self.setup()
+        self.assertEqual(self.fetched(), 2)  # the second copy took the place of the first
+        os.makedirs(self.folder + ".new")  # what a fetch that was cut off left beside it
+        self.clone_status = 128
+        self.assertEqual(self.setup()[0], 1)
+        self.assertEqual((self.fetched(), os.listdir(self.home)), (2, ["reader-app"]))  # the copy, and nothing else
+        self.clone_status, self.has_script = 0, False  # a fetch with no install.sh in it is no better
+        self.assertEqual(self.setup()[0], 1)
+        self.assertEqual((self.fetched(), os.listdir(self.home)), (2, ["reader-app"]))
+
+    def test_a_copy_that_cannot_take_its_place_is_said_and_install_is_not_run(self):
+        with mock.patch.object(vc_cli.os, "replace", side_effect=PermissionError(13, "Permission denied")):
+            self.assertEqual(self.setup(), (1, "The reader app could not be put in %s: Permission denied\n" % self.folder))
+        self.assertEqual([argv[0] for argv, _ in self.calls], ["git"])
+        self.assertEqual(os.listdir(self.home), [])  # and nothing is left of the fetch
 
     def test_the_app_dir_and_no_launch_are_passed_on_and_the_app_dir_is_made_absolute(self):
         self.setup(app_dir="Apps", no_launch=True)
         self.assertEqual(self.calls[1][0], ["sh", "install.sh", "--yes", "--app-dir", os.path.abspath("Apps"),
                                             "--no-launch"])
 
-    def test_the_exit_status_of_install_is_passed_on(self):
+    def test_the_exit_status_of_install_is_passed_on_and_where_the_repository_is_is_said_only_when_it_worked(self):
         for status in (0, 1, 2):
             self.script_status = status
-            self.assertEqual(self.setup()[0], status)
+            done, printed = self.setup()
+            self.assertEqual((done, "is kept in" in printed), (status, status == 0))
         self.script_status = -9  # a signal ended it
-        self.assertEqual(self.setup()[0], 1)
+        self.assertEqual(self.setup(), (1, ""))
 
     def test_a_clone_that_fails_says_in_one_sentence_that_access_is_needed_and_installs_nothing(self):
         sentence = ("The reader app could not be fetched: access to its repository, "
@@ -1135,12 +1217,25 @@ class SetupReaderTest(unittest.TestCase):
     def test_a_dry_run_changes_nothing_and_the_options_it_does_not_take_are_refused(self):
         status, printed = self.setup(dry_run=True, no_launch=True)
         self.assertEqual(status, 0)
-        self.assertEqual(printed, "Would fetch https://github.com/BeardBourne/voice-companion-desktop-app into a "
-                                  "temporary folder and run: sh install.sh --yes --no-launch\n")
+        self.assertEqual(printed, "Would fetch https://github.com/BeardBourne/voice-companion-desktop-app into %s "
+                                  "and run: sh install.sh --yes --no-launch\n" % self.folder)
+        self.assertFalse(os.path.exists(self.home))
         for fields in ({"remove": True}, {"force": True}):
             self.assertEqual(self.setup(**fields)[0], 1)  # it installs: --remove must not install
         self.assertEqual(self.setup(target="kokoro", no_launch=True)[0], 1)
         self.assertEqual(self.setup(target=None, app_dir="Apps")[0], 1)
+        self.assertEqual(self.calls, [])
+
+    def test_an_option_it_does_not_take_is_refused_in_one_line_with_status_1_before_anything_is_fetched(self):
+        refused = (("--bogus", "`setup` does not take `--bogus`. Type `vc help` for the commands."),
+                   ("--app-dir", "`setup` needs more after it. Type `vc help` for the commands."))
+        with tempfile.TemporaryDirectory() as folder:  # the real command: the platform and the parser are the real ones
+            env = dict(os.environ, VC_HOME=os.path.join(folder, "home"), VC_MEDIA="0")
+            for option, said in refused:
+                real = subprocess.Popen([sys.executable, CLI, "setup", "reader", option], stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, text=True, env=env)
+                out, err = real.communicate(timeout=30)
+                self.assertEqual((real.returncode, out.strip(), err), (1, said, ""), option)  # not 2: install.sh is not run
         self.assertEqual(self.calls, [])
 
     def test_it_is_in_the_help_beside_the_other_setup_commands_and_the_command_takes_the_options(self):

@@ -170,6 +170,36 @@ class SharedSettingsTest(HomeCase):
         # and a tag of its own is kept as written (voices.reading_rate picks the base language first).
         self.assertEqual(out, {"es": 140, "zh": 400, "es-MX": 120})
 
+    def test_a_multiple_too_large_to_be_a_number_reads_as_none_and_no_command_fails_on_it(self):
+        with open(os.path.join(self.home, "config.json"), "w", encoding="utf-8") as handle:
+            handle.write('{"rate": 204, "speed": ' + "9" * 400 + "}")  # JSON may hold a whole number of any length
+        out = json.loads(self.py(
+            "import json\n"
+            "from voice_companion import state\n"
+            "print(json.dumps([state.load_config()['speed'], state.speech_rate(state.load_config()),\n"
+            "                  state.speech_rate({'rate': 204, 'speed': 10 ** 400}),\n"
+            "                  state.parse_multiple(10 ** 400), state.parse_multiple(-10 ** 400)]))"))
+        self.assertEqual(out, [1, 204, 204, None, None])  # as for any other speed that is no number
+        for words, said in ((("speed",), "1\u00d7 (204 words a minute; normal speed 204)"), (("config", "speed"), "speed=1")):
+            done = subprocess.run([sys.executable, os.path.join(ROOT, "voice_companion", "cli.py"), *words],
+                                  env=self.env, capture_output=True, text=True, timeout=30)
+            self.assertEqual((done.returncode, done.stderr, done.stdout.splitlines()[:1]), (0, "", [said]), words)
+
+    def test_a_multiple_of_zero_or_less_reads_as_the_normal_speed_like_one_that_is_no_number(self):
+        speeds = [0, -1, -3.5, 0.0, -0.0, "0x", "x0", "fast", None, [], True,  # none of them says a multiple
+                  0.3, 1.5, "2x", 9]  # and these do: the first and the last are held to the range
+        out = json.loads(self.py(
+            "import json\n"
+            "from voice_companion import state\n"
+            "found = []\n"
+            "for speed in json.loads(%r):\n"
+            "    with open(state.CONFIG, 'w') as handle:\n"
+            "        json.dump({'rate': 204, 'speed': speed}, handle)\n"
+            "    config = state.load_config()\n"
+            "    found.append([config['speed'], state.speech_rate(config), state.speech_rate({'rate': 204, 'speed': speed})])\n"
+            "print(json.dumps(found))" % json.dumps(speeds)))
+        self.assertEqual(out, [[1, 204, 204]] * 11 + [[0.5, 102, 90], [1.5, 306, 306], [2, 400, 400], [4, 400, 400]])
+
     def test_the_speed_of_a_reading_is_its_languages_when_one_is_set(self):
         out = json.loads(self.py(
             "import json\n"

@@ -22,8 +22,9 @@ VENV = os.path.join(VC_HOME, "venv")
 CLI_SHIM = os.path.join(VC_HOME, "bin", "vc")
 DISABLED = os.path.join(VC_HOME, "disabled")
 CURRENT = os.path.join(VC_HOME, "current")
-# The session the user pinned the keys to ("vc keys NAME"): the media keys act on it until it is
-# cleared or that session is gone, whatever played last.
+# The session the user pinned the keys to ("vc keys --session NAME"): the media keys act on it whenever nothing
+# else is being read or paused, whatever played last, until the pin is cleared (`vc keys --last`) or the key
+# helper finds that the session has no controller (it ends after an hour with nothing to read).
 KEYS_PIN = os.path.join(VC_HOME, "keys-session")
 MEDIA_READY = os.path.join(VC_HOME, "media.ready")
 MEDIA_LOCK = os.path.join(VC_HOME, "media.lock")
@@ -443,9 +444,24 @@ def parse_multiple(text):
     if isinstance(text, bool):
         return None
     if isinstance(text, (int, float)):
-        return float(text) if text == text and abs(text) != float("inf") else None
+        try:
+            value = float(text)
+        except OverflowError:  # a whole number too large for a float: JSON may hold one of any length
+            return None
+        return value if value == value and abs(value) != float("inf") else None
     found = _MULTIPLE.match(text.strip()) if isinstance(text, str) else None
     return float(found.group(1) or found.group(2)) if found else None
+
+
+def _setting_multiple(value):
+    """The multiple that the value of the setting `speed` says, or None when it says none.
+
+    That is what parse_multiple finds, except that zero or less is no multiple: a voice cannot speak at none
+    of its normal speed or less. Such a value reads as the default, as a text that is no number does, and not
+    as the slowest speed there is.
+    """
+    multiple = parse_multiple(value)
+    return multiple if multiple is not None and multiple > 0 else None
 
 
 def held_multiple(value):
@@ -475,7 +491,7 @@ def speech_rate(config, rate=None):
     """
     normal = config.get("rate") if rate is None else rate
     try:
-        multiple = parse_multiple(config.get("speed", 1))
+        multiple = _setting_multiple(config.get("speed", 1))
         wanted = float(normal) * (1 if multiple is None else multiple)
         return min(MAX_RATE, max(MIN_RATE, int(round(wanted))))
     except (TypeError, ValueError, OverflowError):
@@ -491,8 +507,9 @@ def _checked(data):
         result["rate"] = min(MAX_RATE, max(MIN_RATE, rate))
     except (TypeError, ValueError, OverflowError):  # 1e999 is a number to JSON
         result["rate"] = DEFAULT_CONFIG["rate"]
-    # The multiple of that speed: a number, or written as one (1.5x); one that is not reads as 1.
-    multiple = parse_multiple(data.get("speed"))
+    # The multiple of that speed: a number, or written as one (1.5x); one that is not, or that is zero or
+    # less, reads as 1.
+    multiple = _setting_multiple(data.get("speed"))
     result["speed"] = DEFAULT_CONFIG["speed"] if multiple is None else held_multiple(multiple)
     for key in ("voice", "others_voice"):
         voice = data.get(key)

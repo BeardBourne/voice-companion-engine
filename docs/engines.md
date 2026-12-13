@@ -45,10 +45,14 @@ fails, the text is read by another voice instead, and `vc` shows the reason.
   and their models; nothing outside `~/.voice-companion/engines` changes.
   They need x86_64 or arm64 and glibc 2.28 or newer.
 - **Media keys.** A small MPRIS player (`org.mpris.MediaPlayer2.voicecompanion`)
-  follows the session with the voice; the desktop's media keys and its Now
-  Playing menu talk to it. PlayPause pauses or resumes (a quick double press
-  interrupts), Next and Previous step sentence by sentence, and a double press
-  steps a paragraph. The title comes from the setting `now-playing-title`.
+  follows the session the keys act on, by the same rule as on the Mac: the
+  session whose reading sounds; with nothing sounding, one whose reading is
+  paused; else the session pinned with `vc keys --session NAME`; else the one
+  that read last. A pin whose session has had no controller for about ten
+  seconds is dropped. The desktop's media keys and its Now Playing menu talk to
+  it. PlayPause pauses or resumes (a quick double press interrupts), Next and
+  Previous step sentence by sentence, and a double press steps a paragraph. The
+  title comes from the setting `now-playing-title`.
 - **Microphone hold.** A program recording on the microphone holds speech back,
   asked of PulseAudio or PipeWire through `pactl`, the same rule as on macOS.
 - **Selected text.** The Quick Action is macOS-only; on Linux bind a shortcut to

@@ -140,10 +140,14 @@ The Quick Action runs `vc say --now`, so what it reads is in the list of reading
 too, and Previous and Next work in it.
 
 The Mac app that reads what you select, and marks the sentence being spoken, is a
-repository of its own. On a Mac, `vc setup reader` fetches it into a temporary folder and
-runs its `install.sh --yes` there. `--app-dir DIR` says where the app goes and
-`--no-launch` does not start it; `--dry-run` says what would run. The exit status is the
-script's: 0 done, 1 failed, 2 a bad option. The repository is private for now, so the fetch
+repository of its own. On a Mac, `vc setup reader` fetches it into `reader-app` in the
+Voice Companion folder (`~/.voice-companion`), replacing the copy there was, and runs its
+`install.sh --yes` there. The folder stays: the installer's own advice, `git pull` and
+`./install.sh` there to update the app and `./uninstall.sh` to remove it, is about that
+folder. `--app-dir DIR` says where the app goes and `--no-launch` does not start it;
+`--dry-run` says what would run. The exit status is the script's: 0 done, 1 failed. An
+option `vc` does not take, or one that lacks its value, is refused in one line with
+status 1, before anything is fetched. The repository is private for now, so the fetch
 uses your own git access and never asks for a password; without access the command says
 so. Elsewhere it says that the app is for the Mac.
 
@@ -201,11 +205,11 @@ These work from any terminal.
 | `vc on`, `vc off` | The master switch |
 | `vc play`, `vc pause`, `vc stop` | Control the current reading; `stop` ends it and drops what waits, as a double press of the play/pause key does |
 | `vc previous`, `vc next` | What the keys below do, for a key of your own; `vc next` with nothing newer says where things stand |
-| `vc keys [--session NAME]` | Which session the media keys act on. They follow the last reading; `vc keys --session NAME` pins them to a session until that session is gone, `vc keys --last` lets them follow the last reading again, and `vc keys` alone says which |
+| `vc keys [--session NAME]` | Which session the media keys act on. They follow the last reading; `vc keys --session NAME` pins them to a session: they act on it whenever nothing else is being read or paused, and the pin is dropped when that session's controller has ended (it ends after an hour with nothing to read). `vc keys --last` lets them follow the last reading again, and `vc keys` alone says which |
 | `vc voice [NAME]` | Use a voice; without a name, the voice each language gets |
 | `vc voice others [NAME]` | A voice of their own for the lines of other sessions; `auto` gives them the same voice |
-| `vc speed [NUMBER]` | How fast it speaks. `vc speed` alone says both numbers, as in "1.25× (255 words a minute; normal speed 204)". `vc speed 204` sets the normal speed, in words a minute (90 to 400), and leaves the multiple alone; `vc speed 1.5x` (also `1.5×` and `x1.5`) sets a multiple of the normal speed, from 0.5× to 4× |
-| `vc faster`, `vc slower` | Step the multiple through 0.75, 1, 1.25, 1.5, 1.75 and 2, and stop at the ends. A reading that is going on is not touched: what is read next takes the new speed, as with `vc speed 204` |
+| `vc speed [NUMBER]` | How fast it speaks. `vc speed` alone says both numbers, as in "1.25× (255 words a minute; normal speed 204)". `vc speed 204` sets the normal speed, in words a minute (90 to 400), and leaves the multiple alone; `vc speed 1.5x` (also `1.5×` and `x1.5`) sets a multiple of the normal speed, from 0.5× to 4×; a number from 0.5 to 4 alone, as `vc speed 1.5`, is a multiple too, and a comma may be the decimal mark (`1,5x`) |
+| `vc faster`, `vc slower` | Step the multiple through 0.75, 1, 1.25, 1.5, 1.75 and 2, and stop at the ends (`vc speed Nx` goes further, from 0.5× to 4×). A reading that is going on is not touched: what is read next takes the new speed, as with `vc speed 204` |
 | `vc say TEXT` | Read any text aloud |
 | `vc test` | Speak one test sentence |
 | `vc setup [kokoro \| quick-action \| reader]` | Add Siri voices and the media keys, a neural voice, the Services entry, or the Mac app that reads what you select |
