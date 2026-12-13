@@ -1248,7 +1248,11 @@ def state_command(args):
 
 
 def keys_command(args):
-    """Which session the media keys act on: pinned with --session, released with --last, shown alone."""
+    """Which session the media keys act on: pinned with --session, released with --last, shown alone.
+
+    What it says is what the keys do (sounding.key_session): the session that is read, or whose reading
+    is paused, comes before the session they are pinned to, and that before the session that read last.
+    """
     if getattr(args, "last", False):
         vc_state.set_keys_pin(None)
         print("The keys follow the last reading.")
@@ -1256,14 +1260,18 @@ def keys_command(args):
     name = getattr(args, "session", None)
     if name:
         vc_state.set_keys_pin(name)
-        print("The keys act on %s." % vc_state.keys_pin())
-        return 0
-    pinned = vc_state.keys_pin()
-    current = vc_state.current_session()
-    if pinned:
+    pinned, acting = vc_state.keys_pin(), sounding.key_session()
+    if name:
+        if acting in (None, pinned):
+            print("The keys act on %s." % pinned)
+        else:
+            print("The keys act on %s once %s is no longer read or paused." % (pinned, acting))
+    elif pinned and acting in (None, pinned):
         print("The keys act on %s (pinned)." % pinned)
-    elif current:
-        print("The keys follow the last reading; the last was %s." % current)
+    elif pinned:
+        print("The keys act on %s while it is read or paused, then on %s (pinned)." % (acting, pinned))
+    elif acting:
+        print("The keys follow the last reading; now that is %s." % acting)
     else:
         print("The keys follow the last reading.")
     return 0

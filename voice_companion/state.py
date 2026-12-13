@@ -22,8 +22,9 @@ VENV = os.path.join(VC_HOME, "venv")
 CLI_SHIM = os.path.join(VC_HOME, "bin", "vc")
 DISABLED = os.path.join(VC_HOME, "disabled")
 CURRENT = os.path.join(VC_HOME, "current")
-# The session the user pinned the keys to ("vc keys NAME"): the media keys act on it until it is
-# cleared or that session is gone, whatever played last.
+# The session the user pinned the keys to ("vc keys --session NAME"): the media keys act on it whenever nothing
+# else is being read or paused, whatever played last, until the pin is cleared (`vc keys --last`) or the key
+# helper finds that the session has no controller (it ends after an hour with nothing to read).
 KEYS_PIN = os.path.join(VC_HOME, "keys-session")
 MEDIA_READY = os.path.join(VC_HOME, "media.ready")
 MEDIA_LOCK = os.path.join(VC_HOME, "media.lock")

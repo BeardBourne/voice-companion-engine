@@ -201,7 +201,7 @@ These work from any terminal.
 | `vc on`, `vc off` | The master switch |
 | `vc play`, `vc pause`, `vc stop` | Control the current reading; `stop` ends it and drops what waits, as a double press of the play/pause key does |
 | `vc previous`, `vc next` | What the keys below do, for a key of your own; `vc next` with nothing newer says where things stand |
-| `vc keys [--session NAME]` | Which session the media keys act on. They follow the last reading; `vc keys --session NAME` pins them to a session until that session is gone, `vc keys --last` lets them follow the last reading again, and `vc keys` alone says which |
+| `vc keys [--session NAME]` | Which session the media keys act on. They follow the last reading; `vc keys --session NAME` pins them to a session: they act on it whenever nothing else is being read or paused, and the pin is dropped when that session's controller has ended (it ends after an hour with nothing to read). `vc keys --last` lets them follow the last reading again, and `vc keys` alone says which |
 | `vc voice [NAME]` | Use a voice; without a name, the voice each language gets |
 | `vc voice others [NAME]` | A voice of their own for the lines of other sessions; `auto` gives them the same voice |
 | `vc speed [NUMBER]` | How fast it speaks. `vc speed` alone says both numbers, as in "1.25× (255 words a minute; normal speed 204)". `vc speed 204` sets the normal speed, in words a minute (90 to 400), and leaves the multiple alone; `vc speed 1.5x` (also `1.5×` and `x1.5`) sets a multiple of the normal speed, from 0.5× to 4× |
