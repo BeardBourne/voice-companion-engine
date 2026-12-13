@@ -31,8 +31,8 @@ spoken    The fix is in this. It took 350 milliseconds, down from 1.2 seconds.
 - Speech that stops while a program records from your microphone.
 - One voice at a time, whatever reads: a reading that comes by itself while another one
   sounds waits for its end or for your pause, and what you start yourself takes the voice.
-  Three short sounds say that something waits, that a reading has reached its end, and
-  that there is nothing to read.
+  Three short sounds say that something waits, that a text has ended (a reader app asks
+  for that one), and that there is nothing to read.
 - An optional neural voice, Kokoro, that runs on your Mac or on your Linux machine.
 - A speak tool, `vc mcp`, that an agent calls when it is asked to, as the plugin's
   Brief mode does. The same server has an unlock tool for a front end that holds an
@@ -273,7 +273,7 @@ that marks the sentence being spoken. It reads one JSON object per line on stand
 your settings, joins what is already being read like `vc say`, and ends only its own
 reading when it leaves. For a program that shows and steers everything that sounds, it
 also takes `key` (what a media key does, on whatever is sounding), `cue` (the sound that
-says there is nothing to read) and `state` (what the voice is doing now, and every change
+says there is nothing to read, or that its text has ended) and `state` (what the voice is doing now, and every change
 of it). The whole conversation is in
 [docs/architecture.md](docs/architecture.md).
 

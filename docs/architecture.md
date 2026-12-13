@@ -124,7 +124,7 @@ A controller lives for hours and keeps the code it started with. Several copies
 of Voice Companion can share one home folder, so a copy cannot assume that what
 answers on a socket speaks its own version.
 
-Every controller answers `ping` and `status` with **protocol 7** today, with its
+Every controller answers `ping` and `status` with **protocol 8** today, with its
 version and with the folder it runs from. The number is in `protocol.py`. It is
 raised when a command, an argument or an answer changes meaning.
 
@@ -225,6 +225,15 @@ next reading. What came with the rule would have needed no number: `take` and
 `reads_on` in an `enqueue`, `voice` in its answer and in `status`, `elsewhere` as
 one more reason why a step is not said, `unless_waiting` in an `interrupt`, and the
 command `cue`.
+
+The sound of the end asked for raised it from 7 to 8. The bridge's `hello` gives the
+number as its `protocol`, and the bridge used to play the sound `end` by itself when it
+wrote `finished`. It cannot know that the text of its front end has ended, so it plays it
+only when the front end sends `cue` with the name `end`, and its `hello` lists the names it
+takes (`cues`). A front end tells the two bridges apart by the number or by the list. Nothing
+a controller takes or answers changed, so a controller of number 7 would misread nothing; it
+is asked to retire at the next reading all the same, which is what one number for both
+conversations costs. No copy with number 7 was released.
 
 The protocol is internal. It becomes a public contract when a second front-end
 needs it.
@@ -353,13 +362,13 @@ Next) and a `cue` get a controller before that.
 
 ```text
 {"cmd":"hello","client":"reader-mac","version":"0.1","keys":["play"]}
-    ->  {"event":"hello","engine":"0.1.0","protocol":7,"commands":[...],"rate":204,"speed":1,"rates":[90,400]}
+    ->  {"event":"hello","engine":"0.1.0","protocol":8,"commands":[...],"cues":["nothing","end"],"rate":204,"speed":1,"rates":[90,400]}
 {"cmd":"read","batch":1,"language":null,"rate":null,"title":"Slack","sentences":[{"id":1,"text":"First."},{"id":2,"text":"Second."}]}
 {"cmd":"append","batch":2,"sentences":[{"id":3,"text":"Third."}]}
 {"cmd":"pause"}   {"cmd":"resume"}   {"cmd":"toggle"}
 {"cmd":"back"}    {"cmd":"forward"}  {"cmd":"rate","rate":250}
 {"cmd":"key","name":"play"|"previous"|"next"|"stop"}
-{"cmd":"cue","name":"nothing"}       {"cmd":"state"}
+{"cmd":"cue","name":"nothing"|"end"}  {"cmd":"state"}
 {"cmd":"pass"}    {"cmd":"stop"}     {"cmd":"quit"}
 
 {"event":"sentence","id":2}      the voice has started sentence 2, also after a key moved it there
@@ -375,7 +384,9 @@ Next) and a `cue` get a controller before that.
 - **What it takes.** The `hello` lists the bridge's `commands`, so that a front end shows
   only the controls it can use; a bridge from before them lists none and takes `hello`,
   `read`, `append`, `stop` and `quit`. `key`, `cue` and `state` are in the list since
-  protocol 7. It also gives the normal speed of the setting (`rate`, in
+  protocol 7. `cues` lists the short sounds `cue` takes, `nothing` and `end` since protocol 8,
+  so that a front end asks only for what exists; a bridge from before it sends none, and a
+  front end then asks for no sound. It also gives the normal speed of the setting (`rate`, in
   words a minute), the multiple of it that `vc speed 1.5x`, `vc faster` and `vc slower` set (`speed`;
   1 is the normal speed; a bridge from before it sends none) and the range a voice is given (`rates`).
   The speed a voice is given is `rate` times `speed`, held to that range.
@@ -417,7 +428,8 @@ Next) and a `cue` get a controller before that.
   sentence, twice quickly by a paragraph. Play and Next get a controller when none runs,
   since they have something to do then; Stop and Previous do nothing then. `cue` with the
   name `nothing` plays the sound that says there is nothing to read, for a front end
-  that looked and found nothing (see "The three sounds"). `state` is answered with what
+  that looked and found nothing, and `end` the sound that says its text has ended, for a
+  front end that knows it has (see "The three sounds"). `state` is answered with what
   the voice is doing now, the object of "The state" as one event, and a front end that
   has asked once is told again whenever the sentence changes, at most about once a
   second. One that never asks is never told, so an older front end sees no event it
@@ -793,7 +805,7 @@ so every front end has the same ones.
 | Sound | It means | When it is played |
 |---|---|---|
 | `arrived` | something came for the listener, and waits because another controller has the voice | once, when the reading comes: its words follow when that reading ends or is paused. A reading that takes the place of one that waited already (a newer update, a newer ping of the same session) gives none |
-| `end` | a reading that a reader front end handed over through the bridge reached its end by itself | when the bridge writes `finished` for a reading that was spoken. Never after a stop, an interruption or a pause, never for an agent's reply, and never over a reading that has begun in the same controller meanwhile |
+| `end` | the text that a reader front end handed over through the bridge has ended | when the front end asks for it with `cue`, after the `finished` of its last batch and with no `read` to follow. The bridge never plays it by itself: it cannot know whether the text goes on. Never for an agent's reply, and never over a reading that has begun in the same controller meanwhile |
 | `nothing` | Play was pressed, and there is nothing to read | no reading to continue, no reader front end took the key (or there is none), and no reply waits. Also when a front end asks for it, having found nothing to read |
 
 - A fourth sound is older and stays as it was: the chime for the user's own message
@@ -807,8 +819,9 @@ so every front end has the same ones.
   nothing is played, silently. With a stand-in for `say` and none for the player,
   nothing plays, so no test makes a sound.
 - After the last sentence of a reading that reads on, the voice is kept for the
-  moment in which the bridge decides that the reading is over. Then comes `end`,
-  and only after it what waited in another controller.
+  moment in which the bridge decides that the reading is over. A front end that asks
+  for `end` then is heard before what waited in another controller: the voice is kept
+  until the sound has been heard.
 
 ### The state
 

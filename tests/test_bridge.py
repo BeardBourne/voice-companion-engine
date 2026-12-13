@@ -35,7 +35,7 @@ FINISHED = {"event": "finished"}
 # The hello of this version: what it takes, the normal speed of the setting and the multiple of it (the test's config has
 # neither: the defaults) and the range.
 HELLO = {"event": "hello", "engine": __version__, "protocol": protocol.CONTROL, "commands": list(bridge.COMMANDS),
-         "rate": 204, "speed": 1, "rates": [90, 400]}
+         "cues": list(bridge.CUES), "rate": 204, "speed": 1, "rates": [90, 400]}
 
 
 def sentence(number):
@@ -369,7 +369,8 @@ class SteeringTest(BridgeCase):
     def test_the_hello_lists_what_the_bridge_takes(self):
         self.assertEqual(bridge.COMMANDS, ("hello", "read", "append", "pause", "resume", "toggle", "back",
                                            "forward", "rate", "pass", "key", "cue", "state", "stop", "quit"))
-        self.assertEqual(protocol.CONTROL, 7)  # the number of the hello, raised with one voice at a time
+        self.assertEqual(bridge.CUES, ("nothing", "end"))  # the sounds a front end may ask for, listed in the hello
+        self.assertEqual(protocol.CONTROL, 8)  # the number of the hello: 7 with one voice at a time, 8 with `cue end`
 
     def test_pause_resume_and_toggle_steer_the_voice_and_come_back_as_events(self):
         front = self.start()
@@ -1235,6 +1236,45 @@ class UnitTest(unittest.TestCase):
                                 ("s-one", "interrupt", [])])
         self.assertEqual(events, [])
 
+    def test_a_cue_goes_to_the_controller_that_read_the_text_for_the_end_and_where_a_key_goes_for_the_other(self):
+        unit, events = self.make()
+        unit.session = "s-read"  # the controller that read the text keeps the voice for a moment after it
+        sent = []
+        with contextlib.ExitStack() as stack:
+            for patch in self.quiet_state():
+                stack.enter_context(patch)
+            stack.enter_context(mock.patch.object(bridge.sounding, "key_session", return_value="s-key"))
+            stack.enter_context(mock.patch.object(bridge.ownership, "owner", return_value=None))
+            available = stack.enter_context(mock.patch.object(bridge.client, "is_available", return_value=True))
+            stack.enter_context(mock.patch.object(bridge.client, "command",
+                                                  side_effect=lambda session, cmd, **f: sent.append((session, cmd, f)) or {}))
+            for name in ("end", "nothing"):
+                self.handle(unit, {"cmd": "cue", "name": name})
+            available.side_effect = lambda session: session != "s-read"  # that controller has left
+            self.handle(unit, {"cmd": "cue", "name": "end"})
+        self.assertEqual(sent, [("s-read", "cue", {"name": "end"}), ("s-key", "cue", {"name": "nothing"}),
+                                ("s-key", "cue", {"name": "end"})])
+        self.assertEqual(events, [])
+
+    def test_a_cue_with_a_name_the_bridge_does_not_take_is_an_error_and_a_voice_that_is_off_plays_nothing(self):
+        unit, events = self.make()
+        with contextlib.ExitStack() as stack:
+            for patch in self.quiet_state():
+                stack.enter_context(patch)
+            command = stack.enter_context(mock.patch.object(bridge.client, "command"))
+            for name in ("arrived", "tink", None, ["end"], 3):
+                self.handle(unit, {"cmd": "cue", "name": name})
+        self.assertEqual([(event["event"], event["cmd"]) for event in events], [("error", "cue")] * 5)
+        self.assertEqual(events[0]["message"], "cue takes one of: nothing, end")
+        command.assert_not_called()
+        unit, events = self.make()
+        with mock.patch.object(bridge.state, "is_disabled", return_value=True), \
+                mock.patch.object(bridge.client, "command") as command:
+            for name in bridge.CUES:
+                self.handle(unit, {"cmd": "cue", "name": name})
+        self.assertEqual(events, [])
+        command.assert_not_called()
+
     def test_a_key_goes_to_a_controller_that_runs_and_only_play_and_next_start_one(self):
         unit, _events = self.make()
         started, sent = [], []
@@ -1336,6 +1376,12 @@ class UnitTest(unittest.TestCase):
         self.assertEqual(self.settled(["played"], ticks=(0.0, 0.2, 0.4)), [FINISHED])
         self.assertEqual(self.settled(["played", "played"]), [FINISHED])
         self.assertEqual(self.settled([None]), [FINISHED])  # a reading the history has dropped is long since read
+
+    def test_the_end_of_a_reading_asks_the_controller_for_no_sound(self):
+        # Only the front end knows that its text has ended: it sends a new read right after `finished` when it goes on.
+        with mock.patch.object(bridge.client, "command") as command:
+            self.assertEqual(self.settled(["played"]), [FINISHED])
+        command.assert_not_called()
 
     def test_a_reading_that_waits_or_is_heard_over_is_not_over(self):
         for fates in (["queued"], ["playing"], ["replaying"], ["played", "queued"], ["interrupted", "playing"]):

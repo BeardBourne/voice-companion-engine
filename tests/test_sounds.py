@@ -2,7 +2,7 @@
 """The three short sounds of the engine: each is asked for exactly when it should be, and never otherwise.
 
   arrived  something came for the listener, and waits because another controller has the voice
-  end      a reading that a reader front end handed over through the bridge reached its end by itself
+  end      the text that a reader front end handed over through the bridge has ended; the front end asks for it
   nothing  Play was pressed, and there is nothing to read
 
 The controllers play them through the player of the chime (controller.SOUND_PLAYER). Here that
@@ -218,17 +218,31 @@ class EndCase(BridgeVoiceCase):
 
 
 class EndTest(EndCase):
-    """A reading that a reader front end handed over through the bridge reached its end by itself."""
+    """The text that a reader front end handed over has ended: the front end asks for the sound, and the bridge never does."""
 
     SLEEP = "0.3"
 
-    def test_a_reading_that_reaches_its_end_gives_the_sound_once_after_its_last_sentence(self):
+    def test_a_reading_that_reaches_its_end_gives_no_sound_until_the_front_end_asks_for_it(self):
         front = self.start()
         front.send(read_batch(1, 0, 1, session="vc-say"))
         front.expect(spoke(0), spoke(1), FINISHED)
+        front.quiet(1.0)
+        self.assertEqual(self.heard(), [])  # the bridge cannot know that the text does not go on
+        front.send({"cmd": "cue", "name": "end"})
         self.assertTrue(support.wait_until(lambda: self.heard() == ["end"], 5), self.heard())
         front.quiet(1.0)
+        self.assertEqual(self.heard(), ["end"])
         self.assertEqual(self.spoken(), [TEXTS[0], TEXTS[1], "(end)"])
+
+    def test_a_text_that_goes_on_with_a_read_right_after_finished_hears_no_sound_between_its_batches(self):
+        front = self.start()
+        front.send(read_batch(1, 0, session="vc-say"))
+        front.expect(spoke(0), FINISHED)
+        front.send(read_batch(2, 1, session="vc-say"))  # the voice outran the next batch
+        front.expect(spoke(1), FINISHED)
+        front.quiet(1.0)
+        self.assertEqual(self.heard(), [])
+        self.assertEqual(self.spoken(), [TEXTS[0], TEXTS[1]])
 
     def test_what_waited_in_another_controller_is_said_after_the_sound(self):
         self.session_with_a_reply_read()
@@ -238,16 +252,20 @@ class EndTest(EndCase):
         self.other_reading("g", "Alpha replied: done.", kind="ping", session="s-one")
         front.send(append(2, 1))
         front.expect(spoke(1), FINISHED)
+        front.send({"cmd": "cue", "name": "end"})
         self.wait_spoken("Alpha replied: done.")
         self.assertEqual(self.spoken(), ["A first reply.", TEXTS[0], "(arrived)", TEXTS[1], "(end)",
                                          "Alpha replied: done."])
 
-    def test_the_voice_brought_back_into_the_reading_gives_it_again_at_its_end(self):
+    def test_the_voice_brought_back_into_the_reading_is_asked_for_again_at_its_end(self):
         front = self.start()
         front.send(read_batch(1, 0, 1, session="vc-say"))
         front.expect(spoke(0), spoke(1), FINISHED)
+        front.send({"cmd": "cue", "name": "end"})
+        self.assertTrue(support.wait_until(lambda: self.heard() == ["end"], 5), self.heard())
         self.control({"cmd": "previous", "at": time.time()})
         front.expect(spoke(0), spoke(1), FINISHED)
+        front.send({"cmd": "cue", "name": "end"})
         self.assertTrue(support.wait_until(lambda: self.heard() == ["end", "end"], 5), self.heard())
 
     def test_no_sound_over_a_reading_that_has_begun_in_the_same_controller(self):
@@ -258,6 +276,7 @@ class EndTest(EndCase):
         front.expect(spoke(0))
         self.other_reading("reply", "A reply that waits. It is long. It goes on. And on. And on. To its end.")
         front.expect(FINISHED)
+        front.send({"cmd": "cue", "name": "end"})
         front.quiet(1.0)
         self.assertEqual(self.heard(), [])
 
@@ -287,9 +306,16 @@ class BridgeNothingTest(EndCase):
         front.send({"cmd": "cue", "name": "nothing"})  # and the one that runs now plays the next
         self.assertTrue(support.wait_until(lambda: self.heard() == ["nothing", "nothing"], 10), self.heard())
 
+    def test_the_front_end_may_ask_for_the_end_sound_though_it_read_nothing_through_the_bridge(self):
+        front = self.start()
+        front.send({"cmd": "cue", "name": "end"})
+        self.assertTrue(support.wait_until(lambda: self.heard() == ["end"], 10), self.heard())
+        front.quiet(0.6)
+        self.assertEqual(self.controllers(), ["vc-say.pid"])
+
     def test_no_other_sound_can_be_asked_for(self):
         front = self.start()
-        for name in ("end", "arrived", "tink", None):
+        for name in ("arrived", "tink", None):
             front.send({"cmd": "cue", "name": name})
             error = front.get()
             self.assertEqual((error["event"], error["cmd"]), ("error", "cue"), name)
@@ -301,7 +327,8 @@ class BridgeNothingTest(EndCase):
         with open(os.path.join(self.home, "disabled"), "w", encoding="utf-8"):
             pass
         front = self.start()
-        front.send({"cmd": "cue", "name": "nothing"})
+        for name in ("nothing", "end"):
+            front.send({"cmd": "cue", "name": name})
         front.quiet(0.8)
         self.assertEqual((self.heard(), self.controllers()), ([], []))
 
@@ -325,7 +352,8 @@ class BridgeNothingTest(EndCase):
         front.send({"cmd": "pass", "taken": True})  # this time it reads its selection
         front.send(read_batch(1, 0, session="vc-say"))
         front.expect(spoke(0), FINISHED)
-        self.assertTrue(support.wait_until(lambda: self.heard() == ["nothing", "end"], 10), self.heard())
+        front.quiet(0.6)
+        self.assertEqual(self.heard(), ["nothing"])  # its text has ended, but the bridge does not say so by itself
 
 
 class NoEndTest(EndCase):

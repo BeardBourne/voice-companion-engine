@@ -14,11 +14,11 @@ standard output, each flushed at once. docs/architecture.md tells the whole stor
     {"cmd":"rate","rate":250}               a new speed (words a minute; null for the setting), at once
     {"cmd":"pass","taken":true|false}       the Play key's answer: a reading started (true) or nothing selected
     {"cmd":"key","name":"play"|"previous"|"next"|"stop"}    what that media key does, on whatever is sounding
-    {"cmd":"cue","name":"nothing"}          the short sound that says there is nothing to read
+    {"cmd":"cue","name":"nothing"|"end"}    a short sound: there is nothing to read, or the text has ended
     {"cmd":"state"}                         what the voice is doing now; and from then on, every change of it
     {"cmd":"stop"}   {"cmd":"quit"}
 
-    {"event":"hello","engine":"0.1.0","protocol":7,"commands":[...],"rate":204,"speed":1,"rates":[90,400]}
+    {"event":"hello","engine":"0.1.0","protocol":8,"commands":[...],"cues":["nothing","end"],"rate":204,"speed":1,"rates":[90,400]}
     {"event":"sentence","id":2}     the voice has started sentence 2, also after a key moved it there
     {"event":"paused"}  {"event":"resumed"}
     {"event":"rate","rate":250}     the speed of this bridge's readings from now on
@@ -61,10 +61,16 @@ that key pressed twice: it ends what plays and drops what waits. "previous" and 
 sentence, and pressed twice quickly by a paragraph. The older `pause`, `resume`, `toggle`, `back`
 and `forward` keep their meaning: they steer this bridge's own reading, and never leave it.
 
-`cue` with the name "nothing" plays the short sound that says there is nothing to read: the front
-end looked for something to read and found nothing. The engine plays the sounds, so that every front
-end has the same ones (see docs/architecture.md, "The three sounds"); it plays the one for the end
-of a reading by itself, when it writes `finished`.
+`cue` plays one of the engine's short sounds, so that every front end has the same ones (see
+docs/architecture.md, "The three sounds"). "nothing" says that there is nothing to read: the front
+end looked for something and found nothing. "end" says that its text has ended: the front end asks
+for it when the last batch is spoken (`finished`) and no `read` is to follow. Only the front end
+knows that. It sends a new `read` right after `finished` whenever its text goes on, and a sound
+between two batches would be wrong, so the bridge never plays "end" by itself. The controller that
+read the text plays it, not over a reading that has begun there meanwhile, and keeps the voice until
+the sound has been heard, so that what waited in another controller is said after it. `cues` in the
+hello lists the names a bridge takes, so that a front end asks only for what exists; a bridge from
+before it sends none, and a front end then asks for no sound.
 
 `state` is answered with what the voice is doing now, as one event: the object of sounding.now, with
 the master switch (`voice`), the reading that sounds or is paused (`sounding`: its `session`, a
@@ -72,8 +78,8 @@ the master switch (`voice`), the reading that sounds or is paused (`sounding`: i
 (`waiting`), the speed, and one `sentence` that says it all, the same that `vc state` prints. A front
 end that has asked once is told again whenever the sentence changes, at most about once a second,
 whatever changed it. One that never asks is never told: an older front end sees no event it does not
-know. `commands` in the hello lists `key`, `cue` and `state`, and its protocol number is 7 since one
-voice at a time, which came with them.
+know. `commands` in the hello lists `key`, `cue` and `state`. Its protocol number is 7 since one voice at a
+time, which came with them, and 8 since the sound of the end is asked for and never played by the bridge.
 
 A `read`, with the `append`s that follow it, ends with exactly one `finished` or `stopped`.
 A new `read` while one is going on ends it: the old one gets `stopped` with the reason
@@ -121,6 +127,9 @@ SWITCHED_OFF = "Voice Companion is off. Run `vc on` first."
 # The commands this bridge takes, as the hello lists them for a front end.
 COMMANDS = ("hello", "read", "append", "pause", "resume", "toggle", "back", "forward", "rate", "pass", "key", "cue",
             "state", "stop", "quit")
+# The short sounds a front end may ask for with `cue` (the hello lists them). The controller has one more,
+# `arrived`, which it plays by itself when something comes to wait for the voice.
+CUES = ("nothing", "end")
 PASS_SECONDS = 10.0  # how long a `pass` may come after the `play` it answers
 STATE_SECONDS = 1.0  # a front end that asked for the state is told of a change at most this often
 # What a key says to a controller, in the words of the protocol: Play is the key that pauses and plays,
@@ -297,7 +306,8 @@ class Bridge:
         config = state.load_config()
         self._listen(readers.wanted(command.get("keys")), command.get("client"))
         self.write({"event": "hello", "engine": __version__, "protocol": protocol.CONTROL,
-                    "commands": list(COMMANDS), "rate": config.get("rate"), "speed": config.get("speed"),
+                    "commands": list(COMMANDS), "cues": list(CUES), "rate": config.get("rate"),
+                    "speed": config.get("speed"),
                     "rates": [state.MIN_RATE, state.MAX_RATE]})
 
     # --- keys pressed with nothing to read (readers.py) -------------------
@@ -592,23 +602,36 @@ class Bridge:
             raise Problem("Another version of Voice Companion is reading, and its keys are not used from here.")
 
     def cue(self, command):
-        """Play the short sound that says there is nothing to read: the front end looked, and found nothing.
+        """Play a short sound the front end asks for: `nothing` (it looked, and found nothing) or `end` (its text ended).
 
         A controller plays it, under the rules of every sound (see Controller.cue): not while the
         voice is off, and not while a microphone is in use. One is started when none runs. A sound
-        that cannot be played is no error.
+        that cannot be played is no error. The bridge asks for nothing by itself: after a `finished`
+        it cannot know whether the text goes on.
         """
-        if command.get("name") != "nothing":
-            raise Problem("cue takes one name: nothing")
+        name = command.get("name")
+        if name not in CUES:
+            raise Problem("cue takes one of: %s" % ", ".join(CUES))
         if state.is_disabled():
             return
-        session = self._controller(start=True)
+        session = self._cue_session(name)
         if session is None:
             return
         try:
-            client.command(session, "cue", name="nothing")
+            client.command(session, "cue", name=name)
         except (OSError, ValueError):
             pass
+
+    def _cue_session(self, name):
+        """The session whose controller plays a sound, or None when none can.
+
+        The sound of the end is played by the controller that read the text: it keeps the voice for a
+        moment after the last sentence, and lets it go once the sound has been heard. Any other sound,
+        and an end with no such controller, goes where a key goes; one is started when none runs.
+        """
+        if name == "end" and self.session is not None and client.is_available(self.session):
+            return self.session
+        return self._controller(start=True)
 
     def tell_state(self, command=None):
         """What the voice is doing now, as one `state` event; and from now on, every change of it (see _state)."""
@@ -741,25 +764,9 @@ class Bridge:
         if self.gone_since is None:
             self.gone_since = now
         elif now - self.gone_since >= GRACE_SECONDS:
-            if played:
-                self._cue("end")  # before the event: the front end may answer it with its next read
-                self._finish("finished")
-            else:
-                self._finish("stopped", "interrupted")
-
-    def _cue(self, name):
-        """Ask the controller of the reading for one of the engine's short sounds (see Controller.cue).
-
-        `end` when a reading that was spoken has reached its end by itself: never after a stop, an
-        interruption or a pause, which end with `stopped` or do not end. The controller plays it under
-        the rules of every sound, or not at all; nothing here depends on it.
-        """
-        if self.session is None:
-            return
-        try:
-            client.command(self.session, "cue", name=name)
-        except (OSError, ValueError):
-            pass
+            # No sound for the end: the front end may send a new read at once, and only it knows that its text
+            # has ended. It asks for the sound with `cue`.
+            self._finish("finished") if played else self._finish("stopped", "interrupted")
 
     def _voice_elsewhere(self):
         """True when the controller of another session has the voice (see sounding.py): its reading took it."""

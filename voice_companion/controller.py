@@ -188,7 +188,7 @@ else:
 # at a time"). They are files of the package, soft as they are and under a second, made by
 # scripts/make_sounds.py, and SOUND_PLAYER plays them as it plays the chime.
 #   arrived  something came for the listener, and waits because another controller has the voice
-#   end      a reading that a reader front end handed over through the bridge reached its end by itself
+#   end      the text a reader front end handed over through the bridge has ended: the front end asks for it
 #   nothing  Play was pressed, and there is nothing to read
 SOUNDS = ("arrived", "end", "nothing")
 SOUND_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sounds")
@@ -1490,7 +1490,7 @@ class Controller:
         The reader bridge hands a text over in batches, and says that a reading is over a moment
         after its last sentence (bridge.GRACE_SECONDS): the next batch may be on its way. Without
         this moment, what waits in another controller would start between two batches, or under
-        the sound of the end, which the bridge asks for then (see cue). Only a reading that was
+        the sound of the end, which a front end may ask for then (see cue). Only a reading that was
         said to its end keeps the voice, and only while nothing sounds or waits here.
         """
         voice = self.one_voice
@@ -3145,8 +3145,8 @@ class Controller:
     def cue(self, name):
         """Play one of the short sounds for a front end that asks for it by name. The answer says `played`.
 
-        The reader bridge asks for `end` when a reading it handed over has reached its end by
-        itself, and for `nothing` when its front end found nothing to read. The sound of an end
+        A reader front end asks for `end`, through the bridge, when its text has ended, and for
+        `nothing` when it found nothing to read. The sound of an end
         is not played over a reading that has begun here meanwhile. The reading is over, so the
         voice that was kept for its next batch (see _linger) is kept only until the sound has
         been heard: what waits in another controller is said after it.

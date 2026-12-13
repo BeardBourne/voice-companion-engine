@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### The sound for the end of a text is asked for, never guessed
+
+- The bridge no longer plays the sound `end` when it writes `finished`. The Mac app sends a new `read` right after
+  `finished` whenever its text goes on, so the sound chimed in the middle of a text. Only the front end knows that
+  its text has ended. `{"cmd":"cue","name":"end"}` plays it now, as `{"cmd":"cue","name":"nothing"}` plays the other.
+  The controller that read the text plays it, not over a reading that has begun there meanwhile, and keeps the voice
+  until the sound has been heard.
+- The bridge's `hello` lists the cue names it takes, `"cues":["nothing","end"]`, so that a front end asks only for
+  what exists. A bridge from before it sends none, and a front end then asks for no sound.
+- The protocol number is 8, it was 7. Nothing a controller takes or answers changed. The number is the one the
+  hello gives, so a front end can tell a bridge that plays the end by itself from one that waits to be asked. A
+  controller of number 7 is asked to retire at the next reading. No copy with number 7 was released.
+
 ### The bridge, for a front end that shows and steers everything that sounds
 
 - `read` takes an optional `title`: what is being read, in the front end's words, such as the name of the
@@ -17,7 +30,8 @@
 - `{"cmd":"state"}` is answered with `{"event":"state", ...}`, the object of `vc state --json`. A front end
   that has asked once is told again whenever the sentence changes, at most about once a second, whatever
   changed it. One that never asks is never told, so an older front end sees no event it does not know.
-- The `hello` lists the new commands, and its protocol number is 7 (see "One voice at a time" below).
+- The `hello` lists the new commands, and its protocol number is 8 (see the sound of the end above, and "One voice
+  at a time" below).
 
 ### The state: what the voice is doing now, in one sentence from one place
 
@@ -51,11 +65,10 @@
   played once, when the reading comes, and its words follow when the reading that sounds ends or is paused. A
   reading that takes the place of one that waited already, as a newer update or a newer ping of the same
   session does, gives none; neither does a reading the listener asked for, or a step, which never waits.
-- `end`: a reading that a reader front end handed over through the bridge reached its end by itself. The
-  bridge asks for it when it writes `finished` for a reading that was spoken. Never after a stop, an
-  interruption or a pause, never for an agent's reply, and never over a reading that has begun in the same
-  controller meanwhile. The controller keeps the voice until the sound has been heard, so what waited in
-  another controller is said after it.
+- `end`: the text that a reader front end handed over through the bridge has ended. The front end asks for it
+  with `cue`, and the bridge never plays it by itself (see the first entry). Never for an agent's reply, and
+  never over a reading that has begun in the same controller meanwhile. The controller keeps the voice until the
+  sound has been heard, so what waited in another controller is said after it.
 - `nothing`: Play was pressed and there is nothing to read: no reading to continue, no reader front end took
   the key, and no reply waits. A front end may ask for it too.
 - The three are small WAV files of the package (`voice_companion/sounds`), sine tones made by
