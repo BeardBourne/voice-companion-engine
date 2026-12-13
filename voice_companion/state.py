@@ -441,7 +441,11 @@ def parse_multiple(text):
     if isinstance(text, bool):
         return None
     if isinstance(text, (int, float)):
-        return float(text) if text == text and abs(text) != float("inf") else None
+        try:
+            value = float(text)
+        except OverflowError:  # a whole number too large for a float: JSON may hold one of any length
+            return None
+        return value if value == value and abs(value) != float("inf") else None
     found = _MULTIPLE.match(text.strip()) if isinstance(text, str) else None
     return float(found.group(1) or found.group(2)) if found else None
 
