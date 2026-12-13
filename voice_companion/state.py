@@ -450,6 +450,17 @@ def parse_multiple(text):
     return float(found.group(1) or found.group(2)) if found else None
 
 
+def _setting_multiple(value):
+    """The multiple that the value of the setting `speed` says, or None when it says none.
+
+    That is what parse_multiple finds, except that zero or less is no multiple: a voice cannot speak at none
+    of its normal speed or less. Such a value reads as the default, as a text that is no number does, and not
+    as the slowest speed there is.
+    """
+    multiple = parse_multiple(value)
+    return multiple if multiple is not None and multiple > 0 else None
+
+
 def held_multiple(value):
     """A multiple held to the range there is, and to two decimals; a whole number stays a whole number."""
     value = round(min(MAX_SPEED, max(MIN_SPEED, value)), 2)
@@ -477,7 +488,7 @@ def speech_rate(config, rate=None):
     """
     normal = config.get("rate") if rate is None else rate
     try:
-        multiple = parse_multiple(config.get("speed", 1))
+        multiple = _setting_multiple(config.get("speed", 1))
         wanted = float(normal) * (1 if multiple is None else multiple)
         return min(MAX_RATE, max(MIN_RATE, int(round(wanted))))
     except (TypeError, ValueError, OverflowError):
@@ -493,8 +504,9 @@ def _checked(data):
         result["rate"] = min(MAX_RATE, max(MIN_RATE, rate))
     except (TypeError, ValueError, OverflowError):  # 1e999 is a number to JSON
         result["rate"] = DEFAULT_CONFIG["rate"]
-    # The multiple of that speed: a number, or written as one (1.5x); one that is not reads as 1.
-    multiple = parse_multiple(data.get("speed"))
+    # The multiple of that speed: a number, or written as one (1.5x); one that is not, or that is zero or
+    # less, reads as 1.
+    multiple = _setting_multiple(data.get("speed"))
     result["speed"] = DEFAULT_CONFIG["speed"] if multiple is None else held_multiple(multiple)
     for key in ("voice", "others_voice"):
         voice = data.get(key)
