@@ -121,6 +121,7 @@ it a short silence of its own: [engines.md](engines.md).
 | Footnote, struck-out text | `text[^1]` and `[^1]: the note`, `~~old~~ new` | the note where it stands without its marker, new |
 | Checklist | `- [x] write tests`, `- [ ] ship` | Done, write tests. To do, ship. (in a pack's words: 已完成：写测试。待办：发布。) |
 | Speech commands in the text | `[[slnc 9000]]` | opened up; only the renderer's pauses remain |
+| Characters no voice should be given | an icon an app draws with a private-use character (Slack's bullet), a zero-width mark, a soft hyphen; an object placeholder, a no-break space | the icon and the invisible marks are dropped, in every language, before any rule runs; the placeholder and the no-break space are plain spaces. The zero-width joiner stays: an emoji sequence is made with it |
 | Japanese, Chinese, Korean or other non-Latin text in English text | Open the 設定 menu | Open this menu. (several in a row: these) |
 
 Headings and list items become sentences of their own. A numbered item says its
@@ -129,7 +130,9 @@ means something. A line in bold and nothing else, a colon at most after it, is a
 heading; one that ends like a sentence is a sentence. A system voice takes `[[...]]`
 for a command, so what leaves the renderer is checked once more: only its own pause
 markers remain, none is longer than two seconds, and control and broken characters
-are dropped. A run of white space is read once, however long. In English text a
+are dropped. The same goes for the text that comes in, first of all: the renderer keeps
+its own marks in the private-use range, so a character of that range in the source is
+dropped before it puts in any. A run of white space is read once, however long. In English text a
 Japanese mark that is talked about is named ("the Japanese comma"), one between
 English words does the job of its ASCII twin, and a keyboard sign is read as its key.
 

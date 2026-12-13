@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Characters no voice should be given are dropped first, in every language
+
+- The guard on incoming text drops private-use characters (U+E000 to U+F8FF and the two planes above:
+  an app draws an icon with one, as Slack does its bullet, U+E506) and the invisible marks U+FEFF, U+200B,
+  U+200C, U+2060 and U+00AD, before the renderer puts in its own marks, which live in the same range. An
+  icon before a word leaves no pause and no "this". The object placeholder U+FFFC and the no-break space
+  U+00A0 are plain spaces. The zero-width joiner U+200D stays: an emoji sequence is made with it.
+- The marks go before a pair of square brackets is opened up, so a zero-width mark between two brackets
+  no longer hides the pair from the guard. A forged item or heading mark of the renderer is dropped too.
+
 ### Japanese says こちら where text is left out
 
 - The word for a literal, a path or an address that a voice cannot read is こちら in Japanese,

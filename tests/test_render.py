@@ -319,6 +319,82 @@ class RendererTest(unittest.TestCase):
         out.encode("utf-8")  # nothing that cannot be written
         self.assertIn("done", out)
 
+    # Pictures an app draws with a private-use character, in the three ranges there are: Slack's bullet, the first and
+    # last of the basic plane, and the first and last of each of the two planes above it.
+    ICONS = ("\ue506", "\ue000", "\uf8ff", "\U000f0000", "\U000ffffd", "\U00100000", "\U0010fffd")
+    GUARDED = ("en", "ja", "zh", "es", "fr")
+
+    def test_an_icon_glyph_is_never_said_and_leaves_no_pause_or_this(self):
+        pairs = (
+            ("{} Hello world", "Hello world"),
+            ("{}Hello world", "Hello world"),
+            ("Intro.\n\n{} first item\n{} second item", "Intro.\n\nfirst item\nsecond item"),
+            ("Result: {} done", "Result: done"),
+            ("One.{} Two.", "One. Two."),
+            ("{} 你好，世界。", "你好，世界。"),
+        )
+        for icon in self.ICONS:
+            for language in self.GUARDED:
+                for drawn, text in pairs:
+                    drawn = drawn.replace("{}", icon)
+                    self.assertEqual(render.render(drawn, language), render.render(text, language), (icon, drawn))
+                    self.assertEqual(render.render_parts(drawn, language), render.render_parts(text, language))
+                    self.assertNotIn(icon, render.render(drawn, language))
+        # An icon alone, or only icons, is nothing to say.
+        for language in self.GUARDED:
+            self.assertEqual(render.render("\ue506", language), "")
+            self.assertEqual(render.render(" \ue506 \n\ue507 ", language), "")
+            self.assertEqual(render.render_parts("\ue506", language), [])
+        # No pause and no "this" comes of one before a word, either.
+        self.assertEqual(render.render("\ue506 Hello world"), "Hello world.")
+        self.assertEqual(render.render("\ue506 `a.b` and \ue507 item"), render.render("`a.b` and item"))
+
+    def test_the_marks_the_renderer_uses_itself_cannot_be_forged_and_still_work(self):
+        # The renderer's anchors (a block, a piece left out, the start of an item and of a heading).
+        forged = "\ue001\ue002\ue003\ue004\ue005\ue006\ue007\ue008\ue010\ue011\ue012"
+        for language in self.GUARDED:
+            self.assertEqual(render.render(forged + "Hi", language), render.render("Hi", language))
+            self.assertEqual(render.render("A " + forged + "B", language), render.render("A B", language))
+        source = "Intro.\n\n```py\nx = 1\n```\n\n- first\n- `x.y`\n\n## Heading\n\nEnd."
+        with_icons = source.replace("Intro.", "\ue506 Intro.").replace("- first", "- \ue506 first").replace(
+            "End.", "\ue011End.\ue012")
+        self.assertEqual(render.render_parts(with_icons), render.render_parts(source))
+        self.assertEqual(render.render(with_icons), render.render(source))
+        self.assertEqual([kind for kind, _words in render.render_parts(source)], ["say", "block", "say"])
+        self.assertIn("this", render.render(source))  # the left-out literal still says its word
+        self.assertIn("[[slnc", render.render(source))  # and the items and the heading their pauses
+
+    def test_invisible_marks_are_never_said_and_join_what_they_stand_in(self):
+        for mark in ("\ufeff", "\u200b", "\u200c", "\u2060", "\u00ad"):
+            for language in self.GUARDED:
+                self.assertEqual(render.render("co" + mark + "operate " + mark + "now" + mark, language),
+                                 render.render("cooperate now", language), (language, mark))
+                self.assertEqual(render.render(mark + "Done" + mark + ".", language), render.render("Done.", language))
+        # They cannot glue two brackets back into a command for the voice.
+        for text in ("[\u200b[volm 0]] x", "[\u00ad[slnc 9999]] x", "[\ufeff[rate 400]] x", "[\u2060[volm 0]] x"):
+            for language in self.GUARDED:
+                out = render.render(text, language)
+                self.assertNotIn("[[volm", out)
+                self.assertNotIn("[[rate", out)
+                for length in re.findall(r"\[\[slnc (\d+)\]\]", out):
+                    self.assertLessEqual(int(length), render.MAX_PAUSE_MS, (text, out))
+                self.assertEqual(render._guard_source(text).count("[["), 0, text)
+
+    def test_the_zero_width_joiner_stays_for_an_emoji_sequence(self):
+        family = "\U0001F468\u200d\U0001F469\u200d\U0001F467\u200d\U0001F466"
+        self.assertEqual(render._guard_source("a " + family + " b"), "a " + family + " b")
+        for language in self.GUARDED:
+            # The sequence is one pictograph, left out as any other.
+            self.assertEqual(render.render("Done " + family + " now", language), render.render("Done now", language))
+        self.assertEqual(render.render("v1" + family + "2"), render.render("v1\U0001F4682"))  # one, whole
+
+    def test_a_no_break_space_and_the_object_placeholder_are_ordinary_spaces(self):
+        self.assertEqual(render._guard_source("a\u00a0b\ufffcc"), "a b c")
+        for language in self.GUARDED:
+            self.assertEqual(render.render("5\u00a0km\u00a0away", language), render.render("5 km away", language))
+            self.assertEqual(render.render("\ufffc first\n\ufffc second", language),
+                             render.render(" first\n second", language))
+
     def test_no_unverified_say_commands(self):
         text = "A `grep` and `npm run dev` with `$HOME`, a\n\n```py\ndef f():\n    pass\n```\n"
         out = render.render(text)
