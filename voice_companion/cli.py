@@ -969,9 +969,9 @@ def setup_engine(args):
     from voice_companion.engines import install
     name = args.target
     if name not in engines.ENGINES or name == "fake":
-        print(_spelled("`vc setup %s` is not known. Use `vc setup`, `vc setup quick-action`, `vc setup reader` "
-                       "or `vc setup %s`." % (name, " or `vc setup ".join(sorted(n for n in engines.ENGINES
-                                                                                if n != "fake")))))
+        known = ["setup", "setup quick-action", "setup reader"] + ["setup " + n for n in sorted(engines.ENGINES)
+                                                                   if n != "fake"]
+        print(_spelled("`vc setup %s` is not known. Use %s." % (name, _either(["`vc %s`" % n for n in known]))))
         return 1
     if args.remove:
         if args.dry_run:

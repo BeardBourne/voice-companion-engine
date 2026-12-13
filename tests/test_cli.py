@@ -842,6 +842,13 @@ class CliTest(unittest.TestCase):
         self.assertIn("vc setup quick-action", out.stdout)
         self.assertIn("vc setup kokoro", out.stdout)
 
+    def test_every_command_it_names_is_in_quotes_and_the_last_two_are_joined_by_or(self):
+        out = self.vc("setup", "bogus")
+        self.assertEqual((out.returncode, out.stdout.strip()), (1, (
+            "`vc setup bogus` is not known. Use `vc setup`, `vc setup quick-action`, `vc setup reader`, "
+            "`vc setup espeak`, `vc setup kokoro` or `vc setup piper`.")))
+        self.assertEqual(out.stdout.count("`") % 2, 0)  # no quote is left open
+
 
 class SayTest(unittest.TestCase):
     """`vc say` hands its reading over as a final reply, and believes only an answer that took it."""
