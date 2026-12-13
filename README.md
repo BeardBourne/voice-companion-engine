@@ -235,8 +235,8 @@ turn, as it would have been. A replay gives way to anything new: the sentence
 being said finishes, the new reading plays, and the replay is over. During a
 line that is not in the list (an update, a step, a ping, a prompt line), Next
 skips it and what waits plays; it never goes back into a reply that was cut off
-before. With nothing playing, Previous says the
-last sentence again and Next goes on from where the voice stopped. When nothing
+before. With nothing playing, the keys count from where
+the voice stopped: Previous goes to the sentence before it and Next to the one after it. When nothing
 is newer, Next says where things stand in one line made by rules, from what the
 front ends that run sessions have recorded: "Working for about three minutes. Last
 step: Running the tests.", or "Nothing is running." when there is nothing to say.

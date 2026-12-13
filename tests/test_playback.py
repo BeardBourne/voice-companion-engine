@@ -1173,7 +1173,7 @@ class VolumeTest(unittest.TestCase):
 class CueKeysTest(ControllerCase):
     """The previous and next keys never stop at a cue: it is not a sentence, and it is no reading of its own."""
 
-    # Each chunk lasts a second, long enough to press a key in it; "Previous" this far into a sentence says it again.
+    # Each chunk lasts a second, long enough to press a key in it.
     EXTRA_ENV = {"VC_SAY_SLEEP": "1.0", "VC_RESTART_THRESHOLD": "0.5"}
     LABEL = {"text": "Table on screen.", "cue": True, "after": 700}
 
@@ -1213,7 +1213,7 @@ class CueKeysTest(ControllerCase):
         wait_for(self.say_log, "Table on screen.")  # Zero and One have been said, and the label is playing
         status = self.request({"cmd": "status"})
         self.assertEqual((status["sentence"], status["sentences"]), (1, 3))
-        self.request({"cmd": "sentence_back"})  # well into One, with its label: One again
+        self.request({"cmd": "sentence_back"})  # the label belongs to One: back goes to Zero, and on to One again
         wait_for_count(self.say_log, "One.", 2)
         self.assertEqual([words for _rate, words in self.said()][-1], "One.")
         self.assertEqual(self.request({"cmd": "status"})["sentence"], 1)
@@ -1238,7 +1238,8 @@ class CueKeysTest(ControllerCase):
 
     def test_the_next_key_pressed_twice_leaves_the_reading_and_once_does_not(self):
         # What the hint "Press next twice to skip." says. One press goes to the next sentence, in the
-        # reading; two quick ones go to the next reading. The label of a detail is no exception.
+        # reading; two quick ones go to the next paragraph, and this detail is the last, so they leave the
+        # reading. The label of a detail is no exception.
         detail = {"text": "Detail.", "cue": True, "hint": "skip", "with_hint": "Detail. Press next twice to skip."}
         self.start([{"text": "The brief."}, detail, {"text": "First of it. Second of it."}],
                    "The brief. First of it. Second of it.")

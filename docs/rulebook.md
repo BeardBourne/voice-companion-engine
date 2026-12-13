@@ -233,7 +233,8 @@ A language without these words gets no cues. Two hints go with the labels. "Pres
 next twice to skip." (次へを2回押すと、スキップできます。 按两次“下一个”可以跳过。
 Pulsa Siguiente dos veces para saltar.) goes with
 a part a listener may want to skip: one press of next goes to the next sentence,
-two quick ones to the next reading, and a detail is the rest of its reading. "Pause
+two quick ones to the next paragraph, or from the last paragraph to the next
+reading, and a detail is the rest of its reading. "Pause
 if you want to look." (見たいときは一時停止してください。 想看的话请暂停。 Pausa si
 quieres mirar.) goes with the first label of a block in a reading. A hint is
 said the first three times, then never, and three more times when the media keys

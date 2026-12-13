@@ -274,14 +274,16 @@ or to none at the start of a reading. So the keys step over it:
 - Next, from the sentence before a cue, goes to the sentence after it. Previous,
   from the sentence after a cue, goes to the sentence before it. Neither stops at
   the cue.
-- Heard in a cue, next goes to the sentence after it, and previous says the
-  sentence it follows again. The time that decides this counts from where that
-  sentence began. At the start of a reading, next goes to the first sentence.
+- Heard in a cue, next goes to the sentence after it, and previous goes to the
+  sentence before the one it follows, as it does from that sentence itself. At the
+  start of a reading, next goes to the first sentence.
 - Two quick presses of next go to the start of the next paragraph, and from the last paragraph
   to the next reading, as they do anywhere.
 
-That is why the hint says "Press next twice to skip." and not once. One press goes
-to the next sentence, and a detail is the rest of its reading.
+That is why the hint says "Press next twice to skip." and not once: one press goes
+only to the next sentence. Two quick presses leave the reading from its last
+paragraph, as they do from a detail that is one; from a detail of several
+paragraphs they go on a paragraph at a time.
 
 How the volume is lowered depends on the voice:
 
