@@ -123,13 +123,15 @@ def ensure_dirs():
 
 
 # --- which copy answers -------------------------------------------------------
-# Two copies of the engine can share one home: the standalone reader, and the
-# copy a plugin carries. The `vc` command at a stable path, the Quick Action
-# and the media-key helper all go through one small script, and the rule is
-# written once, there: the standalone reader answers when it is installed,
-# otherwise the plugin that recorded its folder in plugin-root. A plugin-only
-# Mac keeps its `vc`; installing the reader takes nothing from the plugin, and
-# removing either leaves the other working.
+# Two copies of the engine can share one home: the copy a plugin carries, and
+# the standalone reader's own. The `vc` command at a stable path, the Quick
+# Action and the media-key helper all go through one small script, and the rule
+# is written once, there: the plugin that recorded its folder in plugin-root
+# answers while that folder is there, otherwise the standalone reader. Where
+# both are installed the reader app is the front of the plugin: what it shows of
+# an agent's sessions needs the plugin's commands, and one copy does all the
+# speaking (the owner, 2026-12-14). A Mac with only one of the two keeps its
+# `vc`, and removing either leaves the other working.
 
 def recorded_plugin_root():
     try:
@@ -167,31 +169,32 @@ def answering_root():
 
     The shell script below says the same thing; a test runs both.
     """
-    if os.path.isfile(os.path.join(STANDALONE, "bin", "vc")):
-        return STANDALONE
     root = recorded_plugin_root()
     if root and os.path.isfile(os.path.join(root, "bin", "vc")):
         return root
+    if os.path.isfile(os.path.join(STANDALONE, "bin", "vc")):
+        return STANDALONE
     return None
 
 
 # Raise the number when the script changes. A copy never writes over a script
 # with a higher number than its own, so an older copy cannot undo a newer one.
-SHIM_VERSION = 1
+# Number 2: the plugin's copy answers before the standalone reader's (it was the other way round).
+SHIM_VERSION = 2
 _SHIM = """#!/bin/sh
 # vc-shim %(version)d
-# Voice Companion command line, at a path that stays put. The standalone reader
-# answers when it is installed. Otherwise the plugin that recorded its folder
-# in plugin-root does; that folder moves with every update of the plugin.
+# Voice Companion command line, at a path that stays put. The plugin that
+# recorded its folder in plugin-root answers while that folder is there; the
+# folder moves with every update of the plugin. Otherwise the standalone
+# reader's own copy answers.
 VC_HOME=${VC_HOME:-%(home)s}
 export VC_HOME
-if [ -f "$VC_HOME/engine/bin/vc" ]; then
-    VC_LAUNCH_ROOT="$VC_HOME/engine"
-else
-    VC_LAUNCH_ROOT=$(cat "$VC_HOME/plugin-root" 2>/dev/null)
-fi
+VC_LAUNCH_ROOT=$(cat "$VC_HOME/plugin-root" 2>/dev/null)
 if [ -z "$VC_LAUNCH_ROOT" ] || [ ! -f "$VC_LAUNCH_ROOT/bin/vc" ]; then
-    echo "Voice Companion is not installed here: no standalone reader in $VC_HOME/engine and no plugin recorded in $VC_HOME/plugin-root." >&2
+    VC_LAUNCH_ROOT="$VC_HOME/engine"
+fi
+if [ ! -f "$VC_LAUNCH_ROOT/bin/vc" ]; then
+    echo "Voice Companion is not installed here: no plugin recorded in $VC_HOME/plugin-root and no standalone reader in $VC_HOME/engine." >&2
     exit 1
 fi
 export VC_LAUNCH_ROOT

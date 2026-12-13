@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### The plugin's copy answers where a plugin and the standalone reader are both installed
+
+- The shared command `~/.voice-companion/bin/vc` chose the standalone reader's copy of the engine whenever it
+  was installed, and a plugin's copy only without it. A reader app that was installed before the plugin then
+  talked to its own copy: it saw none of the plugin's commands, so it could not show what an agent's sessions
+  read or move the voice between them, and two copies of the engine did the speaking. Now the copy a plugin
+  recorded in `plugin-root` answers while its folder is there, and the standalone copy only without it,
+  whichever was installed first (the owner, 2026-12-14). The standalone copy stays in place and answers again
+  when the plugin is removed.
+- The script's number is 2. A copy never writes over a script with a higher number, so an older copy cannot bring
+  the old order back; `state.answering_root()` says the same as the script, and `vc doctor` shows which copy
+  answers.
+
 ### One voice at a time: what a review found
 
 - **A paused reading stays within reach of the keys.** A pause lets the voice go, and what waited in another

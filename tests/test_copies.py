@@ -4,7 +4,7 @@
 The standalone reader lives in VC_HOME/engine. A plugin that carries a copy of
 its own records its folder in VC_HOME/plugin-root. One small script at
 VC_HOME/bin/vc decides which of them answers `vc`, the Quick Action and the
-media-key helper.
+media-key helper: the plugin's while it is there, else the reader's.
 """
 import json
 import os
@@ -61,10 +61,9 @@ class HomeCase(unittest.TestCase):
 
 
 class WhichCopyAnswersTest(HomeCase):
-    def test_the_standalone_reader_answers_when_it_is_installed_and_the_plugin_when_it_is_not(self):
-        plugin = self.copy_with_vc(os.path.join(self.dir, "plugin-1"), "plugin")
-        reader = os.path.join(self.home, "engine")
-        self.py("from voice_companion import state\nstate.ensure_cli_shim()\nstate.record_plugin_root(%r)" % plugin)
+    def test_the_plugin_answers_while_it_is_there_and_the_standalone_reader_when_it_is_not(self):
+        reader = self.copy_with_vc(os.path.join(self.home, "engine"), "reader")
+        self.py("from voice_companion import state\nstate.ensure_cli_shim()")
 
         def answer():
             out = self.shim("status", "now")
@@ -73,23 +72,33 @@ class WhichCopyAnswersTest(HomeCase):
         def python_says():
             return self.py("from voice_companion import state\nprint(state.answering_root())")
 
-        # A Mac with only the plugin: the plugin answers, so plugin-only users keep `vc`.
-        self.assertEqual(answer(), (0, "plugin|%s|status now" % plugin, ""))
-        self.assertEqual(python_says(), plugin)
-        # The reader is installed: it answers from then on.
-        self.copy_with_vc(reader, "reader")
+        # A Mac with only the reader: its own copy answers, so someone without a plugin has `vc`.
         self.assertEqual(answer(), (0, "reader|%s|status now" % reader, ""))
         self.assertEqual(python_says(), reader)
-        # The plugin moves (an update): the reader still answers.
+        # A plugin is installed: its copy answers from then on, whichever of the two came first.
+        plugin = self.copy_with_vc(os.path.join(self.dir, "plugin-1"), "plugin")
+        self.py("from voice_companion import state\nstate.record_plugin_root(%r)" % plugin)
+        self.assertEqual(answer(), (0, "plugin|%s|status now" % plugin, ""))
+        self.assertEqual(python_says(), plugin)
+        # The plugin moves (an update): it answers from its new place.
         moved = self.copy_with_vc(os.path.join(self.dir, "plugin-2"), "plugin")
         self.py("from voice_companion import state\nstate.record_plugin_root(%r)" % moved)
-        self.assertEqual(answer()[1], "reader|%s|status now" % reader)
-        # The reader is removed: the plugin, in its new place, answers again.
-        subprocess.run(["rm", "-rf", reader], check=True)
         self.assertEqual(answer(), (0, "plugin|%s|status now" % moved, ""))
-        self.assertEqual(python_says(), moved)
-        # Both are gone: it says so, and fails.
+        # Its old folder goes, as an update leaves it; nothing changes.
+        subprocess.run(["rm", "-rf", plugin], check=True)
+        self.assertEqual(answer()[1], "plugin|%s|status now" % moved)
+        # The plugin is removed, and its record names a folder that is gone: the reader answers again.
         subprocess.run(["rm", "-rf", moved], check=True)
+        self.assertEqual(answer(), (0, "reader|%s|status now" % reader, ""))
+        self.assertEqual(python_says(), reader)
+        # A Mac with only a plugin: it answers, so plugin-only users keep `vc`.
+        subprocess.run(["rm", "-rf", reader], check=True)
+        alone = self.copy_with_vc(os.path.join(self.dir, "plugin-3"), "plugin")
+        self.py("from voice_companion import state\nstate.record_plugin_root(%r)" % alone)
+        self.assertEqual(answer(), (0, "plugin|%s|status now" % alone, ""))
+        self.assertEqual(python_says(), alone)
+        # Both are gone: it says so, and fails.
+        subprocess.run(["rm", "-rf", alone], check=True)
         code, out, err = answer()
         self.assertEqual((code, out), (1, ""))
         self.assertIn("not installed", err)
@@ -122,10 +131,10 @@ class ShimWritingTest(HomeCase):
         os.makedirs(os.path.join(self.home, "bin"))
         support.write_executable(os.path.join(self.home, "bin", "vc"), OLD_SHIM)
         self.assertEqual(self.py("from voice_companion import state\nprint(state.ensure_cli_shim())"), "True")
-        self.assertEqual(re.search(r"^# vc-shim (\d+)$", self.written(), re.M).group(1), "1")
+        self.assertEqual(re.search(r"^# vc-shim (\d+)$", self.written(), re.M).group(1), "2")
         self.assertEqual(self.py("from voice_companion import state\nprint(state.ensure_cli_shim())"), "False")
         self.assertTrue(os.access(os.path.join(self.home, "bin", "vc"), os.X_OK))
-        self.assertEqual(self.py("from voice_companion import state\nprint(state.shim_version(open(state.CLI_SHIM).read()))"), "1")
+        self.assertEqual(self.py("from voice_companion import state\nprint(state.shim_version(open(state.CLI_SHIM).read()))"), "2")
 
     def test_the_script_is_private_to_the_user_and_names_the_folder_it_belongs_to(self):
         self.py("from voice_companion import state\nstate.ensure_cli_shim()")

@@ -1031,11 +1031,16 @@ its own folder and records that folder in `~/.voice-companion/plugin-root`. Both
 share the rest of `~/.voice-companion`.
 
 **Which copy answers.** One small script at `~/.voice-companion/bin/vc` runs
-`vc`, the Quick Action, the speak tool and the Now Playing app. The
-standalone reader answers when it is installed. Otherwise the copy named in
-`plugin-root` answers, so a Mac that has only a plugin keeps its `vc`. The
-script carries a number, and a copy never writes over a script with a higher
-one. `vc doctor` says which copy answers.
+`vc`, the Quick Action, the speak tool and the Now Playing app. The copy named in
+`plugin-root` answers while its folder is there. Otherwise the standalone reader's
+own copy answers, so a Mac that has only the reader has its `vc`, and so has one
+with only a plugin. Where both are installed the reader app is the front of the
+plugin: what it shows of an agent's sessions needs the plugin's commands, and one
+copy does all the speaking, whichever of the two was installed first. The
+standalone copy stays where it is, unused, and answers again when the plugin is
+removed. It was the other way round until 2026-12-14; the script carries a number
+(2 since then), and a copy never writes over a script with a higher one, so an
+older copy cannot bring the old order back. `vc doctor` says which copy answers.
 
 **What is shared.** The settings file, the master switch, the owner of the voice,
 the private Python environment, the engines, the Now Playing app and the log.
