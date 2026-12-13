@@ -240,6 +240,65 @@ class EndTest(EndCase):
         self.assertEqual(self.heard(), [])
 
 
+class BridgeNothingTest(EndCase):
+    """The front end found nothing to read, or Play was pressed on its buttons with nothing to read."""
+
+    SLEEP = "0.1"
+
+    def controllers(self):
+        control = os.path.join(self.home, "control")
+        return [name for name in os.listdir(control) if name.endswith(".pid")] if os.path.isdir(control) else []
+
+    def test_the_front_end_asks_for_the_sound_and_a_controller_is_started_to_play_it(self):
+        front = self.start()
+        front.send({"cmd": "cue", "name": "nothing"})
+        self.assertTrue(support.wait_until(lambda: self.heard() == ["nothing"], 10), self.heard())
+        front.quiet(0.6)  # a sound is no reading: there is nothing to tell
+        self.assertEqual(self.controllers(), ["vc-say.pid"])
+        front.send({"cmd": "cue", "name": "nothing"})  # and the one that runs now plays the next
+        self.assertTrue(support.wait_until(lambda: self.heard() == ["nothing", "nothing"], 10), self.heard())
+
+    def test_no_other_sound_can_be_asked_for(self):
+        front = self.start()
+        for name in ("end", "arrived", "tink", None):
+            front.send({"cmd": "cue", "name": name})
+            error = front.get()
+            self.assertEqual((error["event"], error["cmd"]), ("error", "cue"), name)
+        front.quiet(0.6)
+        self.assertEqual((self.heard(), self.controllers()), ([], []))
+
+    def test_no_sound_and_no_error_while_the_voice_is_off(self):
+        os.makedirs(self.home, exist_ok=True)
+        with open(os.path.join(self.home, "disabled"), "w", encoding="utf-8"):
+            pass
+        front = self.start()
+        front.send({"cmd": "cue", "name": "nothing"})
+        front.quiet(0.8)
+        self.assertEqual((self.heard(), self.controllers()), ([], []))
+
+    def test_the_play_button_with_nothing_to_read_gives_the_sound(self):
+        front = self.start()
+        front.send({"cmd": "key", "name": "play"})
+        self.assertTrue(support.wait_until(lambda: self.heard() == ["nothing"], 10), self.heard())
+        front.quiet(0.5)
+
+    def test_a_front_end_that_takes_play_is_asked_first_and_the_sound_comes_when_it_passes(self):
+        front = self.start()
+        front.send({"cmd": "hello", "client": "test", "keys": ["play"]})
+        front.get()
+        front.send({"cmd": "key", "name": "play"})
+        front.expect({"event": "play"})
+        self.assertEqual(self.heard(), [])
+        front.send({"cmd": "pass", "taken": False})  # nothing is selected
+        self.assertTrue(support.wait_until(lambda: self.heard() == ["nothing"], 10), self.heard())
+        front.send({"cmd": "key", "name": "play"})
+        front.expect({"event": "play"})
+        front.send({"cmd": "pass", "taken": True})  # this time it reads its selection
+        front.send(read_batch(1, 0, session="vc-say"))
+        front.expect(spoke(0), FINISHED)
+        self.assertTrue(support.wait_until(lambda: self.heard() == ["nothing", "end"], 10), self.heard())
+
+
 class NoEndTest(EndCase):
     """Not after a stop, an interruption or a pause."""
 

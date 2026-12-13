@@ -271,7 +271,10 @@ that marks the sentence being spoken. It reads one JSON object per line on stand
 (`hello`, `read`, `append`, `stop`, `quit`) and writes one per line on standard output
 (`sentence`, `paused`, `resumed`, `finished`, `stopped`, `error`). It uses your voice and
 your settings, joins what is already being read like `vc say`, and ends only its own
-reading when it leaves. The whole conversation is in
+reading when it leaves. For a program that shows and steers everything that sounds, it
+also takes `key` (what a media key does, on whatever is sounding), `cue` (the sound that
+says there is nothing to read) and `state` (what the voice is doing now, and every change
+of it). The whole conversation is in
 [docs/architecture.md](docs/architecture.md).
 
 `vc state` says in one sentence what the voice is doing now, for a program that shows

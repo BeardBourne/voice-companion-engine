@@ -55,7 +55,8 @@ request watches for its call, and the engine knows none of its rules.
 - `sounding.py` is the rule between the controllers: at most one of them has a
   reading sounding, on the whole machine. See "One voice at a time".
 - `bridge.py` is `vc bridge`: sentences handed over a batch at a time, and the
-  sentence being spoken told back. See below.
+  sentence being spoken told back; and for a front end that shows everything that
+  sounds, its keys and its state. See below.
 - `cli.py` is the `vc` command.
 
 **Engines** make sound. The voices of macOS are reached through `say` and
@@ -351,10 +352,12 @@ before the first `read`.
 ```text
 {"cmd":"hello","client":"reader-mac","version":"0.1","keys":["play"]}
     ->  {"event":"hello","engine":"0.1.0","protocol":7,"commands":[...],"rate":204,"speed":1,"rates":[90,400]}
-{"cmd":"read","batch":1,"language":null,"rate":null,"sentences":[{"id":1,"text":"First."},{"id":2,"text":"Second."}]}
+{"cmd":"read","batch":1,"language":null,"rate":null,"title":"Slack","sentences":[{"id":1,"text":"First."},{"id":2,"text":"Second."}]}
 {"cmd":"append","batch":2,"sentences":[{"id":3,"text":"Third."}]}
 {"cmd":"pause"}   {"cmd":"resume"}   {"cmd":"toggle"}
 {"cmd":"back"}    {"cmd":"forward"}  {"cmd":"rate","rate":250}
+{"cmd":"key","name":"play"|"previous"|"next"|"stop"}
+{"cmd":"cue","name":"nothing"}       {"cmd":"state"}
 {"cmd":"pass"}    {"cmd":"stop"}     {"cmd":"quit"}
 
 {"event":"sentence","id":2}      the voice has started sentence 2, also after a key moved it there
@@ -363,12 +366,14 @@ before the first `read`.
 {"event":"play"}                 Play was pressed with nothing to read: read the selection, or pass
 {"event":"finished"}             everything handed over so far has been spoken
 {"event":"stopped","reason":"stop"|"interrupted"|"replaced"|"off"}
+{"event":"state","voice":"on","sounding":null,"waiting":[],"speed":1,"rate":204,"sentence":"Ready."}
 {"event":"error","message":"..."}
 ```
 
 - **What it takes.** The `hello` lists the bridge's `commands`, so that a front end shows
   only the controls it can use; a bridge from before them lists none and takes `hello`,
-  `read`, `append`, `stop` and `quit`. It also gives the normal speed of the setting (`rate`, in
+  `read`, `append`, `stop` and `quit`. `key`, `cue` and `state` are in the list since
+  protocol 7. It also gives the normal speed of the setting (`rate`, in
   words a minute), the multiple of it that `vc speed 1.5x`, `vc faster` and `vc slower` set (`speed`;
   1 is the normal speed; a bridge from before it sends none) and the range a voice is given (`rates`).
   The speed a voice is given is `rate` times `speed`, held to that range.
@@ -399,6 +404,23 @@ before the first `read`.
   An older controller never sends `play`, and an older bridge ignores `keys`: Play then
   does what it did.
 
+- **Everything that sounds.** A front end may be the place where the listener sees and
+  steers every reading, an agent's reply as well as its own. Four things are for that.
+  `title` in a `read` says what is being read, in the front end's words, such as the name
+  of the app the text is in: it is kept with the reading, and with what is appended to
+  it, and the state shows it. `key` does what a media key does, on whatever is sounding,
+  as `vc play`, `vc previous`, `vc next` and `vc stop` do (see "The state" for where a key
+  goes): `play` is the key that pauses and plays, and with nothing to continue it does
+  what Play does then; `stop` is that key pressed twice; `previous` and `next` move by a
+  sentence, twice quickly by a paragraph. Play and Next get a controller when none runs,
+  since they have something to do then; Stop and Previous do nothing then. `cue` with the
+  name `nothing` plays the sound that says there is nothing to read, for a front end
+  that looked and found nothing (see "The three sounds"). `state` is answered with what
+  the voice is doing now, the object of "The state" as one event, and a front end that
+  has asked once is told again whenever the sentence changes, at most about once a
+  second. One that never asks is never told, so an older front end sees no event it
+  does not know. The steering commands above keep their meaning: they act on the
+  bridge's own reading and never leave it.
 - **How it reads.** Each sentence goes through `prepare` as plain text and is a segment of
   its own with its id as the `source`. A sentence the rules leave nothing to say of is
   skipped, and the sentences around it are reported as they are. `language` null is found

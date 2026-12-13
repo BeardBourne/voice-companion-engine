@@ -7,12 +7,15 @@ being spoken. It talks JSON lines: one object per line on standard input and one
 standard output, each flushed at once. docs/architecture.md tells the whole story.
 
     {"cmd":"hello","client":"reader-mac","version":"0.1","keys":["play"]}
-    {"cmd":"read","batch":1,"language":null,"rate":null,"sentences":[{"id":1,"text":"First sentence."}]}
+    {"cmd":"read","batch":1,"language":null,"rate":null,"title":"Slack","sentences":[{"id":1,"text":"First sentence."}]}
     {"cmd":"append","batch":2,"sentences":[{"id":2,"text":"Second one."}]}
     {"cmd":"pause"}  {"cmd":"resume"}  {"cmd":"toggle"}    the voice in the reading going on
     {"cmd":"back"}  {"cmd":"forward"}       a sentence back or on, within the readings of this bridge
     {"cmd":"rate","rate":250}               a new speed (words a minute; null for the setting), at once
     {"cmd":"pass","taken":true|false}       the Play key's answer: a reading started (true) or nothing selected
+    {"cmd":"key","name":"play"|"previous"|"next"|"stop"}    what that media key does, on whatever is sounding
+    {"cmd":"cue","name":"nothing"}          the short sound that says there is nothing to read
+    {"cmd":"state"}                         what the voice is doing now; and from then on, every change of it
     {"cmd":"stop"}   {"cmd":"quit"}
 
     {"event":"hello","engine":"0.1.0","protocol":7,"commands":[...],"rate":204,"speed":1,"rates":[90,400]}
@@ -22,6 +25,7 @@ standard output, each flushed at once. docs/architecture.md tells the whole stor
     {"event":"play"}                Play was pressed with nothing to read: read the selection, or `pass`
     {"event":"finished"}            everything handed over so far has been spoken
     {"event":"stopped","reason":"stop"|"interrupted"|"replaced"|"off"}
+    {"event":"state","voice":"on","sounding":null,"waiting":[],"speed":1,"rate":204,"sentence":"Ready."}
     {"event":"error","message":"..."}
 
 `commands` in the hello lists the commands this bridge takes, so that a front end shows only
@@ -42,6 +46,34 @@ instead of doing what it does otherwise, and the front end reads what the user s
 `read`, or answers `pass` when nothing is selected; then Play does what it does without a reader
 (it reads the reply the last ping announced). A front end that does not answer loses that press.
 A later hello changes the keys; one without `keys` answers none. readers.py tells how it works.
+
+`title` in a `read` says what is being read, in the front end's words: the name of the app the text
+is in, say. It is kept with the reading, and with what is appended to it, for the state; with null
+or none the state says "a selection". It is never text of the reading, and no text of a reading is
+ever written to a file.
+
+`key` does what a media key does, on whatever is sounding, as `vc play`, `vc previous`, `vc next`
+and `vc stop` do: it is for buttons on screen that steer an agent's reply as well as this bridge's
+own reading. "play" is the Play/pause key: it pauses what sounds and continues what is paused; with
+nothing to continue it does what Play does then (a front end that takes the key is asked, or the
+reply the last ping announced is read, or the sound says that there is nothing to read). "stop" is
+that key pressed twice: it ends what plays and drops what waits. "previous" and "next" move by a
+sentence, and pressed twice quickly by a paragraph. The older `pause`, `resume`, `toggle`, `back`
+and `forward` keep their meaning: they steer this bridge's own reading, and never leave it.
+
+`cue` with the name "nothing" plays the short sound that says there is nothing to read: the front
+end looked for something to read and found nothing. The engine plays the sounds, so that every front
+end has the same ones (see docs/architecture.md, "The three sounds"); it plays the one for the end
+of a reading by itself, when it writes `finished`.
+
+`state` is answered with what the voice is doing now, as one event: the object of sounding.now, with
+the master switch (`voice`), the reading that sounds or is paused (`sounding`: its `session`, a
+`title` to show, `paused`, and `by`, "reader" or "agent"), the sessions in which replies wait
+(`waiting`), the speed, and one `sentence` that says it all, the same that `vc state` prints. A front
+end that has asked once is told again whenever the sentence changes, at most about once a second,
+whatever changed it. One that never asks is never told: an older front end sees no event it does not
+know. `commands` in the hello lists `key`, `cue` and `state`, and its protocol number is 7 since one
+voice at a time, which came with them.
 
 A `read`, with the `append`s that follow it, ends with exactly one `finished` or `stopped`.
 A new `read` while one is going on ends it: the old one gets `stopped` with the reason
@@ -67,6 +99,7 @@ import time
 
 from voice_companion import __version__
 from voice_companion import client
+from voice_companion import ownership
 from voice_companion import prepare
 from voice_companion import protocol
 from voice_companion import readers
@@ -84,8 +117,13 @@ MAX_SENTENCES = 5000  # in one read or append
 MAX_CHARACTERS = 200000  # of text in one read or append, as many as `vc say` takes
 SWITCHED_OFF = "Voice Companion is off. Run `vc on` first."
 # The commands this bridge takes, as the hello lists them for a front end.
-COMMANDS = ("hello", "read", "append", "pause", "resume", "toggle", "back", "forward", "rate", "pass", "stop", "quit")
+COMMANDS = ("hello", "read", "append", "pause", "resume", "toggle", "back", "forward", "rate", "pass", "key", "cue",
+            "state", "stop", "quit")
 PASS_SECONDS = 10.0  # how long a `pass` may come after the `play` it answers
+STATE_SECONDS = 1.0  # a front end that asked for the state is told of a change at most this often
+# What a key says to a controller, in the words of the protocol: Play is the key that pauses and plays,
+# and Stop is what its double press does. The media-key helper sends the same.
+KEYS = {"play": "toggle", "previous": "previous", "next": "next", "stop": "interrupt"}
 
 _PAUSE = re.compile(r"\[\[slnc \d+\]\]")
 _TAG = re.compile(r"^([A-Za-z]{2,3})(?:[-_]([A-Za-z]{2,4}))?$")
@@ -194,6 +232,10 @@ class Bridge:
         self.complained = False
         self.listener = None  # where keys arrive, when the front end answers any (see readers.py)
         self.asked = None  # (session, when) of the last `play` written, which a `pass` answers
+        self.title = None  # what the front end calls what it reads, for the state (see sounding.now)
+        self.tells_state = False  # the front end asked for the state: it is told of every change from then on
+        self.state_told = None  # the sentence of the last `state` written
+        self.next_state = 0.0  # when the state is looked at next
 
     # --- what is written -------------------------------------------------
     def _error(self, message, command=None):
@@ -232,7 +274,8 @@ class Bridge:
             return False
         methods = {"hello": self.hello, "read": self.read, "append": self.append, "stop": self.stop,
                    "pause": self.pause, "resume": self.resume, "toggle": self.toggle,
-                   "back": self.back, "forward": self.forward, "rate": self.set_rate, "pass": self.pass_key}
+                   "back": self.back, "forward": self.forward, "rate": self.set_rate, "pass": self.pass_key,
+                   "key": self.key, "cue": self.cue, "state": self.tell_state}
         method = methods.get(name) if isinstance(name, str) else None
         if method is None:
             self._error("unknown command: %s" % (name[:30] if isinstance(name, str) else "none"), command)
@@ -339,7 +382,8 @@ class Bridge:
         `continues` is the id of the reading this one goes on from: an append names the last one added.
         `take` is for a `read`: the listener asked for it now, so it takes the voice from whichever
         controller has it (see sounding.py). Every batch says that it reads on: more may follow, and
-        the voice is kept for the moment in which the next batch may still come.
+        the voice is kept for the moment in which the next batch may still come. And every batch says
+        that a reader front end started it, with the title that front end gave, for the state.
         """
         self.count += 1
         identifier = "%s-%d" % (self.name, self.count)
@@ -349,7 +393,8 @@ class Bridge:
         # that plays and drops the ones that wait, as a reply does. An append says which reading it goes
         # on from: a replay of that one, which gives way to anything new, does not give way to it.
         result = client.enqueue(session, text, identifier, voice, rate, kind="final", language=voice_language,
-                                segments=segments, continues=continues, take=take, reads_on=True)
+                                segments=segments, continues=continues, take=take, reads_on=True,
+                                by="reader", label=self.title)
         # A controller that is alive but slow to answer has the text and will read it. One that
         # answered no did not take it, and neither did one that turned it away (a microphone in use).
         if not result.get("ok") and not (result.get("unanswered") and client.is_available(session)):
@@ -366,6 +411,8 @@ class Bridge:
             raise Problem("language must be null or a language code such as en or ja")
         if command.get("rate") is not None:
             self._rate(command.get("rate"), {})  # refused before the reading going on is touched
+        if command.get("title") is not None and not isinstance(command.get("title"), str):
+            raise Problem("title must be null or a few words that say what is read")
         try:
             self._read(command, sentences, given)
         except Closed:
@@ -401,6 +448,7 @@ class Bridge:
         session = override.strip() if isinstance(override, str) else say.target_session()
         self.voice, self.rate, self.language, self.voice_language = (
             config.get("voice"), rate, language, voice_language)
+        self.title = sounding.title(command.get("title")) or None
         identifier, why = self._add(session, segments, self.voice, self.rate, voice_language, take=True)
         if identifier is None:
             self._error("Could not start playback: %s" % why, command)
@@ -496,6 +544,97 @@ class Bridge:
             return  # no controller, no reading
         if isinstance(answer, dict) and isinstance(answer.get("moves"), int):
             self.moves = answer["moves"]  # what the voice started before this is not to be told now
+
+    # --- everything that sounds: its keys, the sound for nothing, the state --
+    def _controller(self, start=False):
+        """The session whose controller a key or a sound goes to, or None when none runs.
+
+        It is the session the keys act on (sounding.key_session); when no controller runs for it,
+        the session with the voice, or `vc say`'s own. With `start`, a controller is started when
+        none of them has one: for the session with the voice, or `vc say`'s own.
+        """
+        wanted = (sounding.key_session(), ownership.owner(), say.SESSION)
+        for session in dict.fromkeys(filter(None, wanted)):
+            if client.is_available(session):
+                return session
+        if not start:
+            return None
+        config = state.load_config()
+        session = ownership.owner() or say.SESSION
+        return session if client.ensure_controller(session, config.get("voice"), state.speech_rate(config)) else None
+
+    def key(self, command):
+        """A key, as a button on screen presses it: what that media key does, on whatever is sounding.
+
+        It goes where the media keys go, and where `vc play`, `vc previous`, `vc next` and `vc stop`
+        go (sounding.key_session), so it steers an agent's reply as well as a reading of this bridge.
+        What follows comes from the looks, as for any key: `sentence`, `paused`, `resumed`, an end.
+        Play and Next have something to do when nothing sounds (a selection or a reply to read,
+        where things stand to say, or the sound for nothing), so they get a controller when none
+        runs. Stop and Previous have nothing to do then.
+        """
+        name = command.get("name")
+        if not isinstance(name, str) or name not in KEYS:
+            raise Problem("key must be one of %s" % ", ".join(KEYS))
+        if state.is_disabled():
+            raise Problem(SWITCHED_OFF)
+        session = self._controller(start=name in ("play", "next"))
+        if session is None:
+            return
+        fields = {"at": time.time()} if name in ("previous", "next") else {}
+        try:
+            answer = client.command(session, KEYS[name], **fields)
+        except (OSError, ValueError):
+            raise Problem("The playback controller is not there.")
+        if isinstance(answer, dict) and answer.get("error") == "version":
+            raise Problem("Another version of Voice Companion is reading, and its keys are not used from here.")
+
+    def cue(self, command):
+        """Play the short sound that says there is nothing to read: the front end looked, and found nothing.
+
+        A controller plays it, under the rules of every sound (see Controller.cue): not while the
+        voice is off, and not while a microphone is in use. One is started when none runs. A sound
+        that cannot be played is no error.
+        """
+        if command.get("name") != "nothing":
+            raise Problem("cue takes one name: nothing")
+        if state.is_disabled():
+            return
+        session = self._controller(start=True)
+        if session is None:
+            return
+        try:
+            client.command(session, "cue", name="nothing")
+        except (OSError, ValueError):
+            pass
+
+    def tell_state(self, command=None):
+        """What the voice is doing now, as one `state` event; and from now on, every change of it (see _state)."""
+        self.tells_state = True
+        self._state(always=True)
+
+    def _state(self, always=False):
+        """Write `state` when its sentence is not the one told last; with `always`, whatever it says.
+
+        The object is that of sounding.now: read from the records the controllers keep, so it
+        covers every reading, also those of other front ends, and asks no controller anything.
+        """
+        self.next_state = time.monotonic() + STATE_SECONDS
+        found = sounding.now()
+        if always or found["sentence"] != self.state_told:
+            self.state_told = found["sentence"]
+            self.write(dict(found, event="state"))
+
+    def _state_due(self):
+        """Look at the state when the front end asked for it and a second has passed since the last look."""
+        if not self.tells_state or time.monotonic() < self.next_state:
+            return
+        try:
+            self._state()
+        except Closed:
+            raise
+        except Exception as error:  # a look that fails is not the end of the bridge
+            sys.stderr.write("vc bridge: looking at the state failed: %s: %s\n" % (type(error).__name__, error))
 
     # --- where the voice is ----------------------------------------------
     def watching(self):
@@ -630,6 +769,8 @@ class Bridge:
         next_look = time.monotonic()
         while not self.stopping:
             wait = max(0.0, next_look - time.monotonic()) if self.watching() else IDLE_SECONDS
+            if self.tells_state:
+                wait = min(wait, max(0.0, self.next_state - time.monotonic()))
             arrived = lines.wait(wait, self.listener)
             for raw in arrived:
                 if not self.handle(raw):
@@ -640,6 +781,7 @@ class Bridge:
             if arrived or time.monotonic() >= next_look:
                 self.poll()  # after a command at once, so that the first sentence is not a look late
                 next_look = time.monotonic() + POLL_SECONDS
+            self._state_due()
 
     def stop_soon(self, *_):
         self.stopping = True

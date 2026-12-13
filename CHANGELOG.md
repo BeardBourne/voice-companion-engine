@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### The bridge, for a front end that shows and steers everything that sounds
+
+- `read` takes an optional `title`: what is being read, in the front end's words, such as the name of the
+  app the text is in. It is kept with the reading and with what is appended to it, and the state shows it:
+  "Reading Slack." Without one the state says "a selection". No text of a reading is written to a file.
+- `{"cmd":"key","name":"play"|"previous"|"next"|"stop"}` does what that media key does, on whatever is
+  sounding, as `vc play`, `vc previous`, `vc next` and `vc stop` do: for buttons on screen that steer an
+  agent's reply as well as the bridge's own reading. `play` is the key that pauses and plays; `stop` is that
+  key pressed twice. Play and Next get a controller when none runs. `pause`, `resume`, `toggle`, `back` and
+  `forward` keep their meaning: they act on the bridge's own reading and never leave it.
+- `{"cmd":"cue","name":"nothing"}` plays the sound that says there is nothing to read, for a front end that
+  looked and found nothing.
+- `{"cmd":"state"}` is answered with `{"event":"state", ...}`, the object of `vc state --json`. A front end
+  that has asked once is told again whenever the sentence changes, at most about once a second, whatever
+  changed it. One that never asks is never told, so an older front end sees no event it does not know.
+- The `hello` lists the new commands, and its protocol number is 7 (see "One voice at a time" below).
+
 ### The state: what the voice is doing now, in one sentence from one place
 
 - `vc state` prints one sentence, and `vc state --json` one object: `voice` (`on` or `off`), `sounding`

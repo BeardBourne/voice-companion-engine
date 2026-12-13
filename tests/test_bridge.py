@@ -184,15 +184,17 @@ class BridgeCase(unittest.TestCase):
         return self.control({"cmd": "enqueue", "text": text, "reading_id": reading_id, "voice": support.VOICE,
                              "rate": 204, "kind": kind}, session)
 
-    def first_reading_of_another_front_end(self, session, reading_id, text, owner=False):
-        """Another front end starts the controller of a session by adding a reading, as a coding agent does."""
+    def first_reading_of_another_front_end(self, session, reading_id, text, owner=False, first=None):
+        """Another front end starts the controller of a session by adding a reading, as a coding agent does.
+
+        `first` is its first sentence, when it has more than one: the one that is waited for."""
         code = ["from voice_companion import client, ownership"]
         if owner:
             code.append("ownership.is_owner(%r, '/work/alpha')" % session)
         code.append("client.enqueue(%r, %r, %r, %r, 204)" % (session, text, reading_id, support.VOICE))
         done = subprocess.run(support.python(*code), env=self.env, capture_output=True, text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.wait_spoken(text)
+        self.wait_spoken(first or text)
 
     def spoken(self):
         return support.spoken(self.dir)
@@ -366,7 +368,8 @@ class SteeringTest(BridgeCase):
 
     def test_the_hello_lists_what_the_bridge_takes(self):
         self.assertEqual(bridge.COMMANDS, ("hello", "read", "append", "pause", "resume", "toggle", "back",
-                                           "forward", "rate", "pass", "stop", "quit"))
+                                           "forward", "rate", "pass", "key", "cue", "state", "stop", "quit"))
+        self.assertEqual(protocol.CONTROL, 7)  # the number of the hello, raised with one voice at a time
 
     def test_pause_resume_and_toggle_steer_the_voice_and_come_back_as_events(self):
         front = self.start()
@@ -479,6 +482,208 @@ class SteeringTest(BridgeCase):
         front.send({"cmd": "rate", "rate": True})
         event = front.get()
         self.assertEqual((event["event"], event.get("cmd")), ("error", "rate"))
+
+
+class TitleTest(BridgeCase):
+    """A `read` may say what is being read, in the front end's words: it is kept with the reading for the state."""
+
+    SLEEP = "30"
+
+    def record(self, session=SESSION):
+        with open(os.path.join(self.home, "control", session + ".media.json"), encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def test_the_title_is_kept_with_the_reading_and_with_what_is_appended_to_it(self):
+        front = self.start()
+        front.send(read(1, 0, title="  Slack \n"))
+        front.expect(spoke(0))
+        self.assertEqual((self.record()["by"], self.record()["label"]), ("reader", "Slack"))
+        front.send(append(2, 1))
+        front.send({"cmd": "forward"})
+        front.expect(spoke(1))
+        self.assertEqual((self.record()["by"], self.record()["label"]), ("reader", "Slack"))
+        front.send(read(3, 2))  # the next reading comes without one
+        front.expect(stopped("replaced"), spoke(2))
+        self.assertEqual((self.record()["by"], self.record()["label"]), ("reader", None))
+
+    def test_a_title_that_is_no_text_is_refused_and_the_reading_going_on_is_left_alone(self):
+        front = self.start()
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0))
+        front.send(read(2, 2, title=7))
+        error = front.get()
+        self.assertEqual((error["event"], error["cmd"], error["batch"]), ("error", "read", 2))
+        self.assertIn("title", error["message"])
+        front.quiet(0.6)
+        self.assertEqual(self.control({"cmd": "status"})["where"]["source"], 10)  # still in its first sentence
+
+
+class StateTest(BridgeCase):
+    """`state`: what the voice is doing now, as one object; and from then on every change of its sentence."""
+
+    SLEEP = "30"
+
+    def states_until(self, front, sentence, timeout=10.0):
+        """Read events until a `state` with this sentence comes. Return the sentences of the `state` events on the way."""
+        seen, deadline = [], time.time() + timeout
+        while time.time() < deadline:
+            event = front.get(timeout=max(0.1, deadline - time.time()))
+            if event is None:
+                break
+            if event.get("event") == "state":
+                seen.append(event["sentence"])
+                if event["sentence"] == sentence:
+                    return seen
+        self.fail("no state %r; seen: %s" % (sentence, front.seen))
+
+    def test_it_is_answered_at_once_with_the_object_that_vc_state_prints_and_starts_nothing(self):
+        front = self.start()
+        front.send({"cmd": "state"})
+        event = front.get()
+        self.assertEqual(event, {"event": "state", "voice": "on", "sounding": None, "waiting": [], "speed": 1,
+                                 "rate": 204, "sentence": "Ready."})
+        printed = subprocess.run([sys.executable, CLI, "state", "--json"], env=self.env, capture_output=True,
+                                 text=True, timeout=30)
+        self.assertEqual(dict(json.loads(printed.stdout), event="state"), event)
+        front.quiet(2.2)  # nothing changes, so nothing more is told
+        control = os.path.join(self.home, "control")
+        self.assertEqual(os.listdir(control) if os.path.isdir(control) else [], [])
+
+    def test_a_front_end_that_asked_is_told_whenever_the_sentence_changes(self):
+        front = self.start()
+        front.send({"cmd": "state"})
+        self.assertEqual(front.get()["sentence"], "Ready.")
+        front.send(read(1, 0, 1, title="Slack", session="vc-say"))
+        self.assertEqual(self.states_until(front, "Reading Slack."), ["Reading Slack."])
+        front.send({"cmd": "pause"})
+        self.assertEqual(self.states_until(front, "Paused: Slack."), ["Paused: Slack."])
+        front.send({"cmd": "stop"})
+        self.assertEqual(self.states_until(front, "Ready."), ["Ready."])
+        self.assertEqual([event for event in front.seen if event["event"] == "state"][1]["sounding"],
+                         {"session": "vc-say", "title": "Slack", "paused": False, "by": "reader"})
+
+    def test_it_is_told_of_what_other_front_ends_read_too(self):
+        done = subprocess.run(support.python("from voice_companion import standing",
+                                             "standing.update('s-one', name='Alpha', state='working')"),
+                              env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        front = self.start()
+        front.send({"cmd": "state"})
+        self.assertEqual(front.get()["sentence"], "Ready.")
+        self.first_reading_of_another_front_end("s-one", "r1", "A reply of an agent. It goes on.", owner=True,
+                                                first="A reply of an agent.")
+        self.assertEqual(self.states_until(front, "Reading Alpha."), ["Reading Alpha."])
+        self.assertEqual(front.seen[-1]["sounding"], {"session": "s-one", "title": "Alpha", "paused": False,
+                                                      "by": "agent"})
+        self.control({"cmd": "interrupt"}, "s-one")
+        self.assertEqual(self.states_until(front, "Ready."), ["Ready."])
+        self.assertEqual([event["event"] for event in front.seen], ["state"] * 3)  # and nothing else: not its reading
+
+    def test_a_front_end_that_never_asks_is_never_told(self):
+        front = self.start()
+        front.send({"cmd": "hello", "client": "an-older-one", "version": "0.1"})
+        front.expect(HELLO)
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0))
+        front.send({"cmd": "stop"})
+        front.expect(stopped("stop"))
+        front.quiet(2.5)
+
+    def test_changes_are_told_at_most_about_once_a_second(self):
+        front = self.start()
+        front.send({"cmd": "state"})
+        front.get()
+        front.send(read(1, 0, 1, session="vc-say"))
+        self.states_until(front, "Reading a selection.")
+        told, ended = [time.time()], time.time() + 4.0
+        pressed = 0
+        while time.time() < ended:
+            if pressed < 12 and time.time() >= told[0] + 0.2 * pressed:
+                front.send({"cmd": "toggle"})  # the listener pauses and plays five times a second
+                pressed += 1
+            try:
+                event = front.events.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            if event is not None and event.get("event") == "state":
+                told.append(time.time())
+        self.assertGreaterEqual(len(told), 2, "no change was told")
+        gaps = [later - earlier for earlier, later in zip(told[1:], told[2:])]
+        self.assertTrue(all(gap >= 0.8 for gap in gaps), gaps)
+
+
+class KeyTest(BridgeCase):
+    """`key`: what a media key does, on whatever is sounding. For buttons that steer every reading."""
+
+    SLEEP = "30"
+
+    def test_play_pauses_and_continues_the_reading_and_stop_ends_it(self):
+        front = self.start()
+        front.send(read(1, 0, 1, session="vc-say"))
+        front.expect(spoke(0))
+        front.send({"cmd": "key", "name": "play"})
+        front.expect({"event": "paused"})
+        front.send({"cmd": "key", "name": "play"})
+        front.expect({"event": "resumed"})
+        front.send({"cmd": "key", "name": "stop"})
+        front.expect(stopped("interrupted"))  # as after the key itself: the listener stopped it
+
+    def test_next_and_previous_move_by_a_sentence(self):
+        front = self.start()
+        front.send(read(1, 0, 1, 2, session="vc-say"))
+        front.expect(spoke(0))
+        front.send({"cmd": "key", "name": "next"})
+        front.expect(spoke(1))
+        time.sleep(0.5)  # two presses that are no double press
+        front.send({"cmd": "key", "name": "next"})
+        front.expect(spoke(2))
+        time.sleep(0.5)
+        front.send({"cmd": "key", "name": "previous"})
+        front.expect(spoke(1))
+
+    def test_the_keys_steer_a_reply_that_an_agent_reads_in_a_session_of_its_own(self):
+        self.first_reading_of_another_front_end("s-one", "r1", "A reply of an agent. It goes on.", owner=True,
+                                                first="A reply of an agent.")
+        front = self.start()
+        front.send({"cmd": "key", "name": "play"})
+        self.assertTrue(support.wait_until(lambda: self.control({"cmd": "status"}, "s-one")["paused"], 5))
+        front.send({"cmd": "key", "name": "play"})
+        self.assertTrue(support.wait_until(lambda: self.control({"cmd": "status"}, "s-one")["playing"], 5))
+        front.send({"cmd": "key", "name": "next"})
+        self.wait_spoken("It goes on.")
+        front.send({"cmd": "key", "name": "stop"})
+        self.assertTrue(support.wait_until(lambda: self.statuses("s-one").get("r1") == "interrupted", 5))
+        front.quiet(0.6)
+        self.assertEqual(front.seen, [])  # none of it was a reading of this bridge: it has nothing to tell
+
+    def test_next_with_nothing_running_gets_a_controller_and_says_where_things_stand(self):
+        front = self.start()
+        front.send({"cmd": "key", "name": "next"})
+        self.wait_spoken("Nothing is running.")
+        front.quiet(0.5)
+
+    def test_stop_and_previous_with_nothing_running_do_nothing_and_start_nothing(self):
+        front = self.start()
+        for name in ("stop", "previous"):
+            front.send({"cmd": "key", "name": name})
+        front.quiet(0.8)
+        control = os.path.join(self.home, "control")
+        self.assertEqual(os.listdir(control) if os.path.isdir(control) else [], [])
+
+    def test_a_key_there_is_none_of_and_a_key_while_the_voice_is_off_are_errors(self):
+        front = self.start()
+        for name in ("pause", "", None, 7):
+            front.send({"cmd": "key", "name": name})
+            error = front.get()
+            self.assertEqual((error["event"], error["cmd"], error["message"]),
+                             ("error", "key", "key must be one of play, previous, next, stop"), name)
+        os.makedirs(self.home, exist_ok=True)
+        with open(os.path.join(self.home, "disabled"), "w", encoding="utf-8"):
+            pass
+        front.send({"cmd": "key", "name": "play"})
+        error = front.get()
+        self.assertEqual((error["event"], error["cmd"]), ("error", "key"))
+        self.assertIn("is off", error["message"])
 
 
 class PlayKeyTest(BridgeCase):
@@ -1008,6 +1213,53 @@ class UnitTest(unittest.TestCase):
         # A replay of the reading it goes on from gives way to anything new, but not to the rest of its text.
         self.assertEqual([kwargs.get("continues") for kwargs in sent], ["bridge-2", None])
         self.assertEqual(len(unit.ids), 3)
+
+    def test_a_key_is_sent_in_the_words_of_the_media_keys_to_the_session_the_keys_act_on(self):
+        unit, events = self.make()
+        sent = []
+
+        def command(session, name, **fields):
+            sent.append((session, name, sorted(fields)))
+            return {"ok": True}
+
+        with contextlib.ExitStack() as stack:
+            for patch in self.quiet_state():
+                stack.enter_context(patch)
+            stack.enter_context(mock.patch.object(bridge.sounding, "key_session", return_value="s-one"))
+            stack.enter_context(mock.patch.object(bridge.ownership, "owner", return_value="s-two"))
+            stack.enter_context(mock.patch.object(bridge.client, "is_available", return_value=True))
+            stack.enter_context(mock.patch.object(bridge.client, "command", side_effect=command))
+            for name in ("play", "previous", "next", "stop"):
+                self.handle(unit, {"cmd": "key", "name": name})
+        self.assertEqual(sent, [("s-one", "toggle", []), ("s-one", "previous", ["at"]), ("s-one", "next", ["at"]),
+                                ("s-one", "interrupt", [])])
+        self.assertEqual(events, [])
+
+    def test_a_key_goes_to_a_controller_that_runs_and_only_play_and_next_start_one(self):
+        unit, _events = self.make()
+        started, sent = [], []
+        with contextlib.ExitStack() as stack:
+            for patch in self.quiet_state():
+                stack.enter_context(patch)
+            stack.enter_context(mock.patch.object(bridge.state, "speech_rate", return_value=204))
+            stack.enter_context(mock.patch.object(bridge.sounding, "key_session", return_value="gone"))
+            stack.enter_context(mock.patch.object(bridge.ownership, "owner", return_value="s-two"))
+            available = stack.enter_context(mock.patch.object(bridge.client, "is_available",
+                                                              side_effect=lambda session: session == "s-two"))
+            stack.enter_context(mock.patch.object(bridge.client, "ensure_controller",
+                                                  side_effect=lambda session, *more: started.append(session) or True))
+            stack.enter_context(mock.patch.object(bridge.client, "command",
+                                                  side_effect=lambda session, name, **f: sent.append((session, name)) or {}))
+            self.handle(unit, {"cmd": "key", "name": "stop"})  # the session the keys act on has no controller
+            self.assertEqual((sent, started), ([("s-two", "interrupt")], []))  # the session with the voice has one
+            available.side_effect = lambda session: False
+            for name in ("stop", "previous"):
+                self.handle(unit, {"cmd": "key", "name": name})
+            self.assertEqual((len(sent), started), (1, []))  # nothing runs: nothing to stop or to go back in
+            for name in ("play", "next"):
+                self.handle(unit, {"cmd": "key", "name": name})
+        self.assertEqual(started, ["s-two", "s-two"])
+        self.assertEqual(sent[1:], [("s-two", "toggle"), ("s-two", "next")])
 
     def following(self, phase="reading"):
         unit, events = self.make()
