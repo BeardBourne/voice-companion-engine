@@ -29,6 +29,7 @@ from voice_companion import bridge  # noqa: E402
 from voice_companion import client  # noqa: E402
 from voice_companion import keyhelper  # noqa: E402
 from voice_companion import readers  # noqa: E402
+from voice_companion import sounding  # noqa: E402
 from voice_companion import state  # noqa: E402
 
 REAL_KEY_HELPER = keyhelper.KeyHelper  # HelloTest puts a stand-in in its place
@@ -306,6 +307,104 @@ class LinuxHelperTest(unittest.TestCase):
         answers, quits = self.polls(module, module.Helper("s-one"), module.DEAD_CHECKS)
         self.assertEqual((answers[-1], quits), (False, 1))
         self.assertEqual(set(answers[:-1]), {True})
+
+
+class LinuxKeysFollowTest(unittest.TestCase):
+    """The shared MPRIS player acts on the session the keys act on (sounding.key_session), as the Mac helper does.
+
+    The state folder is one of this test: the pin, the session that read last and what a controller says of its
+    session are files in it, and the process of this test stands for every controller that runs. Nothing is started.
+    """
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.answering = set()  # the sessions whose controller answers
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(mock.patch.object(state, "VC_HOME", self.dir))
+        for name, leaf in (("CONTROL_DIR", "control"), ("CURRENT", "current"), ("KEYS_PIN", "keys-session"),
+                           ("MEDIA_READY", "media.ready")):
+            stack.enter_context(mock.patch.object(state, name, os.path.join(self.dir, leaf)))
+        stack.enter_context(mock.patch.object(sounding, "LOCK", os.path.join(self.dir, "voice.lock")))
+        self.module = loaded(self, "media_linux", dbus_stubs())
+        stack.enter_context(mock.patch.object(self.module, "_log"))
+        stack.enter_context(mock.patch.object(
+            self.module.client, "is_available", side_effect=lambda session: session in self.answering))
+        self.helper = self.module.Helper()
+        self.helper.loop = mock.Mock()
+
+    def controller(self, session, reading):
+        """A controller that runs for `session` and says its reading `reading`: "playing", "paused" or "stopped"."""
+        os.makedirs(state.CONTROL_DIR, exist_ok=True)
+        with open(state.pid_path(session), "w", encoding="utf-8") as handle:
+            handle.write(str(os.getpid()))
+        state.write_json(state.media_path(session), {"state": reading})
+        voice = {"session": session, "pid": os.getpid(), "since": 0} if reading == "playing" else {}
+        state.write_json(sounding.LOCK, voice)  # the lock file says who has the voice, or that nobody has
+        self.answering.add(session)
+
+    def acts_on(self):
+        """The session the player acts on now, and that is the one the rule names."""
+        self.helper.refresh_session()
+        self.assertEqual(self.helper.session, sounding.key_session())
+        return self.helper.session
+
+    def polls(self, times):
+        """`times` looks of the player at its controller, each a new one however fast the test goes."""
+        for _ in range(times):
+            self.helper.last_alive_check = 0.0
+            self.assertTrue(self.helper.poll())  # the shared player never leaves
+
+    def test_the_player_acts_on_the_pin_before_the_session_that_read_last(self):
+        state.set_current("bravo")
+        self.assertEqual(self.acts_on(), "bravo")  # nothing pinned: the last reading
+        state.set_keys_pin("alpha")
+        self.assertEqual(self.acts_on(), "alpha")
+
+    def test_what_sounds_or_is_paused_comes_before_the_pin_and_the_pin_is_back_when_it_is_over(self):
+        state.set_keys_pin("alpha")
+        state.set_current("bravo")
+        self.controller("bravo", "playing")
+        self.assertEqual(self.acts_on(), "bravo")
+        self.controller("bravo", "paused")
+        self.assertEqual(self.acts_on(), "bravo")  # paused where the keys act: still that session
+        self.controller("bravo", "stopped")
+        self.assertEqual(self.acts_on(), "alpha")
+        self.controller("charlie", "playing")  # a session that is not the last one, with the voice
+        self.assertEqual(self.acts_on(), "charlie")
+
+    def test_a_pin_whose_session_has_no_controller_is_dropped_after_five_looks_and_the_keys_follow_the_last_reading(self):
+        state.set_keys_pin("alpha")
+        state.set_current("bravo")
+        self.polls(self.module.DEAD_CHECKS - 1)
+        self.assertEqual((state.keys_pin(), self.helper.session), ("alpha", "alpha"))  # not yet
+        self.polls(1)
+        self.assertIsNone(state.keys_pin())
+        self.assertEqual(self.acts_on(), "bravo")
+        self.assertEqual(self.helper.loop.quit.call_count, 0)
+        self.polls(self.module.DEAD_CHECKS * 2)  # nothing is pinned any more, so there is nothing more to drop
+        self.assertEqual((state.keys_pin(), state.current_session()), (None, "bravo"))
+
+    def test_a_pin_whose_session_has_a_controller_stays(self):
+        state.set_keys_pin("alpha")
+        self.controller("alpha", "stopped")
+        self.polls(self.module.DEAD_CHECKS * 3)
+        self.assertEqual((state.keys_pin(), self.acts_on()), ("alpha", "alpha"))
+
+    def test_a_pin_stays_while_another_session_is_read_and_goes_when_it_is_over_and_the_pin_has_no_controller(self):
+        state.set_keys_pin("alpha")
+        self.controller("bravo", "playing")
+        self.polls(self.module.DEAD_CHECKS * 2)
+        self.assertEqual(state.keys_pin(), "alpha")  # the keys are on bravo, whose controller answers
+        self.answering.discard("bravo")  # a controller that does not answer is not the pin's
+        self.polls(self.module.DEAD_CHECKS * 2)
+        self.assertEqual(state.keys_pin(), "alpha")
+        self.controller("bravo", "stopped")
+        self.answering.discard("bravo")
+        self.polls(self.module.DEAD_CHECKS)  # now the keys are on alpha, which has none
+        self.assertIsNone(state.keys_pin())
 
 
 class PlayWithoutControllerTest(unittest.TestCase):
