@@ -2316,15 +2316,20 @@ class Controller:
             return self._goto(earlier, earlier.start_of(earlier.paragraph_starts()[-1]))
         return self._goto(reading, 0)
 
-    def paragraph_forward(self):
+    def paragraph_forward(self, origin=None):
         """Two presses of Next: the paragraph after this one, from its start. Return (result, moved by a reply).
+
+        "This one" is where the listener was before the first press, as it is for Previous: that
+        press has already moved on by a sentence, and from the last sentence of a paragraph that
+        sentence begins the next paragraph, which a count from there would skip. `origin` is that
+        place (see press).
 
         A move by a reply is all that a second quick press would do (see press), as it is for the
         sentence step.
         """
         if self.current is not None and self.current.kind in LIVE_ONLY:
             return self.reply_forward(), True
-        reading, chunk, _heard, _active = self._position()
+        reading, chunk, _heard, _active = origin or self._position()
         if reading is None:
             return self.reply_forward(), True
         number = reading.sentence_of(chunk)
@@ -2479,8 +2484,10 @@ class Controller:
                 return self._moved(self.paragraph_back(first["origin"]))
             if first["reply"]:
                 return self.status()  # the first press already moved by a reply
-            result, reply = self.paragraph_forward()
-            self.gesture = {"key": key, "at": at, "origin": first["origin"], "reply": reply}
+            result, reply = self.paragraph_forward(first["origin"])
+            # A third quick press goes a paragraph further, from where this one landed.
+            self.gesture = {"key": key, "at": at, "origin": first["origin"] if reply else self._position(),
+                            "reply": reply}
             return self._moved(result)
         origin = self._position()
         if key == "previous":

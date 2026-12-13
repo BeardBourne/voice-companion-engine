@@ -914,6 +914,48 @@ class ParagraphKeyTest(ControllerCase):
         self.assertEqual(status["sentence"], 2)
         wait_for_count(self.say_log, "Q gamma.", 1, timeout=1.0)
 
+    def test_twice_next_from_the_last_sentence_of_a_paragraph_goes_to_the_start_of_the_next_one(self):
+        # The mirror of Previous: the paragraph after the one the listener was in before the first press.
+        # The second press used to count from where the first had moved to (the next paragraph's first
+        # sentence), so from the last sentence of a paragraph two presses went past the next paragraph.
+        self.enqueue("p", self.TEXT)
+        wait_for(self.say_log, "P alpha.")
+        self.press("next", time.time() - 3)  # P beta, the last sentence of the first paragraph
+        status = self.twice("next")
+        self.assertEqual(status["sentence"], 2)  # Q gamma; it was R epsilon, the paragraph after it
+        wait_for_count(self.say_log, "Q gamma.", 1, timeout=1.0)
+        self.assertNotIn("R epsilon.", read(self.say_log))
+
+    def test_twice_next_from_the_middle_of_a_paragraph_goes_to_the_start_of_the_next_one(self):
+        self.enqueue("p", self.TEXT)
+        wait_for(self.say_log, "P alpha.")
+        self.press("next", time.time() - 4)  # P beta
+        self.press("next", time.time() - 3)  # Q gamma, the first sentence of the second paragraph
+        status = self.twice("next")  # Q delta on the first press; the second goes on to the third paragraph
+        self.assertEqual(status["sentence"], 4)
+        wait_for_count(self.say_log, "R epsilon.", 1, timeout=1.0)
+
+    def test_a_third_quick_press_of_next_goes_a_paragraph_further(self):
+        self.enqueue("p", self.TEXT)
+        wait_for(self.say_log, "P alpha.")
+        now = time.time()
+        self.assertEqual(self.press("next", now)["sentence"], 1)  # P beta
+        self.assertEqual(self.press("next", now + 0.1)["sentence"], 2)  # Q gamma, the paragraph after the first
+        self.assertEqual(self.press("next", now + 0.2)["sentence"], 4)  # and R epsilon, the one after that
+
+    def test_twice_next_from_the_last_paragraph_goes_to_the_next_reply(self):
+        self.enqueue("a", self.TEXT)
+        self.enqueue("b", self.SECOND)
+        wait_for(self.say_log, "P alpha.")
+        self.press("next", time.time() - 4)  # P beta
+        self.press("next", time.time() - 3)  # Q gamma
+        self.press("next", time.time() - 2)  # Q delta
+        self.press("next", time.time() - 1)  # R epsilon, the last paragraph's only sentence
+        status = self.twice("next")  # no paragraph is left in this reply: the reply after it, once
+        self.assertEqual((status["current"]["id"], status["sentence"]), ("b", 0))
+        wait_for(self.say_log, "S uno.", timeout=1.0)
+        self.assertNotIn("S dos.", read(self.say_log))
+
     def test_twice_previous_at_the_first_paragraph_steps_into_the_reply_before(self):
         self.enqueue("a", self.TEXT)
         self.enqueue("b", self.SECOND)

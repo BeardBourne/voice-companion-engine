@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Two quick presses of Next go to the paragraph after the one the listener was in
+
+- The second press counted from where the first had moved to. From the last sentence of a paragraph the
+  first press already began the next paragraph, so two presses skipped it and began the one after. Both keys
+  now count from where the listener was before the first press: Next twice goes to the start of the
+  paragraph after the one it was in, as Previous twice goes to the start of the one before, and from the last
+  paragraph to the next reading. A third quick press of Next goes a paragraph further.
+
 ### `vc keys` is in `vc help`
 
 - The command that pins the media keys to a session had no line in the help or the README. `vc keys --session

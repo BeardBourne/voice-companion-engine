@@ -220,6 +220,8 @@ presses stop), and **Control-Option-V** turns the whole engine off and on again.
 
 One press moves by a sentence, two quick presses by a paragraph. There is no
 timing rule but the one that tells a double press: a single press acts at once.
+Two quick presses count from where you were before the first one: Previous goes
+to the start of the paragraph before yours, Next to the start of the one after it.
 To hear a sentence again from its start, press Previous once and then Next once.
 
 Readings are a list: the final replies of a coding agent, and what `vc say` and
