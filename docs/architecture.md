@@ -824,8 +824,10 @@ the object; `vc` alone shows the sentence among its lines.
   `session`, a `title` to show, whether it is `paused`, and `by`: `reader` when a
   reader front end started it (the bridge, `vc say`, the Quick Action), `agent` when
   an agent's session did.
-- `waiting` lists the sessions in which readings wait, each with its `name` and a
-  `count`: the session with the voice first, then by name.
+- `waiting` lists the sessions whose readings wait, each with its `name` and a
+  `count`: the session with the voice first, then by name. A reading counts for the
+  session it speaks for, wherever it waits: a ping of another session waits in the
+  controller of the session with the voice, and counts for the session that sent it.
 - `speed` is the multiple of the normal speed, and `rate` the normal speed in words a
   minute, as in the bridge's `hello`.
 - `sentence` is the first of these that is true: "Voice off." · "Reading TITLE." ·
@@ -841,10 +843,11 @@ the object; `vc` alone shows the sentence among its lines.
   `control/KEY.media.json`, which the Now Playing helper and a menu read too. That
   record says whether a reading plays there or is paused (`state`) and how many
   readings wait (`waiting`; a batch that goes on with a reading is more of that
-  reading, and is not counted). It gained three fields for the reading that plays
-  or is paused: `by`, `label` and `sender`, the session a line speaks for. A record
-  whose controller is gone counts for nothing. The names come from the records of
-  the sessions in `status/` (see "Pings and where things stand").
+  reading, and is not counted). It gained `waiting_by`, which says for which
+  sessions they wait, and three fields for the reading that plays or is paused:
+  `by`, `label` and `sender`, the session a line speaks for. A record whose
+  controller is gone counts for nothing. The names come from the records of the
+  sessions in `status/` (see "Pings and where things stand").
 - **The line Next says is another matter.** "Where things stand" says how the work
   of the sessions stands, from those same records of the sessions. The state says
   what the voice is doing.

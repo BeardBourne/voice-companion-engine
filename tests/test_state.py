@@ -141,6 +141,23 @@ class SentenceTest(HomeCase):
         self.assertEqual([row["session"] for row in found["waiting"]], ["s-two", "s-one", "s-three"])
         self.assertEqual(found["sentence"], "Beta has a reply waiting.")
 
+    def test_what_waits_is_counted_for_the_session_it_speaks_for_wherever_it_waits(self):
+        self.named("s-one", "Alpha")
+        self.named("s-two", "Beta")
+        # Two readings wait where the voice is: a reply of that session, and a ping of Beta.
+        self.controller("s-one", waiting=2, waiting_by={"s-one": 1, "s-two": 1})
+        self.controller("s-two", waiting=1, waiting_by={"s-two": 1})  # and a reply of Beta in its own controller
+        found = self.now()
+        self.assertEqual(found["waiting"], [{"session": "s-one", "name": "Alpha", "count": 1},
+                                            {"session": "s-two", "name": "Beta", "count": 2}])
+        self.assertEqual(found["sentence"], "Alpha has a reply waiting.")
+        self.controller("s-one", waiting=1, waiting_by={"s-two": 1})
+        self.assertEqual(self.now()["sentence"], "Beta has 2 replies waiting.")
+        # What is no count is left out, and a record that says nothing of sessions means its own.
+        self.controller("s-one", waiting=1, waiting_by={"s-two": True, "s-three": "many", "s-four": 0})
+        self.controller("s-two", waiting=3)
+        self.assertEqual(self.now()["waiting"], [{"session": "s-two", "name": "Beta", "count": 3}])
+
     def test_a_reading_that_sounds_or_is_paused_comes_before_what_waits(self):
         self.named("s-one", "Alpha")
         self.controller("s-one", waiting=2)
@@ -291,20 +308,35 @@ class LiveTest(VoicesCase):
 
     def test_what_waits_in_another_controller_is_counted_while_a_reading_sounds(self):
         self.python("from voice_companion import standing",
-                    "standing.update('two', name='Alpha', state='done')")
+                    "standing.update('two', name='Alpha', state='done')",
+                    "standing.update('s-beta', name='Beta', state='done')")
         self.add("one", "r", "The app reads this.", by="reader")
         self.wait_said("The app reads this.")
         self.add("two", "g", "Beta replied: done.", "ping", sender="s-beta")
         self.add("two", "f", "A reply of Alpha.")
         found = self.now()
         self.assertEqual(found["sentence"], "Reading a selection.")
-        self.assertEqual(found["waiting"], [{"session": "two", "name": "Alpha", "count": 2}])
+        # Both wait in the controller of Alpha, where the voice of the agents is: the ping speaks for Beta.
+        self.assertEqual(found["waiting"], [{"session": "two", "name": "Alpha", "count": 1},
+                                            {"session": "s-beta", "name": "Beta", "count": 1}])
+        self.assertEqual(self.record("two")["waiting"], 2)
         self.request("one", {"cmd": "interrupt"})
         # What waited is said by the rules of its controller: the reply of the session itself, then the ping.
         self.wait_said("The app reads this.", "A reply of Alpha.")
         found = self.now()
-        self.assertEqual((found["sentence"], found["sounding"]["by"], found["waiting"][0]["count"]),
-                         ("Reading Alpha.", "agent", 1))
+        self.assertEqual((found["sentence"], found["sounding"]["by"]), ("Reading Alpha.", "agent"))
+        self.assertEqual(found["waiting"], [{"session": "s-beta", "name": "Beta", "count": 1}])
+
+    def test_the_line_that_stands_for_several_pings_counts_for_each_session_it_stands_for(self):
+        self.add("one", "r", "The app reads this.", by="reader")
+        self.wait_said("The app reads this.")
+        for number in range(5):  # three wait one by one, and the rest are folded into one line
+            self.add("two", "g%d" % number, "Session %d replied." % number, "ping", sender="s-%d" % number)
+        self.add("two", "g5", "Somebody replied.", "ping")  # a ping that names no session: the controller's own
+        record = self.record("two")
+        self.assertEqual(record["waiting"], 4)
+        self.assertEqual(record["waiting_by"], {"s-0": 1, "s-1": 1, "s-2": 1, "s-3": 1, "s-4": 1, "two": 1})
+        self.assertEqual(sum(row["count"] for row in self.now()["waiting"]), 6)
 
     def test_the_record_says_who_started_the_reading_and_nothing_of_its_text(self):
         with open(os.path.join(self.home, "config.json"), "w", encoding="utf-8") as handle:

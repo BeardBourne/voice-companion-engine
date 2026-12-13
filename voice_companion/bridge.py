@@ -623,7 +623,7 @@ class Bridge:
         found = sounding.now()
         if always or found["sentence"] != self.state_told:
             self.state_told = found["sentence"]
-            self.write(dict(found, event="state"))
+            self.write(dict({"event": "state"}, **found))
 
     def _state_due(self):
         """Look at the state when the front end asked for it and a second has passed since the last look."""

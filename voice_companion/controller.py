@@ -822,9 +822,11 @@ class Controller:
 
         `state` says whether a reading plays here or is paused, and `waiting` how many readings
         wait: a batch that goes on with a reading (the reader bridge's next one) is more of that
-        reading, and is not counted. `by`, `label` and `sender` say who started the reading that
-        plays or is paused, what its front end calls it and which session a line speaks for
-        (see sounding.now). None of them is text of the reading.
+        reading, and is not counted. `waiting_by` says for which sessions they wait (see _waits):
+        a ping of another session waits here, where the voice is, and speaks for that session.
+        `by`, `label` and `sender` say who started the reading that plays or is paused, what its
+        front end calls it and which session a line speaks for (see sounding.now). None of them
+        is text of the reading.
         """
         # The title is the reading's first sentence, shown by macOS as a song
         # title would be. It can be turned off; the helper then shows our name.
@@ -840,6 +842,7 @@ class Controller:
                     "session": self.session,
                     "updated": time.time(),
                     "waiting": sum(1 for waiting in self.queue if waiting.continues is None),
+                    "waiting_by": self._waits(),
                     "by": reading.by if reading is not None else None,
                     "label": reading.label if reading is not None else None,
                     "sender": reading.sender if reading is not None else None,
@@ -847,6 +850,32 @@ class Controller:
             )
         except OSError:
             pass  # a full disk must not stop the reading
+
+    def _waits(self):
+        """How many readings wait here for each session they speak for, by the key of the session.
+
+        A reading speaks for the session that sent it with a `sender`, as a ping of another
+        session does, and else for the session of this controller. The one line that stands for
+        several pings counts once for each session it stands for. A batch that goes on with a
+        reading is not counted.
+        """
+        counts = {}
+
+        def count(session, number=1):
+            key = state.session_key(session or self.session)
+            counts[key] = counts.get(key, 0) + number
+
+        for waiting in self.queue:
+            if waiting.continues is not None:
+                continue
+            if waiting.merged:
+                for sender in sorted(waiting.senders):
+                    count(sender)
+                if waiting.merged > len(waiting.senders):
+                    count(None, waiting.merged - len(waiting.senders))  # pings that named no session
+            else:
+                count(waiting.sender)
+        return counts
 
     # --- active stream -------------------------------------------------
     # A replay and a live reading never sound together: a replay ends the live
@@ -2126,6 +2155,7 @@ class Controller:
         else:
             line.status = "merged"
             self.queue[self.queue.index(line)] = merged
+            self._sync_media()                 # the record says for which sessions readings wait
         reading.status = "merged"
         return True
 

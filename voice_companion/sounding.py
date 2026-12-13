@@ -228,13 +228,25 @@ def active(found=None):
 
 
 def _waiting(found):
-    """The sessions in which readings wait, as {session, name, count}: the session with the voice first, then by name."""
+    """The sessions whose readings wait, as {session, name, count}: the session with the voice first, then by name.
+
+    A reading waits in a controller, and speaks for a session: its controller's own, or the
+    one that sent it there, as a ping of another session waits where the voice is. The records
+    say for which sessions readings wait (`waiting_by`); one that only says how many (`waiting`,
+    a controller from before) is taken to mean the session of its controller.
+    """
+    counts = {}
+    for key, said in found.items():
+        by = said.get("waiting_by")
+        if not isinstance(by, dict):
+            by = {key: said.get("waiting")}
+        for session, count in by.items():
+            if isinstance(count, int) and not isinstance(count, bool) and count > 0:
+                session = state.session_key(session)
+                counts[session] = counts.get(session, 0) + count
     owner = ownership.owner()
-    rows = []
-    for key, record in found.items():
-        count = record.get("waiting")
-        if isinstance(count, int) and not isinstance(count, bool) and count > 0:
-            rows.append({"session": key, "name": standing.name(key) or key, "count": count})
+    rows = [{"session": session, "name": standing.name(session) or session, "count": count}
+            for session, count in counts.items()]
     rows.sort(key=lambda row: (row["session"] != owner, row["name"].lower(), row["session"]))
     return rows
 
@@ -247,7 +259,8 @@ def now():
                 whose controller has it), `title` (what to show: see below), `paused`, and `by`:
                 "reader" when a reader front end started it (the bridge, `vc say`), "agent" when
                 an agent's session did
-      waiting   the sessions in which readings wait, each with `session`, `name` and `count`
+      waiting   the sessions whose readings wait, each with `session`, `name` and `count`: a ping
+                counts for the session that sent it, wherever it waits
       speed     the multiple of the normal speed, and `rate`, the normal speed in words a minute
       sentence  the sentence of `sentence`, below
 

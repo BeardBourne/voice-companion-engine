@@ -35,6 +35,9 @@
   (`control/KEY.media.json`). That record gained `by`, `label` and `sender` for the reading that plays or is
   paused, and its `waiting` no longer counts a batch that goes on with a reading, which is no reply that
   waits. `enqueue` takes `by` and `label`; `vc say` and the bridge say `by` `reader`.
+- What waits is counted for the session it speaks for, wherever it waits: a ping of another session waits in
+  the controller of the session with the voice, and the state names the session that sent it. The record of a
+  controller says so in `waiting_by`.
 - One rule says which session a key acts on (`sounding.key_session`): the one whose reading sounds; with
   nothing sounding, the session that read last while its reading is paused, else the session the keys are
   pinned to, else the session that read last. The media-key helper had most of this rule in its own code; it
