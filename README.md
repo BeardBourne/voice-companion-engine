@@ -205,7 +205,7 @@ These work from any terminal.
 | `vc voice [NAME]` | Use a voice; without a name, the voice each language gets |
 | `vc voice others [NAME]` | A voice of their own for the lines of other sessions; `auto` gives them the same voice |
 | `vc speed [NUMBER]` | How fast it speaks. `vc speed` alone says both numbers, as in "1.25× (255 words a minute; normal speed 204)". `vc speed 204` sets the normal speed, in words a minute (90 to 400), and leaves the multiple alone; `vc speed 1.5x` (also `1.5×` and `x1.5`) sets a multiple of the normal speed, from 0.5× to 4× |
-| `vc faster`, `vc slower` | Step the multiple through 0.75, 1, 1.25, 1.5, 1.75 and 2, and stop at the ends. A reading that is going on is not touched: what is read next takes the new speed, as with `vc speed 204` |
+| `vc faster`, `vc slower` | Step the multiple through 0.75, 1, 1.25, 1.5, 1.75 and 2, and stop at the ends (`vc speed Nx` goes further, from 0.5× to 4×). A reading that is going on is not touched: what is read next takes the new speed, as with `vc speed 204` |
 | `vc say TEXT` | Read any text aloud |
 | `vc test` | Speak one test sentence |
 | `vc setup [kokoro \| quick-action \| reader]` | Add Siri voices and the media keys, a neural voice, the Services entry, or the Mac app that reads what you select |

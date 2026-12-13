@@ -458,6 +458,25 @@ class CliTest(unittest.TestCase):
             self.vc("slower")
             self.assertEqual(self.config()["speed"], after_slower, typed)
 
+    def test_a_multiple_set_beyond_the_last_step_is_not_called_the_fastest_and_the_way_on_is_said(self):
+        # `vc speed 3x` is allowed, so "already the fastest" would be untrue: the stop is the step's, and the way on is told.
+        for typed, command, said in (
+            ("3x", "faster", "The voice speaks at 3\u00d7 (400 words a minute; normal speed 204). "
+                             "`vc faster` stops at 2\u00d7; `vc speed Nx` sets a multiple up to 4\u00d7."),
+            ("0.6x", "slower", "The voice speaks at 0.6\u00d7 (122 words a minute; normal speed 204). "
+                               "`vc slower` stops at 0.75\u00d7; `vc speed Nx` sets a multiple down to 0.5\u00d7."),
+            # The limits themselves are the fastest and the slowest there are.
+            ("4x", "faster", "That is already the fastest: 4\u00d7 (400 words a minute; normal speed 204)."),
+            ("0.5x", "slower", "That is already the slowest: 0.5\u00d7 (102 words a minute; normal speed 204)."),
+        ):
+            self.vc("speed", typed)
+            done = self.vc(command)
+            self.assertEqual((done.returncode, done.stdout.strip(), self.config()["speed"]),
+                             (0, said, float(typed[:-1])), typed)  # and nothing moved
+        self.vc("speed", "3x")
+        self.assertEqual(self.vc("slower").stdout.strip(),  # the other way, it goes on to the step beside it
+                         "The voice now speaks at 2\u00d7 (400 words a minute; normal speed 204).")
+
     def test_a_multiple_out_of_range_and_what_is_no_speed_are_refused(self):
         self.vc("speed", "1.25x")
         for bad in ("5x", "0.1x", "0x", "100x", "x0.4"):

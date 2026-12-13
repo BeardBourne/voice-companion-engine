@@ -497,11 +497,24 @@ def speed_command(args):
 
 
 def step_speed(by):
-    """`vc faster` (1) and `vc slower` (-1): the next step of the multiple, which stops at the end of the steps."""
+    """`vc faster` (1) and `vc slower` (-1): the next step of the multiple, which stops at the end of the steps.
+
+    A multiple that `vc speed 3x` set beyond the last step is not the fastest there is, so it is not said to be:
+    the stop is the step's, and `vc speed` goes on from there up to the limit.
+    """
     config = vc_state.load_config()
     step = vc_state.next_speed(config["speed"], by)
     if step is None:
-        print("That is already the %s: %s." % ("fastest" if by > 0 else "slowest", _speed_line(config)))
+        last, limit = ((vc_state.SPEED_STEPS[-1], vc_state.MAX_SPEED) if by > 0
+                       else (vc_state.SPEED_STEPS[0], vc_state.MIN_SPEED))
+        beyond = (config["speed"] - last) * by > 1e-9  # past the last step in this direction
+        at_the_limit = (config["speed"] - limit) * by > -1e-9
+        if beyond and not at_the_limit:
+            print("The voice speaks at %s. `%s` stops at %s; `%s` sets a multiple %s %s." % (
+                _speed_line(config), as_typed("faster" if by > 0 else "slower"), _times(last), as_typed("speed Nx"),
+                "up to" if by > 0 else "down to", _times(limit)))
+        else:
+            print("That is already the %s: %s." % ("fastest" if by > 0 else "slowest", _speed_line(config)))
         return 0
     config = vc_state.save_config({"speed": step})
     print("The voice now speaks at %s." % _speed_line(config))
