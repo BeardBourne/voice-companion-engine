@@ -15,6 +15,21 @@
   the old order back; `state.answering_root()` says the same as the script, and `vc doctor` shows which copy
   answers.
 
+### The command line: what a review found
+
+- On Linux the key helper goes by the same rule as the Mac one (`sounding.key_session`), so `vc keys --session
+  NAME` works there, and a pin whose session has had no controller for about ten seconds is dropped.
+- `vc keys` says what the keys really act on when another session is being read or is paused, and what the pin
+  is for: the session the keys act on whenever nothing else is read or paused.
+- Zero, a negative number or a number too large to hold as `speed` in the settings file reads as 1. The last of
+  them ended every command with a traceback, and the first two read as the slowest speed.
+- `vc speed 1.5` and `vc speed 1,5x` work: a number alone from 0.5 to 4 is a multiple, since words a minute are
+  never so few, and a comma may be the decimal mark.
+- `vc faster` and `vc slower` say where they stop when the multiple is beyond their last step, and that
+  `vc speed Nx` goes on from there.
+- `vc setup` with a name it does not know lists the names with their quotes in place.
+- The renderer treats the narrow no-break space (U+202F) as a space, as it treats the ordinary one.
+
 ### One voice at a time: what a review found
 
 - **A paused reading stays within reach of the keys.** A pause lets the voice go, and what waited in another
@@ -71,9 +86,11 @@
 ### `vc setup reader` installs the Mac app
 
 - `vc setup reader` (macOS only; elsewhere it says so in one sentence) fetches the repository of the Mac app that
-  reads what you select, github.com/BeardBourne/voice-companion-desktop-app, into a temporary folder and runs its
-  `install.sh --yes` there. `--app-dir DIR` and `--no-launch` are passed on, and `VC_HOME` is as it is. The exit
-  status is the script's: 0 done, 1 failed, 2 a bad option.
+  reads what you select, github.com/BeardBourne/voice-companion-desktop-app, into `reader-app` in the Voice
+  Companion folder, replacing the copy there was, and runs its `install.sh --yes` there: what that script says
+  afterwards about updating and removing the app is about a folder that stays. `--app-dir DIR` and `--no-launch`
+  are passed on, and `VC_HOME` is as it is. The exit status is the script's: 0 done, 1 failed. An option `vc`
+  does not take, or one that lacks its value, is refused in one line with status 1, before anything is fetched.
 - The repository is private for now, so the fetch uses your own git access and never asks for a password. When it
   fails the command says in one sentence that access to that repository is needed. `--dry-run` says what would run
   and starts nothing, and `--remove` and `--force` are refused: the command installs.
