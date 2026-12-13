@@ -98,7 +98,7 @@ class DetectTest(unittest.TestCase):
             self.assertEqual(languages.detect(text), "en", text)
 
     def test_packs(self):
-        self.assertEqual(languages.pack("ja")["this"], "これ")
+        self.assertEqual(languages.pack("ja")["this"], "こちら")
         self.assertEqual(languages.pack("zh-Hant")["these"], "這些")
         self.assertEqual(languages.pack("ja")["about"], "約")
         self.assertEqual(languages.pack("zh")["about"], "约")
@@ -117,7 +117,7 @@ class DetectTest(unittest.TestCase):
 
     def test_every_pack_has_a_word_for_this_and_for_these_and_names_no_kind(self):
         words = {
-            "ja": ("これ", "これら"), "zh": ("这个", "这些"), "zh-Hant": ("這個", "這些"), "ko": ("이것", "이것들"),
+            "ja": ("こちら", "こちら"), "zh": ("这个", "这些"), "zh-Hant": ("這個", "這些"), "ko": ("이것", "이것들"),
             "es": ("esto", "estos"), "fr": ("ceci", "ceux-ci"), "de": ("dies", "diese"), "pt": ("isto", "estes"),
             "it": ("questo", "questi"),
         }
@@ -140,11 +140,11 @@ class OtherLanguageRenderTest(unittest.TestCase):
         out = render.render(source, "ja")
         self.assertEqual(
             plain(out),
-            "修正は これ にあります。 テストはすべて成功しました。 原因： expires at を無視していました。 "
-            "make test。 詳細は これ を見てください。",
+            "修正は こちら にあります。 テストはすべて成功しました。 原因： expires at を無視していました。 "
+            "make test。 詳細は こちら を見てください。",
         )
         self.assertIn("にあります。 [[slnc 200]] テストは", out)
-        self.assertIn("修正は これ [[slnc 300]] にあります", out)  # a short pause after "this"
+        self.assertIn("修正は こちら [[slnc 300]] にあります", out)  # a short pause after "this"
         self.assertNotIn("the ", plain(out))
 
     def test_chinese_table_and_repeated_noun(self):
@@ -380,15 +380,15 @@ class JapaneseRulesTest(unittest.TestCase):
         self.assertEqual(plain(render.render("`npm install` を実行します", "ja")), "npm install を実行します。")
 
     def test_a_path_in_the_prose_is_this_as_it_is_in_code(self):
-        self.assertEqual(plain(render.render("src/auth/session.py を修正", "ja")), "これ を修正。")
+        self.assertEqual(plain(render.render("src/auth/session.py を修正", "ja")), "こちら を修正。")
         self.assertEqual(plain(render.render("ファイルは ~/.claude/settings.json です", "ja")),
-                         "ファイルは これ です。")
+                         "ファイルは こちら です。")
         self.assertEqual(plain(render.render("ドキュメントは docs/ にあります。", "ja")),
-                         "ドキュメントは これ にあります。")
+                         "ドキュメントは こちら にあります。")
         # Japanese text right after an address or a path is not taken along with it.
         self.assertEqual(plain(render.render("詳しくはhttps://example.com/docsを見てください。", "ja")),
-                         "詳しくは これ を見てください。")
-        self.assertEqual(plain(render.render("ファイルはsrc/auth/session.pyを修正", "ja")), "ファイルは これ を修正。")
+                         "詳しくは こちら を見てください。")
+        self.assertEqual(plain(render.render("ファイルはsrc/auth/session.pyを修正", "ja")), "ファイルは こちら を修正。")
         # Not paths: a choice, a fraction and a date keep their marks; so does a file name without a folder.
         self.assertEqual(render.render("ON/OFF と 9/10", "ja"), "ON/OFF と 9、10。")
         # A slash inside a Latin term is left to the voice: with a break, km/h lost its meaning.
@@ -405,7 +405,7 @@ class LiteralInOtherLanguagesTest(unittest.TestCase):
     """The rule for a literal in code marks, an address and a path is the same in every language."""
 
     WORDS = {
-        "ja": ("これ", "これら"), "zh": ("这个", "这些"), "zh-Hant": ("這個", "這些"), "ko": ("이것", "이것들"),
+        "ja": ("こちら", "こちら"), "zh": ("这个", "这些"), "zh-Hant": ("這個", "這些"), "ko": ("이것", "이것들"),
         "es": ("esto", "estos"), "fr": ("ceci", "ceux-ci"), "de": ("dies", "diese"), "pt": ("isto", "estes"),
         "it": ("questo", "questi"),
     }
@@ -417,7 +417,7 @@ class LiteralInOtherLanguagesTest(unittest.TestCase):
 
     def test_a_place_or_a_number_after_the_placeholder(self):
         cases = {
-            ("`config.json` を開いてください。", "ja"): "これ を開いてください。",
+            ("`config.json` を開いてください。", "ja"): "こちら を開いてください。",
             ("`src/` 内のファイルはそのままです。", "ja"): "ここのファイルはそのままです。",
             ("`src/` の中のファイルを確認しました。", "ja"): "この中のファイルを確認しました。",
         }
@@ -426,24 +426,24 @@ class LiteralInOtherLanguagesTest(unittest.TestCase):
 
     def test_pieces_joined_by_the_languages_own_word_are_said_once(self):
         self.assertEqual(render.render("`a/` と `b/` を確認してください。", "ja"),
-                         "これら [[slnc 300]] を確認してください。")
+                         "こちら [[slnc 300]] を確認してください。")
         self.assertEqual(render.render("打开 `a/` 和 `b/` 就行了。", "zh"),
                          "打开 这些 [[slnc 300]] 就行了。")
 
     def test_japanese_a_path(self):
         out = render.render("設定を開いて、`src/auth/session.py` を編集します。", "ja")
-        self.assertEqual(plain(out), "設定を開いて、 これ を編集します。")
-        self.assertIn("これ [[slnc 300]] を編集します。", out)
+        self.assertEqual(plain(out), "設定を開いて、 こちら を編集します。")
+        self.assertIn("こちら [[slnc 300]] を編集します。", out)
 
     def test_japanese_a_flag_and_a_plain_command(self):
         out = render.render("次に `make test` を実行し、`--force` は使いません。", "ja")
-        self.assertEqual(plain(out), "次に make test を実行し、 これ は使いません。")
-        self.assertIn("これ [[slnc 300]] は使いません。", out)
+        self.assertEqual(plain(out), "次に make test を実行し、 こちら は使いません。")
+        self.assertIn("こちら [[slnc 300]] は使いません。", out)
 
     def test_japanese_a_bare_address(self):
         out = render.render("詳しくは https://example.com/docs を見てください。", "ja")
-        self.assertEqual(plain(out), "詳しくは これ を見てください。")
-        self.assertIn("これ [[slnc 300]] を見てください。", out)
+        self.assertEqual(plain(out), "詳しくは こちら を見てください。")
+        self.assertIn("こちら [[slnc 300]] を見てください。", out)
 
     def test_japanese_plain_literals_are_read(self):
         self.assertEqual(self.say("`summary_min_chars` を `280` にします。", "ja"), "summary min chars を 280 にします。")
@@ -487,8 +487,8 @@ class LiteralInOtherLanguagesTest(unittest.TestCase):
         self.assertEqual(self.say("`JSON` と `install_now`", "ja"), "ジェイソン と インストール now。")
 
     def test_several_in_a_row_are_these_but_there_is_no_and_or_or_in_another_language(self):
-        self.assertEqual(self.say("`--a` `--b` を使います。", "ja"), "これら を使います。")
-        self.assertEqual(self.say("`--a`、`--b` を使います。", "ja"), "これら を使います。")
+        self.assertEqual(self.say("`--a` `--b` を使います。", "ja"), "こちら を使います。")
+        self.assertEqual(self.say("`--a`、`--b` を使います。", "ja"), "こちら を使います。")
         self.assertEqual(self.say("Abre `a.py` y `b.py` ahora.", "es"), "Abre esto y esto ahora.")
         self.assertEqual(self.say("Abre `a.py`, `b.py` ahora.", "es"), "Abre estos ahora.")
 
@@ -507,13 +507,13 @@ class LiteralInOtherLanguagesTest(unittest.TestCase):
         self.assertEqual(self.say("Usa on/off y TCP/IP.", "es"), "Usa on/off y TCP/IP.")
 
     def test_a_line_that_is_only_a_literal_is_not_dropped(self):
-        self.assertEqual(self.say("- `--force`\n- `--dry-run`", "ja"), "これ これ。")
+        self.assertEqual(self.say("- `--force`\n- `--dry-run`", "ja"), "こちら こちら。")
         self.assertEqual(self.say("`--force`", "zh"), "这个。")
         self.assertEqual(self.say("(`--force`) と書きます。", "ja"), "と書きます。")
 
     def test_a_japanese_comma_after_this_keeps_its_pause_after_it(self):
         out = render.render("`src/a.py`、`x`。", "ja")
-        self.assertIn("これ、", out)
+        self.assertIn("こちら、", out)
         self.assertNotRegex(out, "\\[\\[slnc \\d+\\]\\]\\s*[、。]")
 
 

@@ -2102,7 +2102,7 @@ class PlainLiteralInEveryLanguageTest(unittest.TestCase):
             self.assertEqual(self.say(source, language), expected, (source, language))
 
     def test_what_cannot_be_said_stays_this(self):
-        self.assertEqual(self.say("`config.json` を開く。"), "これ を開く。")
-        self.assertEqual(self.say("詳しくは https://example.com/test を"), "詳しくは これ を。")
+        self.assertEqual(self.say("`config.json` を開く。"), "こちら を開く。")
+        self.assertEqual(self.say("詳しくは https://example.com/test を"), "詳しくは こちら を。")
 
 

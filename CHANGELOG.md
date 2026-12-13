@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Japanese says こちら where text is left out
+
+- The word for a literal, a path or an address that a voice cannot read is こちら in Japanese,
+  for one and for several (it was これ and これら): 詳しくは こちら を見てください。 The rules that
+  turn the word with a place after it into ここ and この中 take all three, so a theme that still
+  says これ keeps working.
+
 ### A selection + Play is a user action; the pin is only the default focus
 
 - Every Play/⌃⌥R press asks a listening reader front end first: a selection starts reading at
