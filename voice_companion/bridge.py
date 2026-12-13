@@ -600,7 +600,25 @@ class Bridge:
         if self.gone_since is None:
             self.gone_since = now
         elif now - self.gone_since >= GRACE_SECONDS:
-            self._finish("finished") if played else self._finish("stopped", "interrupted")
+            if played:
+                self._cue("end")  # before the event: the front end may answer it with its next read
+                self._finish("finished")
+            else:
+                self._finish("stopped", "interrupted")
+
+    def _cue(self, name):
+        """Ask the controller of the reading for one of the engine's short sounds (see Controller.cue).
+
+        `end` when a reading that was spoken has reached its end by itself: never after a stop, an
+        interruption or a pause, which end with `stopped` or do not end. The controller plays it under
+        the rules of every sound, or not at all; nothing here depends on it.
+        """
+        if self.session is None:
+            return
+        try:
+            client.command(self.session, "cue", name=name)
+        except (OSError, ValueError):
+            pass
 
     def _voice_elsewhere(self):
         """True when the controller of another session has the voice (see sounding.py): its reading took it."""

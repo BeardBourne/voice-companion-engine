@@ -243,7 +243,8 @@ def enqueue(session_id, text, reading_id, voice, rate, kind="final", language="e
 
     One voice at a time (see sounding.py): a reading that is taken while the
     controller of another session has the voice waits for it, and the answer says
-    `voice` "elsewhere". With `take`, the listener asked for this reading now (a
+    `voice` "elsewhere"; a short sound tells the listener that something came. With
+    `take`, the listener asked for this reading now (a
     `read` of the reader bridge, `vc say --now`): that controller is asked to give
     way. `reads_on` says that more of this text may follow, as the bridge's next
     batch does: the voice is kept for a moment after its last sentence.

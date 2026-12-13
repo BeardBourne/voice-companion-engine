@@ -72,7 +72,8 @@ asked for this reading now, so it takes the voice from another controller) and `
 `voice` in the answer of an `enqueue` and in `status` ("here", or "elsewhere" while a
 reading waits for the controller that has it), and one more reason why a step is not said,
 "elsewhere". A controller asks the one that has the voice to give way with `interrupt`,
-which a controller of any number obeys.
+which a controller of any number obeys. `cue` is a new command, which plays one of the
+three short sounds (arrived, end, nothing); a controller that does not know it refuses it.
 
 The hold of speech while a microphone is in use needed no number of its own. The
 `held` and `held_by` fields of `status` are answers that a copy which does not know

@@ -115,6 +115,7 @@ line of JSON per request:
 | `shutdown` | leave now |
 | `off`, `on` | the master switch |
 | `heartbeat` | arm (`on` true) or end the heartbeat of a turn, "Still working." after a silence: see "The heartbeat" |
+| `cue` | play one of the three short sounds, `name`: `arrived`, `end` or `nothing` (see "The three sounds"); the answer says `played` |
 
 ### The protocol number
 
@@ -220,8 +221,8 @@ nothing of the rule between the controllers (see "One voice at a time"): it spea
 the moment a reading comes, over the controller that has the voice, and the rule
 holds only when every controller keeps it. With number 7 it is asked to retire at the
 next reading. What came with the rule would have needed no number: `take` and
-`reads_on` in an `enqueue`, `voice` in its answer and in `status`, and `elsewhere` as
-one more reason why a step is not said.
+`reads_on` in an `enqueue`, `voice` in its answer and in `status`, `elsewhere` as
+one more reason why a step is not said, and the command `cue`.
 
 The protocol is internal. It becomes a public contract when a second front-end
 needs it.
@@ -741,6 +742,31 @@ session of its own.
   dropped: said when the voice comes on again, it would be old.
 - **Where the lock cannot be used,** as in a state folder that cannot be written,
   nothing waits: every controller speaks, as before there was a rule.
+
+### The three sounds
+
+Three short sounds say what no voice says, one meaning each. The engine plays them,
+so every front end has the same ones.
+
+| Sound | It means | When it is played |
+|---|---|---|
+| `arrived` | something came for the listener, and waits because another controller has the voice | once, when the reading comes: its words follow when that reading ends or is paused. A reading that takes the place of one that waited already (a newer update, a newer ping of the same session) gives none |
+| `end` | a reading that a reader front end handed over through the bridge reached its end by itself | when the bridge writes `finished` for a reading that was spoken. Never after a stop, an interruption or a pause, never for an agent's reply, and never over a reading that has begun in the same controller meanwhile |
+| `nothing` | Play was pressed, and there is nothing to read | no reading to continue, no reader front end took the key (or there is none), and no reply waits. Also when a front end asks for it, having found nothing to read |
+
+- A fourth sound is older and stays as it was: the chime for the user's own message
+  that arrived (see "The heartbeat").
+- The three are WAV files of the package, in `voice_companion/sounds`: sine tones
+  with a short fade, soft and under half a second. `scripts/make_sounds.py` makes
+  them, and says in its first lines which notes each one is.
+- They are played as the chime is: by `afplay`, on Linux by `paplay` or `pw-play`,
+  or by the program named in `VC_SOUND`. Never while the voice is off, never while
+  a microphone is in use, and never two sounds at once. Where no player is there,
+  nothing is played, silently. With a stand-in for `say` and none for the player,
+  nothing plays, so no test makes a sound.
+- After the last sentence of a reading that reads on, the voice is kept for the
+  moment in which the bridge decides that the reading is over. Then comes `end`,
+  and only after it what waited in another controller.
 
 ## A microphone in use
 

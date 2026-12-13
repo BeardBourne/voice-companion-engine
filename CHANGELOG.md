@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Three short sounds: something arrived and waits, a reading has ended, nothing to read
+
+- `arrived`: something came for the listener and waits, because another controller has the voice. It is
+  played once, when the reading comes, and its words follow when the reading that sounds ends or is paused. A
+  reading that takes the place of one that waited already, as a newer update or a newer ping of the same
+  session does, gives none; neither does a reading the listener asked for, or a step, which never waits.
+- `end`: a reading that a reader front end handed over through the bridge reached its end by itself. The
+  bridge asks for it when it writes `finished` for a reading that was spoken. Never after a stop, an
+  interruption or a pause, never for an agent's reply, and never over a reading that has begun in the same
+  controller meanwhile. The controller keeps the voice until the sound has been heard, so what waited in
+  another controller is said after it.
+- `nothing`: Play was pressed and there is nothing to read: no reading to continue, no reader front end took
+  the key, and no reply waits. A front end may ask for it too.
+- The three are small WAV files of the package (`voice_companion/sounds`), sine tones made by
+  `scripts/make_sounds.py`. The engine plays them the way it plays the chime for a message that arrived,
+  which stays as it was: never while the voice is off or a microphone is in use, never two at once, and
+  nothing where no player is there. A new controller command, `cue`, plays one by name.
+
 ### One voice at a time, between the controllers of every session
 
 - Every session has a playback controller of its own, and nothing tied the controllers together. While a

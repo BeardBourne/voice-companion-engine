@@ -98,9 +98,14 @@ class VoicesCase(unittest.TestCase):
         self.env.update({"VC_PAUSE_SETTLE": "0", "VC_MIC": os.path.join(self.dir, "mic.txt")})
         self.env.pop("VC_SOUND", None)
         self.env.update(self.EXTRA_ENV)
+        self.env.update(self.more_env())
         self.procs = {}
         for session in self.SESSIONS:
             self.start(session)
+
+    def more_env(self):
+        """What a test class adds to the environment of the controllers once the folder of the test is there."""
+        return {}
 
     def start(self, session):
         """Start the controller of a session in the shared home, and wait for it to listen."""

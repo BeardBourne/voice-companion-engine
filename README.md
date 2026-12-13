@@ -31,6 +31,8 @@ spoken    The fix is in this. It took 350 milliseconds, down from 1.2 seconds.
 - Speech that stops while a program records from your microphone.
 - One voice at a time, whatever reads: a reading that comes by itself while another one
   sounds waits for its end or for your pause, and what you start yourself takes the voice.
+  Three short sounds say that something waits, that a reading has reached its end, and
+  that there is nothing to read.
 - An optional neural voice, Kokoro, that runs on your Mac or on your Linux machine.
 - A speak tool, `vc mcp`, that an agent calls when it is asked to, as the plugin's
   Brief mode does. The same server has an unlock tool for a front end that holds an

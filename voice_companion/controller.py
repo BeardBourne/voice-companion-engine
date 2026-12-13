@@ -179,6 +179,17 @@ else:
         "" if voices.STUBBED else (shutil.which("paplay") or shutil.which("pw-play") or ""))
 
 
+# Three more short sounds, one meaning each (see Controller._sound, and docs/architecture.md, "One voice
+# at a time"). They are files of the package, soft as they are and under a second, made by
+# scripts/make_sounds.py, and SOUND_PLAYER plays them as it plays the chime.
+#   arrived  something came for the listener, and waits because another controller has the voice
+#   end      a reading that a reader front end handed over through the bridge reached its end by itself
+#   nothing  Play was pressed, and there is nothing to read
+SOUNDS = ("arrived", "end", "nothing")
+SOUND_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sounds")
+SOUND_SECONDS = 0.6  # none of them lasts longer: the voice is kept that long for the sound of an end
+
+
 def _spawn_speech(voice, rate, text, error_path=None, language="en", overrides=None, upcoming=None, volume=None):
     """Start one speech process and hand it the text on its standard input.
 
@@ -1396,9 +1407,9 @@ class Controller:
 
         The reader bridge hands a text over in batches, and says that a reading is over a moment
         after its last sentence (bridge.GRACE_SECONDS): the next batch may be on its way. Without
-        this moment, what waits in another controller would start between two batches. Only a
-        reading that was said to its end keeps the voice, and only while nothing sounds or
-        waits here.
+        this moment, what waits in another controller would start between two batches, or under
+        the sound of the end, which the bridge asks for then (see cue). Only a reading that was
+        said to its end keeps the voice, and only while nothing sounds or waits here.
         """
         voice = self.one_voice
         if (voice is not None and voice.mine and reading is not None and reading.reads_on
@@ -1836,7 +1847,9 @@ class Controller:
         _elsewhere), and so is the reply its ping announces.
 
         A reading that was taken while another controller has the voice waits for it (see
-        _take_voice), and the answer says `voice` "elsewhere". A reading the listener asked for
+        _take_voice), and the answer says `voice` "elsewhere". When it came by itself, and one
+        more reading waits than before, the short sound `arrived` says so (see _sound), once:
+        its words come when the voice is free. A reading the listener asked for
         now (`take` true: a `read` of the reader bridge, `vc say --now`) takes the voice from that
         controller. A final reply may say that it `reads_on`: more of its text may follow, and
         the voice is kept for a moment after its last sentence (see _linger).
@@ -1911,6 +1924,7 @@ class Controller:
             reading.status = "dropped"
             answer.update(added=False, why="late", listed=True)
         else:
+            waited = len(self.queue)
             self._drop(DROPS[kind])
             if kind == "ping" and self._replace_ping(reading):
                 answer["replaced"] = True
@@ -1923,6 +1937,11 @@ class Controller:
             self._start_next()
             if self._waits_for_voice():
                 answer["voice"] = "elsewhere"  # it waits for the controller that has the voice
+                if len(self.queue) > waited and not self.asked:
+                    # One more reading waits than before, and it came by itself: the sound says so, once.
+                    # A reading that took the place of one that waited (a newer update, a newer ping of
+                    # the same session) is nothing new to wait for.
+                    self._sound("arrived")
         answer.update(queued=len(self.queue), history=len(self.history))
         return answer
 
@@ -2318,13 +2337,15 @@ class Controller:
         """Play without a reader's answer: pause, continue, or read the reply the last ping announced.
 
         The reader is not asked again here: it passed already. Play is the listener's own
-        action, whenever it comes to this: what it starts may take the voice (see _take_voice)."""
+        action, whenever it comes to this: what it starts may take the voice (see _take_voice).
+        With nothing to read at all, the short sound `nothing` says so (see _sound)."""
         was, self.asked = self.asked, True
         try:
             reading = self._active_reading()
             if reading is None:
-                if not self.queue:
-                    self._play_pinged()
+                if not self.queue and not self._play_pinged():
+                    # No reading to continue, no reader front end took the key, and no reply waits.
+                    self._sound("nothing")
                 return self.status()
             if self._active_paused():
                 return self.resume()
@@ -2978,11 +2999,21 @@ class Controller:
         """
         if not SOUND_PLAYER or state.is_disabled() or not self._heartbeat_ours():
             return False
+        return self._play([SOUND_PLAYER, "-v", CHIME_VOLUME, CHIME] if sys.platform == "darwin"
+                          else [SOUND_PLAYER, CHIME])
+
+    def _play(self, argv):
+        """Start the player of a short sound. Return True when it started.
+
+        The rules of every sound: never while the voice is off or while a microphone is in use
+        (the owner: the microphone interrupts anything), and never two sounds at once. Where no
+        player is there, nothing is played, silently.
+        """
+        if not SOUND_PLAYER or state.is_disabled():
+            return False
         self._mic_tick(force=True, anyway=True)  # a microphone that came into use holds this back too
         if self.held or (self.chime_proc is not None and self.chime_proc.poll() is None):
             return False
-        argv = ([SOUND_PLAYER, "-v", CHIME_VOLUME, CHIME] if sys.platform == "darwin"
-                else [SOUND_PLAYER, CHIME])
         try:
             self.chime_proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL,
                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -2990,6 +3021,37 @@ class Controller:
             self.chime_proc = None
             return False
         return True
+
+    def _sound(self, name):
+        """Play one of the three short sounds of SOUNDS: arrived, end or nothing. Return True when it started.
+
+        They obey the master switch and the microphone as the chime does (see _play). A file
+        that is missing plays nothing.
+        """
+        path = os.path.join(SOUND_FOLDER, "%s.wav" % name)
+        if name not in SOUNDS or not os.path.isfile(path):
+            return False
+        return self._play([SOUND_PLAYER, path])
+
+    def cue(self, name):
+        """Play one of the short sounds for a front end that asks for it by name. The answer says `played`.
+
+        The reader bridge asks for `end` when a reading it handed over has reached its end by
+        itself, and for `nothing` when its front end found nothing to read. The sound of an end
+        is not played over a reading that has begun here meanwhile. The reading is over, so the
+        voice that was kept for its next batch (see _linger) is kept only until the sound has
+        been heard: what waits in another controller is said after it.
+        """
+        if not isinstance(name, str) or name not in SOUNDS:
+            return {"ok": False, "error": "unknown sound"}
+        if name != "end":
+            return {"ok": True, "played": self._sound(name)}
+        if self._sounding():
+            return {"ok": True, "played": False}
+        played = self._sound(name)
+        if self.one_voice is not None and self.one_voice.mine:
+            self.keep_voice_until = time.time() + SOUND_SECONDS if played else 0.0
+        return {"ok": True, "played": played}
 
     def _heartbeat_ours(self):
         """True unless another session has the voice: a session that lost it says nothing of its turn."""
@@ -3107,6 +3169,8 @@ class Controller:
             return self.on()
         if command == "heartbeat":
             return self.heartbeat(payload)
+        if command == "cue":
+            return self.cue(payload.get("name"))
         if command == "shutdown":
             self.running = False
             return {"ok": True}
