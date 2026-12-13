@@ -274,8 +274,9 @@ your settings, joins what is already being read like `vc say`, and ends only its
 reading when it leaves. For a program that shows and steers everything that sounds, it
 also takes `key` (what a media key does, on whatever is sounding), `cue` (the sound that
 says there is nothing to read, or that its text has ended) and `state` (what the voice is doing now, and every change
-of it). The whole conversation is in
-[docs/architecture.md](docs/architecture.md).
+of it). A front end that answers Play in its `hello` gets the key helper started then, so
+that the media keys and Control-Option-R are caught before anything has been read. The whole
+conversation is in [docs/architecture.md](docs/architecture.md).
 
 `vc state` says in one sentence what the voice is doing now, for a program that shows
 it: "Reading Slack.", "Paused: Slack.", "Voice companion engine has a reply waiting.",

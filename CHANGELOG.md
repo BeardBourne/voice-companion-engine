@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### The key helper is started at the hello of a front end that answers Play
+
+- The program that catches the media keys and Control-Option-R was started only with the first sentence a controller
+  spoke, so after a login or a restart the keys were not caught until something had been read once. A bridge `hello`
+  that names `keys` now starts it too, after its answer: the same launch as a reading's, with no sound and no
+  controller. A helper that runs is left alone, a launch that came to nothing is not repeated for a minute, and
+  the same keys named again ask for nothing. A `hello` without keys asks for nothing.
+- One piece of code starts it for both (`keyhelper.py`): the controller's methods for it moved there unchanged.
+- On Linux the MPRIS player is started the same way, and the shared one stays when no controller answers, as the
+  Mac helper does. It used to leave ten seconds after the controller it followed had gone, which would have
+  ended it before the first reading.
+- A key the helper catches still goes to the controller of the session the keys act on, so with none running the
+  press is lost, as it was.
+
 ### The sound for the end of a text is asked for, never guessed
 
 - The bridge no longer plays the sound `end` when it writes `finished`. The Mac app sends a new `read` right after

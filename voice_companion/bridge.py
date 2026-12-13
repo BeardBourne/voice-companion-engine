@@ -46,6 +46,10 @@ instead of doing what it does otherwise, and the front end reads what the user s
 `read`, or answers `pass` when nothing is selected; then Play does what it does without a reader
 (it reads the reply the last ping announced). A front end that does not answer loses that press.
 A later hello changes the keys; one without `keys` answers none. readers.py tells how it works.
+The key helper, the program that catches the media keys and Control-Option-R, is started with the
+first reading, so after a login the keys did nothing until something had been read. A hello that names
+`keys` starts it too (keyhelper.py), as a reading would, with no sound and no controller; one that names
+the same keys again does not ask again.
 
 `title` in a `read` says what is being read, in the front end's words: the name of the app the text
 is in, say. It is kept with the reading, and with what is appended to it, for the state; with null
@@ -92,7 +96,8 @@ the `source`. The bridge learns where the voice is by asking the controller abou
 second. The controller keeps its latest chunk starts, so a voice faster than the looks loses no
 sentence, and `sentence` is written only when the sentence changes. The bridge ends only the
 readings it added, never those of another front end, and starts no controller before the first
-`read`. A `key` and a `cue` are the two exceptions, and both are the listener's own doing: a key
+`read` (a hello that names `keys` starts the key helper, which is no controller and makes no sound).
+A `key` and a `cue` are the two exceptions, and both are the listener's own doing: a key
 acts on whatever sounds, as the key on the keyboard does, and Play, Next and the sound for nothing
 get a controller when none runs.
 """
@@ -107,6 +112,7 @@ import time
 
 from voice_companion import __version__
 from voice_companion import client
+from voice_companion import keyhelper
 from voice_companion import ownership
 from voice_companion import prepare
 from voice_companion import protocol
@@ -242,6 +248,7 @@ class Bridge:
         self.stopping = False
         self.complained = False
         self.listener = None  # where keys arrive, when the front end answers any (see readers.py)
+        self.key_helper = None  # the key helper, asked for at a hello that names keys (see _ask_for_the_helper)
         self.asked = None  # (session, when) of the last `play` written, which a `pass` answers
         self.title = None  # what the front end calls what it reads, for the state (see sounding.now)
         self.tells_state = False  # the front end asked for the state: it is told of every change from then on
@@ -304,23 +311,44 @@ class Bridge:
 
     def hello(self, command):
         config = state.load_config()
-        self._listen(readers.wanted(command.get("keys")), command.get("client"))
+        listening = self._listen(readers.wanted(command.get("keys")), command.get("client"))
         self.write({"event": "hello", "engine": __version__, "protocol": protocol.CONTROL,
                     "commands": list(COMMANDS), "cues": list(CUES), "rate": config.get("rate"),
                     "speed": config.get("speed"),
                     "rates": [state.MIN_RATE, state.MAX_RATE]})
+        if listening:
+            self._ask_for_the_helper()  # after the answer: the front end does not wait for it
 
     # --- keys pressed with nothing to read (readers.py) -------------------
     def _listen(self, keys, client_name):
-        """Answer these keys from now on, and no others: listen for them, or stop listening."""
+        """Answer these keys from now on, and no others: listen for them, or stop listening.
+
+        True when it began to listen for keys just now: not for the same keys again, not for none."""
         if self.listener is not None and self.listener.keys == keys:
-            return
+            return False
         self.stop_listening()
         if keys:
             try:
                 self.listener = readers.Listener(keys, client_name)
             except OSError as error:
                 sys.stderr.write("vc bridge: cannot listen for keys: %s\n" % error)
+                return False
+            return True
+        return False
+
+    def _ask_for_the_helper(self):
+        """The front end answers Play: make sure the key helper runs, so that the keys are caught before any reading.
+
+        It is started as a reading starts it (keyhelper.py): no sound, and no controller, which a reading
+        would have. A helper that cannot be started is no reason to refuse the hello: the keys then work
+        once something has been read, as they did.
+        """
+        try:
+            if self.key_helper is None:
+                self.key_helper = keyhelper.KeyHelper()
+            self.key_helper.start()
+        except Exception as error:
+            sys.stderr.write("vc bridge: the key helper was not started: %s: %s\n" % (type(error).__name__, error))
 
     def stop_listening(self):
         if self.listener is not None:

@@ -54,6 +54,10 @@ request watches for its call, and the engine knows none of its rules.
   `stop_speaking`, a `read` of the bridge) ends what plays there too (`say.py`).
 - `sounding.py` is the rule between the controllers: at most one of them has a
   reading sounding, on the whole machine. See "One voice at a time".
+- `keyhelper.py` starts the key helper, the program that catches the media keys and
+  Control-Option-R (`media.py` on a Mac, `media_linux.py` on Linux): when a controller
+  speaks its first sentence, and at the `hello` of a front end that answers Play, so
+  that the keys are caught after a login, before anything has been read.
 - `bridge.py` is `vc bridge`: sentences handed over a batch at a time, and the
   sentence being spoken told back; and for a front end that shows everything that
   sounds, its keys and its state. See below.
@@ -416,6 +420,17 @@ Next) and a `cue` get a controller before that.
   in another app, Play goes there, and the front end's own shortcut is the way to start.
   An older controller never sends `play`, and an older bridge ignores `keys`: Play then
   does what it did.
+- **The key helper.** The program that catches the media keys and Control-Option-R was
+  started only when a controller spoke its first sentence, so after a login or a restart
+  the keys were not caught until something had been read once. A `hello` that names
+  `keys` starts it too (`keyhelper.py`), after the bridge has answered: the same launch as
+  a reading's, with no sound and no controller. A helper that runs is left alone, a
+  launch that came to nothing is not repeated for a minute, and the same keys named again
+  ask for nothing. Not at all with `VC_MEDIA=0` or the setting `media-keys` off. On Linux
+  it is the MPRIS player, which now stays without a controller as the Mac helper does:
+  it used to leave ten seconds after the controller it followed was gone. A caught key
+  still goes to the controller of the session the keys act on, so with none running
+  the press is lost.
 
 - **Everything that sounds.** A front end may be the place where the listener sees and
   steers every reading, an agent's reply as well as its own. Four things are for that.
@@ -1014,7 +1029,7 @@ recorded folder stops counting once it is gone.
 | `voice.lock` | the controller that is sounding | every copy |
 | `control/` | the controllers | every copy |
 | `venv/`, `engines/` | `vc setup` | every copy |
-| `VoiceCompanionMedia.app`, `media.*` | the controllers | every copy |
+| `VoiceCompanionMedia.app`, `media.*` | the controllers, and bridges that answer Play | every copy |
 
 ## Adding a front-end
 

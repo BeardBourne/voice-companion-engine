@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
-from voice_companion import controller as vc_controller  # noqa: E402
+from voice_companion import keyhelper  # noqa: E402
 
 OLD_SHIM = """#!/bin/sh
 # Voice Companion command line, at a path that stays put. The plugin moves
@@ -317,9 +317,9 @@ class MediaAppTest(unittest.TestCase):
         self.dir = self.tmp.name
         self.source = os.path.join(self.dir, "source", "VoiceCompanionMedia.app")
         self.target = os.path.join(self.dir, "home", "VoiceCompanionMedia.app")
-        patches = [mock.patch.object(vc_controller, "MEDIA_APP_SOURCE", self.source),
-                   mock.patch.object(vc_controller, "MEDIA_APP", self.target),
-                   mock.patch.object(vc_controller, "LSREGISTER", os.path.join(self.dir, "no-such-lsregister")),
+        patches = [mock.patch.object(keyhelper, "MEDIA_APP_SOURCE", self.source),
+                   mock.patch.object(keyhelper, "MEDIA_APP", self.target),
+                   mock.patch.object(keyhelper, "LSREGISTER", os.path.join(self.dir, "no-such-lsregister")),
                    mock.patch.dict(os.environ)]
         for patch in patches:
             patch.start()
@@ -342,7 +342,7 @@ class MediaAppTest(unittest.TestCase):
             return handle.read().split("# ")[1].strip()
 
     def install(self):
-        vc_controller.Controller("unit")._install_media_app()
+        keyhelper.KeyHelper().install_app()
 
     def test_it_is_put_in_place_and_made_runnable(self):
         self.bundle(self.source, 2, "second")
@@ -416,7 +416,7 @@ class MediaWrapperTest(HomeCase):
             "    for root in (%r, %r, None):\n"
             "        state.write_json(state.MEDIA_READY, {'pid': 4242, 'root': root})\n"
             "        c = controller.Controller('unit')\n"
-            "        print(c._media_ready(), stopped)\n"
+            "        print(c.helper.ready(), stopped)\n"
             "        stopped.clear()" % (plugin, plugin, os.path.join(self.home, "engine")))
         # The copy that answers: left running. Another copy: stopped. No copy named: left alone.
         self.assertEqual(out.splitlines(), ["True []", "False [4242]", "True []"])
