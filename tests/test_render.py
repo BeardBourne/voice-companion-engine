@@ -395,6 +395,15 @@ class RendererTest(unittest.TestCase):
             self.assertEqual(render.render("\ufffc first\n\ufffc second", language),
                              render.render(" first\n second", language))
 
+    def test_a_narrow_no_break_space_is_an_ordinary_space_too(self):
+        self.assertEqual(render._guard_source("a\u202fb\u00a0c\ufffcd"), "a b c d")
+        for language in self.GUARDED:
+            # French sets one before a mark such as "!"; a slash or a dash between two words is a pause in Japanese
+            # and Chinese only when the words are not set apart by a mark of their own.
+            for written in ("5\u202fkm\u202faway", "Salut\u202f! Ca va\u202f?", "foo\u202f/\u202fbar", "foo\u202f\u2014\u202fbar"):
+                self.assertEqual(render.render(written, language), render.render(written.replace("\u202f", " "), language),
+                                 (language, written))
+
     def test_no_unverified_say_commands(self):
         text = "A `grep` and `npm run dev` with `$HOME`, a\n\n```py\ndef f():\n    pass\n```\n"
         out = render.render(text)
