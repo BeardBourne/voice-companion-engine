@@ -240,7 +240,7 @@ class CliTest(unittest.TestCase):
         said = self.vc("speed", "240")
         self.assertEqual((said.returncode, said.stdout.strip()), (0, "The voice now speaks 240 words a minute."))
         self.assertEqual(self.config()["rate"], 240)
-        for bad in ("fast", "20", "900", "2.5"):
+        for bad in ("fast", "20", "900", "4.5", "0.4"):  # neither words a minute nor a multiple, bare or written
             result = self.vc("speed", bad)
             self.assertEqual(result.returncode, 1, bad)
             self.assertIn("Speed is a number of words a minute from 90 to 400. The default is 204.", result.stdout)
@@ -406,6 +406,22 @@ class CliTest(unittest.TestCase):
         # None of them touched the normal speed.
         self.assertNotIn("rate", self.config())
 
+    def test_a_number_alone_from_half_to_four_is_a_multiple_and_a_comma_may_be_the_decimal_mark(self):
+        # Words a minute run from 90 to 400, so a number that small cannot be them; and 1,5x is how many write 1.5x.
+        for typed, kept in (("2", 2), ("1.5", 1.5), ("1,5", 1.5), ("1,5x", 1.5), ("x1,25", 1.25), ("0,75\u00d7", 0.75),
+                            ("0.5", 0.5), (".75", 0.75), ("4", 4), ("1", 1), ("2.50", 2.5)):
+            self.vc("speed", "1.25x")
+            done = self.vc("speed", typed)
+            self.assertEqual((done.returncode, self.config()["speed"]), (0, kept), typed)
+            self.assertTrue(done.stdout.startswith("The voice now speaks at %g\u00d7 (" % kept), done.stdout)
+        self.assertNotIn("rate", self.config())  # none of them touched the normal speed
+        # The words a minute are as they were, at both ends, and so is the settings command.
+        for typed in ("90", "204", "400"):
+            self.assertEqual(self.vc("speed", typed).returncode, 0, typed)
+            self.assertEqual((self.config()["rate"], self.config()["speed"]), (int(typed), 2.5), typed)
+        self.assertEqual(self.vc("config", "speed", "1,5").stdout.strip(), "speed=1.5")
+        self.assertEqual(self.vc("config", "speed", "3").stdout.strip(), "speed=3")
+
     def test_the_speed_alone_says_the_multiple_and_the_normal_speed(self):
         self.assertEqual(self.vc("speed").stdout.splitlines()[0], "1\u00d7 (204 words a minute; normal speed 204)")
         self.vc("speed", "1.25x")
@@ -483,7 +499,7 @@ class CliTest(unittest.TestCase):
             done = self.vc("speed", bad)
             self.assertEqual((done.returncode, done.stdout.strip()),
                              (1, "A multiple of the normal speed is from 0.5\u00d7 to 4\u00d7."), bad)
-        for bad in ("x", "1.5xx", "1,5x", "1.5", "fast", "x1.5x"):
+        for bad in ("x", "1.5xx", "1,5,5x", "1,x", "1.5.5", "4.5", "0.4", "5", "0", "fast", "x1.5x"):
             done = self.vc("speed", bad)
             self.assertEqual(done.returncode, 1, bad)
             self.assertIn("Speed is a number of words a minute from 90 to 400. The default is 204.", done.stdout)

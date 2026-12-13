@@ -396,6 +396,18 @@ def _chosen_multiple(text):
     return vc_state.held_multiple(multiple)
 
 
+def _typed_multiple(text):
+    """What was typed for a multiple of the normal speed, written so that it reads: 1,5x is 1.5x, and a number alone
+    from MIN_SPEED to MAX_SPEED is a multiple, 2 is 2x, because a number of words a minute is never so small.
+
+    Any other text stays as it was typed: a number of words a minute (see speed_command) or no speed at all.
+    """
+    text = re.sub(r",(?=\d)", ".", text.strip())  # a comma may be the decimal mark
+    if re.fullmatch(r"\d+(?:\.\d+)?|\.\d+", text) and vc_state.MIN_SPEED <= float(text) <= vc_state.MAX_SPEED:
+        return text + "x"
+    return text
+
+
 def voice_command(args):
     """`vc voice` lists the voices. `vc voice NAME` uses that voice.
 
@@ -463,9 +475,10 @@ def speed_command(args):
     """`vc speed` says how fast the voice speaks. `vc speed NUMBER` sets the normal speed, in words a minute.
 
     `vc speed 1.5x` (1.5× and x1.5 as well) sets a multiple of that normal speed, which `vc faster` and `vc slower`
-    step through. The speed a voice is given is the two together (see state.speech_rate). A reading that is
-    going on is not touched: it goes on as it was, and what is read next takes the new speed, which is how
-    `vc speed NUMBER` has always worked.
+    step through. A number alone from 0.5 to 4 is that multiple too (`vc speed 1.5`), since words a minute are never
+    so few, and a comma may be the decimal mark (`vc speed 1,5x`). The speed a voice is given is the two together
+    (see state.speech_rate). A reading that is going on is not touched: it goes on as it was, and what is read next
+    takes the new speed, which is how `vc speed NUMBER` has always worked.
     """
     config = vc_state.load_config()
     if args.number is None:
@@ -475,8 +488,9 @@ def speed_command(args):
               % (as_typed("faster"), as_typed("slower"), as_typed("speed 1.5x"), as_typed("speed NUMBER"),
                  vc_state.MIN_RATE, vc_state.MAX_RATE, vc_state.DEFAULT_CONFIG["rate"]))
         return 0
-    if vc_state.parse_multiple(args.number) is not None:
-        multiple = _chosen_multiple(args.number)
+    typed = _typed_multiple(args.number)
+    if vc_state.parse_multiple(typed) is not None:
+        multiple = _chosen_multiple(typed)
         if multiple is None:
             print("A multiple of the normal speed is from %s." % _multiple_range())
             return 1
@@ -605,9 +619,7 @@ def set_config(args, profile):
         if args.value is None:
             print(f"speed={config[key]}")
             return 0
-        value = _chosen_multiple(args.value)
-        if value is None and vc_state.parse_multiple(args.value) is None:
-            value = _chosen_multiple(args.value.strip() + "x")  # 1.5 is 1.5x
+        value = _chosen_multiple(_typed_multiple(args.value))
         if value is None:
             print("speed must be a multiple of the normal speed, from %s, written 1.5 or 1.5x." % _multiple_range())
             return 1
