@@ -139,6 +139,14 @@ sets it for you. `vc setup quick-action --remove` takes the Quick Action away.
 The Quick Action runs `vc say --now`, so what it reads is in the list of readings
 too, and Previous and Next work in it.
 
+The Mac app that reads what you select, and marks the sentence being spoken, is a
+repository of its own. On a Mac, `vc setup reader` fetches it into a temporary folder and
+runs its `install.sh --yes` there. `--app-dir DIR` says where the app goes and
+`--no-launch` does not start it; `--dry-run` says what would run. The exit status is the
+script's: 0 done, 1 failed, 2 a bad option. The repository is private for now, so the fetch
+uses your own git access and never asks for a password; without access the command says
+so. Elsewhere it says that the app is for the Mac.
+
 ## From a terminal
 
 ```sh
@@ -200,7 +208,7 @@ These work from any terminal.
 | `vc faster`, `vc slower` | Step the multiple through 0.75, 1, 1.25, 1.5, 1.75 and 2, and stop at the ends. A reading that is going on is not touched: what is read next takes the new speed, as with `vc speed 204` |
 | `vc say TEXT` | Read any text aloud |
 | `vc test` | Speak one test sentence |
-| `vc setup [kokoro \| quick-action]` | Add Siri voices and the media keys, a neural voice, or the Services entry |
+| `vc setup [kokoro \| quick-action \| reader]` | Add Siri voices and the media keys, a neural voice, the Services entry, or the Mac app that reads what you select |
 | `vc doctor` | Check the installation |
 
 While the voice is off, the key commands say so and do nothing. A word that is no

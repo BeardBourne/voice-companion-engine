@@ -17,6 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
+from voice_companion import cli as vc_cli  # noqa: E402
 CLI = os.path.join(ROOT, "voice_companion", "cli.py")
 STUB_SAY = """#!/bin/sh
 printf '%s\\n' "$@" >> "$VC_SAY_LOG"
@@ -1045,6 +1046,116 @@ class VoicesFilterTest(unittest.TestCase):
         self.assertEqual(lines[:2], ["Eddy (English (UK))", "Karen"])
         self.assertEqual(len(lines), 3)  # and the line that says how to get more
         self.assertEqual(self.printed("enhanced", None, say)[0], "Anna (Enhanced)")
+
+
+class SetupReaderTest(unittest.TestCase):
+    """`vc setup reader` fetches the app's repository and runs its install.sh.
+
+    Git and install.sh are stand-ins here, and the platform is whatever a test says: nothing is cloned or installed.
+    """
+
+    def setUp(self):
+        self.calls = []  # (argv, keywords) of every process it started
+        self.clone_status = 0
+        self.script_status = 0
+        self.has_script = True
+        self.problem = None  # what starting git raises
+        self.platform = types.SimpleNamespace(platform="darwin")
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(mock.patch.object(vc_cli, "sys", self.platform))
+        stack.enter_context(mock.patch.object(vc_cli.subprocess, "run", side_effect=self.fake_run))
+
+    def fake_run(self, argv, **keywords):
+        self.calls.append((list(argv), keywords))
+        if argv[0] == "git":
+            if self.problem is not None:
+                raise self.problem
+            if self.clone_status == 0:
+                os.makedirs(argv[-1])
+                if self.has_script:
+                    with open(os.path.join(argv[-1], "install.sh"), "w", encoding="utf-8") as handle:
+                        handle.write("exit 0\n")
+            return types.SimpleNamespace(returncode=self.clone_status)
+        return types.SimpleNamespace(returncode=self.script_status)
+
+    def setup(self, target="reader", **fields):
+        args = types.SimpleNamespace(target=target, remove=False, force=False, dry_run=False, app_dir=None,
+                                     no_launch=False)
+        vars(args).update(fields)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            status = vc_cli.setup(args)
+        return status, printed.getvalue()
+
+    def test_it_fetches_the_repository_to_a_temporary_folder_and_runs_its_install_with_yes(self):
+        status, printed = self.setup()
+        self.assertEqual((status, printed), (0, ""))
+        (git, git_keywords), (script, script_keywords) = self.calls
+        clone = git[-1]
+        self.assertEqual(git, ["git", "clone", "--quiet", "--depth", "1", vc_cli.READER_URL, clone])
+        self.assertEqual(vc_cli.READER_URL, "https://github.com/BeardBourne/voice-companion-desktop-app")
+        self.assertEqual(git_keywords["env"]["GIT_TERMINAL_PROMPT"], "0")  # the user's own access, never a prompt
+        self.assertEqual(script, ["sh", "install.sh", "--yes"])
+        self.assertEqual(script_keywords, {"cwd": clone})  # and the environment as it is: VC_HOME stays
+        self.assertFalse(os.path.exists(os.path.dirname(clone)))  # the temporary folder is gone again
+
+    def test_the_app_dir_and_no_launch_are_passed_on_and_the_app_dir_is_made_absolute(self):
+        self.setup(app_dir="Apps", no_launch=True)
+        self.assertEqual(self.calls[1][0], ["sh", "install.sh", "--yes", "--app-dir", os.path.abspath("Apps"),
+                                            "--no-launch"])
+
+    def test_the_exit_status_of_install_is_passed_on(self):
+        for status in (0, 1, 2):
+            self.script_status = status
+            self.assertEqual(self.setup()[0], status)
+        self.script_status = -9  # a signal ended it
+        self.assertEqual(self.setup()[0], 1)
+
+    def test_a_clone_that_fails_says_in_one_sentence_that_access_is_needed_and_installs_nothing(self):
+        sentence = ("The reader app could not be fetched: access to its repository, "
+                    "https://github.com/BeardBourne/voice-companion-desktop-app, is needed.\n")
+        self.clone_status = 128
+        self.assertEqual(self.setup(), (1, sentence))
+        self.assertEqual([argv[0] for argv, _ in self.calls], ["git"])
+        self.clone_status, self.has_script = 0, False  # a clone with no install.sh in it is no better
+        self.assertEqual(self.setup(), (1, sentence))
+        self.problem, self.has_script = subprocess.TimeoutExpired("git", 1), True
+        self.assertEqual(self.setup(), (1, sentence))
+        self.assertNotIn("sh", [argv[0] for argv, _ in self.calls])
+
+    def test_without_git_it_says_so(self):
+        self.problem = FileNotFoundError("git")
+        self.assertEqual(self.setup(), (1, "Fetching the reader app needs git, which was not found.\n"))
+
+    def test_elsewhere_it_says_so_in_one_sentence_and_starts_nothing(self):
+        self.platform.platform = "linux"
+        self.assertEqual(self.setup(), (1, "The reader app is for the Mac, so `vc setup reader` does nothing here.\n"))
+        self.assertEqual(self.calls, [])
+
+    def test_a_dry_run_changes_nothing_and_the_options_it_does_not_take_are_refused(self):
+        status, printed = self.setup(dry_run=True, no_launch=True)
+        self.assertEqual(status, 0)
+        self.assertEqual(printed, "Would fetch https://github.com/BeardBourne/voice-companion-desktop-app into a "
+                                  "temporary folder and run: sh install.sh --yes --no-launch\n")
+        for fields in ({"remove": True}, {"force": True}):
+            self.assertEqual(self.setup(**fields)[0], 1)  # it installs: --remove must not install
+        self.assertEqual(self.setup(target="kokoro", no_launch=True)[0], 1)
+        self.assertEqual(self.setup(target=None, app_dir="Apps")[0], 1)
+        self.assertEqual(self.calls, [])
+
+    def test_it_is_in_the_help_beside_the_other_setup_commands_and_the_command_takes_the_options(self):
+        words = [typed for typed, _what in vc_cli.COMMAND_HELP]
+        self.assertEqual(words[words.index("setup quick-action") + 1], "setup reader")
+        with tempfile.TemporaryDirectory() as folder:  # the real command, whose dry run starts nothing
+            real = subprocess.Popen([sys.executable, CLI, "setup", "reader", "--dry-run", "--app-dir", "/Apps",
+                                     "--no-launch"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                    env=dict(os.environ, VC_HOME=os.path.join(folder, "home"), VC_MEDIA="0"))
+            out, err = real.communicate(timeout=30)
+        self.assertEqual(err, "")
+        if sys.platform == "darwin":
+            self.assertIn("run: sh install.sh --yes --app-dir /Apps --no-launch", out)
+        else:
+            self.assertEqual(out, "The reader app is for the Mac, so `vc setup reader` does nothing here.\n")
 
 
 if __name__ == "__main__":

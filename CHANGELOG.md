@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### `vc setup reader` installs the Mac app
+
+- `vc setup reader` (macOS only; elsewhere it says so in one sentence) fetches the repository of the Mac app that
+  reads what you select, github.com/BeardBourne/voice-companion-desktop-app, into a temporary folder and runs its
+  `install.sh --yes` there. `--app-dir DIR` and `--no-launch` are passed on, and `VC_HOME` is as it is. The exit
+  status is the script's: 0 done, 1 failed, 2 a bad option.
+- The repository is private for now, so the fetch uses your own git access and never asks for a password. When it
+  fails the command says in one sentence that access to that repository is needed. `--dry-run` says what would run
+  and starts nothing, and `--remove` and `--force` are refused: the command installs.
+- One line in `vc help` beside the other setup commands.
+
 ### The key helper is started at the hello of a front end that answers Play
 
 - The program that catches the media keys and Control-Option-R was started only with the first sentence a controller
