@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### The first press of Play after a login reaches the app that reads the selection
+
+- The key helper sends a key it catches to the controller of the session the keys act on, and with none running
+  the press was lost. After a login, a restart, or a controller's idle exit (an hour) that is the first press of
+  Play or Control-Option-R, the one a new user tries first, and the keys came alive only after something had been
+  read once. Now the helper hands that press to the reader front ends directly, as a controller does with
+  nothing to play (`readers.hand_over`). A front end that reads its selection starts a controller with its
+  `read`, as it does today.
+- No controller is started to hear a key, and nothing is said. With no front end listening, with the voice off,
+  or when the front end passes because nothing is selected, the press does nothing more; a front end that wants
+  the sound for nothing asks for it with `cue`. Previous, Next and a double press with no controller still do
+  nothing. With a controller, nothing changes.
+- The same in the MPRIS player on Linux.
+
 ### `vc setup reader` installs the Mac app
 
 - `vc setup reader` (macOS only; elsewhere it says so in one sentence) fetches the repository of the Mac app that
@@ -24,8 +38,8 @@
 - On Linux the MPRIS player is started the same way, and the shared one stays when no controller answers, as the
   Mac helper does. It used to leave ten seconds after the controller it followed had gone, which would have
   ended it before the first reading.
-- A key the helper catches still goes to the controller of the session the keys act on, so with none running the
-  press is lost, as it was.
+- A key the helper catches goes to the controller of the session the keys act on. What Play does when none runs
+  is told in "The first press of Play after a login reaches the app that reads the selection", above.
 
 ### The sound for the end of a text is asked for, never guessed
 

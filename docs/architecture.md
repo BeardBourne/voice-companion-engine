@@ -413,13 +413,14 @@ Next) and a `cue` get a controller before that.
   else; the bridge writes `play`. The front end reads its selection with a `read`, or
   answers `pass` when nothing is selected; the bridge then tells the controller
   `passed`, and Play does what it does without a reader: it reads the reply the last
-  ping announced. A front end that does not answer loses that press. Only the name of
-  the key and the session are sent, never text. A later `hello` changes the keys, and
-  one without `keys` takes none. The key reaches the engine only while its Now Playing
-  helper is the app that macOS sends the media keys to: after music or a video played
-  in another app, Play goes there, and the front end's own shortcut is the way to start.
-  An older controller never sends `play`, and an older bridge ignores `keys`: Play then
-  does what it did.
+  ping announced. With no controller running, the key helper sends the key there
+  itself (see the next item). A front end that does not answer loses that press. Only
+  the name of the key and the session are sent, never text. A later `hello` changes the
+  keys, and one without `keys` takes none. The key reaches the engine only while its
+  Now Playing helper is the app that macOS sends the media keys to: after music or a
+  video played in another app, Play goes there, and the front end's own shortcut is the
+  way to start. An older controller never sends `play`, and an older bridge ignores
+  `keys`: Play then does what it did.
 - **The key helper.** The program that catches the media keys and Control-Option-R was
   started only when a controller spoke its first sentence, so after a login or a restart
   the keys were not caught until something had been read once. A `hello` that names
@@ -429,8 +430,16 @@ Next) and a `cue` get a controller before that.
   ask for nothing. Not at all with `VC_MEDIA=0` or the setting `media-keys` off. On Linux
   it is the MPRIS player, which now stays without a controller as the Mac helper does:
   it used to leave ten seconds after the controller it followed was gone. A caught key
-  still goes to the controller of the session the keys act on, so with none running
-  the press is lost.
+  goes to the controller of the session the keys act on. When none answers (after a
+  login, after a restart, or after a controller left for being idle, which it does
+  after an hour), the helper hands Play and Control-Option-R to the reader front ends
+  directly, as a controller does with nothing to play (`readers.hand_over`). A front end
+  that reads its selection then starts a controller with its `read`, as it always does.
+  One that finds nothing selected passes, and with no controller to tell the press does
+  nothing more; the sound for nothing is the front end's to ask for, with `cue`. With no
+  front end listening, or with the voice off, nothing happens either. No controller is
+  started to hear a key. Previous, Next and a double press have nothing to act on then,
+  and do nothing, as before.
 
 - **Everything that sounds.** A front end may be the place where the listener sees and
   steers every reading, an agent's reply as well as its own. Four things are for that.

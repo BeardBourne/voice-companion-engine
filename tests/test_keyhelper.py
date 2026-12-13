@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """The key helper is started when a reader front end that answers Play says hello, not only with the first reading.
+And a Play it catches where no controller runs goes to that front end, so that the first press is not lost.
 
 The helper is the program that catches the media keys and Control-Option-R (keyhelper.py). Nothing here starts
 one, a controller or a sound: `Popen` is a stand-in, the Now Playing app is a folder of this test, the front
-end's key socket is a stand-in, and whatever needs a home folder has a private one.
+end's key socket is a stand-in (or a socket of this test), the helpers' libraries are stand-ins, and whatever
+needs a home folder has a private one.
 """
 import contextlib
 import importlib
@@ -11,6 +13,7 @@ import io
 import json
 import os
 import plistlib
+import socket
 import subprocess
 import sys
 import tempfile
@@ -23,9 +26,35 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
 from voice_companion import bridge  # noqa: E402
+from voice_companion import client  # noqa: E402
 from voice_companion import keyhelper  # noqa: E402
+from voice_companion import readers  # noqa: E402
+from voice_companion import state  # noqa: E402
 
 REAL_KEY_HELPER = keyhelper.KeyHelper  # HelloTest puts a stand-in in its place
+
+
+def loaded(test, name, stubs):
+    """The module voice_companion.NAME, loaded while `stubs` stand in for the libraries that only a desktop has."""
+    full = "voice_companion." + name
+    sys.modules.pop(full, None)
+    test.addCleanup(sys.modules.pop, full, None)
+    with mock.patch.dict(sys.modules, stubs):
+        return importlib.import_module(full)
+
+
+def dbus_stubs():
+    dbus, service = types.ModuleType("dbus"), types.ModuleType("dbus.service")
+    service.Object = type("Object", (), {"__init__": lambda self, *more, **fields: None})
+    service.method = lambda *more, **fields: (lambda function: function)
+    service.signal = service.method
+    dbus.service = service
+    loop, glib = types.ModuleType("dbus.mainloop"), types.ModuleType("dbus.mainloop.glib")
+    glib.DBusGMainLoop = lambda **fields: None
+    gi, repository = types.ModuleType("gi"), types.ModuleType("gi.repository")
+    repository.GLib = mock.Mock()
+    return {"dbus": dbus, "dbus.service": service, "dbus.mainloop": loop, "dbus.mainloop.glib": glib,
+            "gi": gi, "gi.repository": repository}
 
 
 def bundle(folder, version=2):
@@ -254,21 +283,7 @@ class LinuxHelperTest(unittest.TestCase):
     """The shared MPRIS player stays without a controller; one made for a session leaves when that controller has gone."""
 
     def load(self):
-        dbus, service = types.ModuleType("dbus"), types.ModuleType("dbus.service")
-        service.Object = type("Object", (), {"__init__": lambda self, *more, **fields: None})
-        service.method = lambda *more, **fields: (lambda function: function)
-        service.signal = service.method
-        dbus.service = service
-        loop, glib = types.ModuleType("dbus.mainloop"), types.ModuleType("dbus.mainloop.glib")
-        glib.DBusGMainLoop = lambda **fields: None
-        gi, repository = types.ModuleType("gi"), types.ModuleType("gi.repository")
-        repository.GLib = mock.Mock()
-        modules = {"dbus": dbus, "dbus.service": service, "dbus.mainloop": loop, "dbus.mainloop.glib": glib,
-                   "gi": gi, "gi.repository": repository}
-        sys.modules.pop("voice_companion.media_linux", None)
-        self.addCleanup(sys.modules.pop, "voice_companion.media_linux", None)
-        with mock.patch.dict(sys.modules, modules):
-            return importlib.import_module("voice_companion.media_linux")
+        return loaded(self, "media_linux", dbus_stubs())
 
     def polls(self, module, helper, times):
         helper.loop = mock.Mock()
@@ -291,6 +306,151 @@ class LinuxHelperTest(unittest.TestCase):
         answers, quits = self.polls(module, module.Helper("s-one"), module.DEAD_CHECKS)
         self.assertEqual((answers[-1], quits), (False, 1))
         self.assertEqual(set(answers[:-1]), {True})
+
+
+class PlayWithoutControllerTest(unittest.TestCase):
+    """The first press of Play after a login: no controller runs, and the key helper hands the press to the front end.
+
+    Both helpers are loaded with stand-ins for AppKit, MediaPlayer and dbus, and are never started. The front end is
+    a real key socket of this test (readers.Listener). The sockets of the controllers are in a folder of this test,
+    where nobody listens unless a test says so, so the real client meets what it meets when no controller runs.
+    """
+
+    SESSION = "key-session"
+    # What a press is, on a Mac and on Linux; "shortcut" is Control-Option-R. And what the controller is told for it.
+    PLAYS = (("mac", "play"), ("mac", "toggle"), ("mac", "shortcut"), ("linux", "play"), ("linux", "toggle"))
+    TOLD = {"play": "resume", "toggle": "toggle", "shortcut": "toggle"}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.control = os.path.join(tmp.name, "control")
+        os.makedirs(self.control)
+        self.disabled = False
+        self.stack = contextlib.ExitStack()
+        self.addCleanup(self.stack.close)
+        self.stack.enter_context(mock.patch.object(readers, "DIR", os.path.join(tmp.name, "readers")))
+        self.stack.enter_context(mock.patch.object(state, "is_disabled", side_effect=lambda: self.disabled))
+        self.stack.enter_context(mock.patch.object(
+            state, "socket_path", side_effect=lambda session: os.path.join(self.control, session + ".sock")))
+
+    def front_end(self):
+        """A reader front end that answers Play: the key socket of its bridge, and the entry that says where it is."""
+        listener = readers.Listener(("play",), "test")
+        self.addCleanup(listener.close)
+        return listener
+
+    def helper(self, platform, session=SESSION):
+        """A key helper made for `session`, and its keys as a user presses them. Its log is not written."""
+        if platform == "mac":
+            module = loaded(self, "media", {"AppKit": mock.MagicMock(), "MediaPlayer": mock.MagicMock()})
+            unit = module.MediaHelper.__new__(module.MediaHelper)  # not __init__: that registers with the system
+            unit.session, unit.follow_current, unit.last_toggle = session, False, 0.0
+            keys = {"play": lambda: unit._play(None), "toggle": lambda: unit._toggle(None),
+                    "shortcut": lambda: unit._hot_pressed("play"), "pause": lambda: unit._pause(None),
+                    "next": lambda: unit._next(None), "previous": lambda: unit._previous(None)}
+        else:
+            module = loaded(self, "media_linux", dbus_stubs())
+            unit = module.Helper(session)
+            player = module.Player(None, unit)
+            keys = {"play": player.Play, "toggle": player.PlayPause, "pause": player.Pause, "next": player.Next,
+                    "previous": player.Previous, "stop": player.Stop}
+        self.stack.enter_context(mock.patch.object(module, "_log"))
+        self.stack.enter_context(mock.patch.object(module, "GESTURE_WINDOW", 3600.0))  # two presses are a double one
+        return types.SimpleNamespace(unit=unit, **keys)
+
+    def test_play_with_no_controller_reaches_the_front_end_once(self):
+        front = self.front_end()
+        for platform, key in self.PLAYS:
+            with self.subTest(platform=platform, key=key):
+                getattr(self.helper(platform), key)()
+                self.assertEqual(front.take(), [("play", self.SESSION)])
+
+    def test_a_socket_that_nobody_listens_on_is_no_controller_either(self):
+        stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        stale.bind(os.path.join(self.control, self.SESSION + ".sock"))
+        stale.close()  # what a controller that was killed leaves behind: the file, and nobody
+        front = self.front_end()
+        for platform in ("mac", "linux"):
+            self.helper(platform).play()
+        self.assertEqual(front.take(), [("play", self.SESSION)] * 2)
+
+    def test_with_no_session_to_send_to_the_front_end_is_asked_just_the_same(self):
+        front = self.front_end()
+        for platform in ("mac", "linux"):
+            press = self.helper(platform)
+            press.unit.session = None
+            press.play()
+        self.assertEqual(front.take(), [("play", None)] * 2)
+
+    def test_with_a_controller_nothing_changes(self):
+        front = self.front_end()
+        with mock.patch.object(client, "command", return_value={"ok": True}) as told:
+            for platform, key in self.PLAYS:
+                with self.subTest(platform=platform, key=key):
+                    getattr(self.helper(platform), key)()
+                    self.assertEqual(told.call_args, mock.call(self.SESSION, self.TOLD[key]))
+        self.assertEqual((told.call_count, front.take()), (len(self.PLAYS), []))
+
+    def test_a_controller_that_is_slow_or_of_another_version_is_still_a_controller(self):
+        front = self.front_end()
+        for answer in ({"side_effect": socket.timeout("timed out")},
+                       {"return_value": {"ok": False, "error": "version"}}):
+            with mock.patch.object(client, "command", **answer):
+                for platform in ("mac", "linux"):
+                    self.helper(platform).play()
+        self.assertEqual(front.take(), [])
+
+    def test_with_no_front_end_nothing_happens_and_nothing_is_raised(self):
+        self.assertEqual(readers.entries("play"), [])
+        for platform, key in self.PLAYS:
+            getattr(self.helper(platform), key)()
+        self.assertEqual(os.listdir(self.control), [])  # and no controller was started to hear a key
+
+    def test_with_the_voice_off_nothing_is_handed_over(self):
+        front = self.front_end()
+        self.disabled = True
+        for platform, key in self.PLAYS:
+            getattr(self.helper(platform), key)()
+        self.assertEqual(front.take(), [])
+
+    def test_the_other_keys_and_a_double_press_have_nothing_to_act_on(self):
+        front = self.front_end()
+        for platform in ("mac", "linux"):
+            press = self.helper(platform)
+            press.pause()
+            press.next()
+            press.previous()
+        self.helper("linux").stop()
+        self.assertEqual(front.take(), [])
+        for platform in ("mac", "linux"):
+            press = self.helper(platform)
+            press.toggle()
+            press.toggle()  # quickly again: that is Stop, and nothing plays
+        self.assertEqual(front.take(), [("play", self.SESSION)] * 2)  # one for each helper, not two
+
+    def test_hand_over_says_whether_a_front_end_took_the_key(self):
+        self.assertFalse(readers.hand_over("toggle", self.SESSION))  # nobody listens
+        front = self.front_end()
+        commands = ("resume", "toggle", "pause", "next", "previous", "interrupt")
+        self.assertEqual([readers.hand_over(command, self.SESSION) for command in commands],
+                         [True, True, False, False, False, False])
+        self.assertEqual(front.take(), [("play", self.SESSION)] * 2)
+
+    def test_the_first_press_after_a_login_goes_to_the_front_end_and_a_pass_ends_it_there(self):
+        events = []
+        with mock.patch.object(bridge.state, "load_config", return_value={}), \
+                mock.patch.object(bridge.keyhelper, "KeyHelper"):
+            unit = bridge.Bridge(events.append)
+            self.addCleanup(unit.stop_listening)
+            unit.handle(b'{"cmd":"hello","client":"test","keys":["play"]}')
+        self.assertEqual([event["event"] for event in events], ["hello"])
+        self.helper("mac").play()  # no controller runs: the key helper hands the press to the bridge's socket
+        unit._keys()
+        self.assertEqual(events[1:], [{"event": "play"}])
+        unit.handle(b'{"cmd":"pass"}')  # the front end finds nothing selected, and there is no controller to tell
+        self.assertEqual(events[1:], [{"event": "play"}])
+        self.assertEqual(os.listdir(self.control), [])  # and none was started
 
 
 if __name__ == "__main__":
