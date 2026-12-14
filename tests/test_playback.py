@@ -967,6 +967,32 @@ class ParagraphKeyTest(ControllerCase):
         wait_for_count(self.say_log, "R epsilon.", 1, timeout=1.0)
 
 
+class ParagraphMarkTest(unittest.TestCase):
+    """A text segment may begin a paragraph: the reader bridge's mark on a sentence (protocol 10)."""
+
+    def test_a_marked_segment_begins_a_paragraph_with_the_pause_between_paragraphs_before_it(self):
+        segments = [{"text": "One.", "source": 1}, {"text": "Two.", "source": 2},
+                    {"text": "Three.", "source": 3, "paragraph": True},
+                    {"text": "Table on screen.", "cue": True, "after": 1200, "before": 600, "source": 4},
+                    {"text": "Four.", "source": 5, "paragraph": True}, {"text": "Five.", "source": 6}]
+        reading = vc_controller.Reading("r", "One. Two. Three. Four. Five.", "Voice", 200, segments=segments)
+        self.assertEqual(reading.paragraph_starts(), [0, 2, 3])
+        # After a label its own longer silence stands, not the two added together.
+        self.assertEqual(reading.leads, {2: vc_controller.PARAGRAPH_MS, 3: 600, 4: 1200})
+        self.assertEqual(reading.chunks[2], "Three.")  # a lead: a key that jumps there does not wait for it
+        self.assertFalse(reading.opens_paragraph())
+        later = vc_controller.Reading("a", "Six. Seven.", "Voice", 200,
+                                      segments=[{"text": "Six.", "source": 7, "paragraph": True},
+                                                {"text": "Seven.", "source": 8}])
+        self.assertEqual((later.paragraph_starts(), later.leads, later.opens_paragraph()),
+                         ([0], {0: vc_controller.PARAGRAPH_MS}, True))
+        # A text in batches: a batch that goes on with the one before begins a paragraph only when it is marked.
+        self.assertEqual(vc_controller._text_starts([reading, later]), [(0, 0), (0, 2), (0, 3), (1, 0)])
+        plain = vc_controller.Reading("b", "Eight.", "Voice", 200, segments=[{"text": "Eight.", "source": 9}])
+        self.assertEqual(vc_controller._text_starts([reading, plain]), [(0, 0), (0, 2), (0, 3)])
+        self.assertEqual(vc_controller._text_starts([plain]), [(0, 0)])
+
+
 class ReviewFixesTest(ControllerCase):
     def test_replaying_the_reading_that_is_playing_starts_it_again_once(self):
         self.enqueue("a", "Live one. Live two.")

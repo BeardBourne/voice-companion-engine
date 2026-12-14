@@ -35,7 +35,8 @@ FINISHED = {"event": "finished"}
 # The hello of this version: what it takes, the normal speed of the setting and the multiple of it (the test's config has
 # neither: the defaults) and the range.
 HELLO = {"event": "hello", "engine": __version__, "protocol": protocol.CONTROL, "commands": list(bridge.COMMANDS),
-         "cues": list(bridge.CUES), "labels": list(bridge.LABELS), "rate": 204, "speed": 1, "rates": [90, 400]}
+         "cues": list(bridge.CUES), "labels": list(bridge.LABELS), "paragraphs": True, "rate": 204, "speed": 1,
+         "rates": [90, 400]}
 
 
 def sentence(number):
@@ -59,6 +60,19 @@ def read(batch, *numbers, **fields):
 
 def append(batch, *numbers):
     return {"cmd": "append", "batch": batch, "sentences": [sentence(n) for n in numbers]}
+
+
+def marked(number):
+    """The sentence of the front end with this number, marked as the start of a paragraph."""
+    return dict(sentence(number), paragraph=True)
+
+
+def handing(cmd, batch, *items):
+    """A read or an append of these sentences, as `sentence` and `marked` give them."""
+    command = {"cmd": cmd, "batch": batch, "sentences": list(items)}
+    if cmd == "read":
+        command["language"] = None
+    return command
 
 
 class Front:
@@ -371,6 +385,201 @@ class LabelTest(BridgeCase):
         self.assertEqual(self.spoken(), [])  # a read that is refused starts nothing
 
 
+class ParagraphTest(BridgeCase):
+    """A sentence may begin a paragraph (protocol 10): the pause between two paragraphs stands before it."""
+
+    PAUSE = "[[slnc 700]] "  # the pause the renderer writes between two paragraphs of a reply
+
+    def test_a_marked_sentence_has_the_pause_before_it_and_the_first_one_of_a_read_has_none(self):
+        front = self.start()
+        front.send(handing("read", 1, marked(0), sentence(1), marked(2)))
+        front.expect(spoke(0), spoke(1), spoke(2), FINISHED)
+        self.assertEqual(self.spoken(), [TEXTS[0], TEXTS[1], self.PAUSE + TEXTS[2]])
+
+    def test_the_first_sentence_of_an_append_may_begin_a_paragraph(self):
+        front = self.start()
+        front.send(read(1, 0))
+        front.expect(spoke(0))
+        front.send(handing("append", 2, marked(1), sentence(2)))
+        front.expect(spoke(1), spoke(2), FINISHED)
+        self.assertEqual(self.spoken(), [TEXTS[0], self.PAUSE + TEXTS[1], TEXTS[2]])
+
+    def test_a_marked_label_keeps_its_own_silences(self):
+        front = self.start()
+        front.send(handing("read", 1, sentence(0), {"id": 20, "label": "table", "paragraph": True}, marked(1)))
+        front.expect(spoke(0), {"event": "sentence", "id": 20}, spoke(1), FINISHED)
+        said = self.spoken()
+        # As without the mark: the label's silence before it, and its longer silence after it leads the next sentence.
+        self.assertEqual(said[1], "[[slnc %d]] Table on screen. Pause if you want to look." % bridge.cues.BLOCK_LEAD_MS)
+        self.assertEqual(said[2], "[[slnc %d]] %s" % (bridge.cues.BLOCK_SILENCE_MS, TEXTS[1]))
+
+
+class ParagraphKeysTest(BridgeCase):
+    """Two quick presses in a text a reader front end hands over: by its paragraphs, and never out of it."""
+
+    SLEEP = "30"  # a sentence lasts until a key moves the voice
+
+    last = 0.0  # the moment of the last press of `twice`
+
+    def press(self, key, at):
+        """The media key, pressed at a moment the test chooses: two within DOUBLE_PRESS are one gesture."""
+        return self.control({"cmd": key, "at": at})
+
+    def twice(self, key):
+        """Two quick presses, well after the last two: a gesture of their own, not a third press of those."""
+        now = max(time.time(), self.last + 1.0)
+        self.press(key, now)
+        self.last = now + 0.1
+        return self.press(key, self.last)
+
+    def once(self, key):
+        """One press, well after the last ones: never the second press of a gesture."""
+        self.last = max(time.time(), self.last + 1.0)
+        return self.press(key, self.last)
+
+    def until(self, front, wanted):
+        """Read events until `wanted`. Only sentences may come before it: the first of two presses may be told."""
+        while True:
+            event = front.get()
+            if event == wanted:
+                return
+            if event is None or event.get("event") != "sentence":
+                raise AssertionError("expected %s, got %s; seen so far: %s" % (wanted, event, front.seen))
+
+    def test_two_quick_presses_move_by_the_paragraphs_the_marks_give(self):
+        front = self.start()
+        front.send(handing("read", 1, sentence(0), sentence(1), marked(2), sentence(3), marked(4)))
+        front.expect(spoke(0))
+        self.twice("next")  # a sentence on the first press, the next paragraph on the second
+        self.until(front, spoke(2))
+        self.twice("next")  # from the first sentence of a paragraph: the paragraph after it
+        self.until(front, spoke(4))
+        self.twice("previous")  # the paragraph before the one the listener was in
+        self.until(front, spoke(2))
+        front.quiet(0.6)
+
+    def test_two_quick_presses_of_next_with_no_later_paragraph_leave_the_listener_in_the_text(self):
+        front = self.start()
+        front.send(read(1, 0, 1, 2))
+        front.expect(spoke(0))
+        self.twice("next")  # no paragraph after this one: the sentence step of the first press stands
+        self.until(front, spoke(1))
+        front.quiet(0.8)  # no end: the text is still being read, from the sentence the first press went to
+        self.assertTrue(self.control({"cmd": "status"})["playing"])
+
+    def test_two_quick_presses_of_next_go_on_into_a_batch_that_begins_a_paragraph(self):
+        front = self.start()
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0))
+        front.send(handing("append", 2, marked(2), sentence(3)))
+        self.assertTrue(support.wait_until(lambda: len(self.statuses()) == 2, 5))  # the second batch is in the list
+        self.twice("next")  # the paragraph after this one begins the batch that goes on with it
+        self.until(front, spoke(2))
+        self.twice("next")  # and none comes after that one: the text is not left
+        self.until(front, spoke(3))
+        front.quiet(0.8)
+
+    def test_two_quick_presses_of_previous_in_the_first_paragraph_go_to_the_start_of_the_text(self):
+        self.first_reading_of_another_front_end(SESSION, "reply", "A reply that came first.")
+        front = self.start()
+        front.send(read(1, 0, 1, 2))  # takes the voice from the reply, which stays in the list before it
+        front.expect(spoke(0))
+        self.press("next", time.time() - 2)
+        front.expect(spoke(1))
+        self.twice("previous")  # never into the reply before the text
+        self.until(front, spoke(0))
+        front.quiet(0.8)
+        self.assertEqual(self.spoken().count("A reply that came first."), 1)
+
+    def test_previous_at_the_first_sentence_of_the_text_says_it_again_once_or_twice_quickly(self):
+        self.first_reading_of_another_front_end(SESSION, "reply", "A reply that came first.")
+        front = self.start()
+        front.send(read(1, 0, 1))  # takes the voice from the reply, which stays in the list before it
+        front.expect(spoke(0))
+        self.wait_spoken(TEXTS[0])
+        self.once("previous")  # never into the reply before the text: its first sentence again
+        self.assertTrue(support.wait_until(lambda: self.spoken().count(TEXTS[0]) == 2, 5), self.spoken())
+        front.quiet(0.8)  # no `stopped`, and the same sentence is not told twice
+        self.twice("previous")
+        self.assertTrue(support.wait_until(lambda: self.spoken().count(TEXTS[0]) >= 3, 5), self.spoken())
+        front.quiet(0.8)
+        self.assertEqual(self.spoken().count("A reply that came first."), 1)
+        self.assertTrue(self.control({"cmd": "status"})["playing"])
+
+    def test_next_at_the_last_sentence_handed_over_changes_nothing(self):
+        front = self.start()
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0))
+        self.once("next")
+        front.expect(spoke(1))
+        self.wait_spoken(TEXTS[1])
+        self.once("next")  # the voice reads on: no end, and the sentence is not said again
+        front.quiet(0.8)
+        self.assertEqual(self.spoken().count(TEXTS[1]), 1)
+        self.assertTrue(self.control({"cmd": "status"})["playing"])
+        front.send(append(2, 2))  # the text goes on, and Next goes on with it
+        self.assertTrue(support.wait_until(lambda: len(self.statuses()) == 2, 5))
+        self.once("next")
+        front.expect(spoke(2))
+
+    def test_a_reply_keeps_its_rules_at_both_edges(self):
+        self.first_reading_of_another_front_end(SESSION, "r1", "Reply one. It ends here.", first="Reply one.")
+        self.other_reading("r2", "Reply two. Its end.")
+        self.once("next")
+        self.wait_spoken("It ends here.")
+        self.once("next")  # the last sentence of a reply: on to the next reply
+        self.wait_spoken("Reply two.")
+        self.once("previous")  # the first sentence of a reply: back into the end of the one before
+        self.assertTrue(support.wait_until(lambda: self.spoken().count("It ends here.") == 2, 5), self.spoken())
+
+    def test_a_paragraph_step_past_a_batch_that_waits_skips_that_batch(self):
+        front = self.start()
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0))
+        front.send(append(2, 2))
+        front.send(handing("append", 3, marked(3)))
+        self.assertTrue(support.wait_until(lambda: len(self.statuses()) == 3, 5))
+        self.twice("next")  # the next paragraph begins the third batch: the second is not read after it
+        self.until(front, spoke(3))
+        self.assertEqual(list(self.statuses().values())[1], "skipped")
+        front.quiet(0.6)
+        self.assertNotIn(TEXTS[2], self.spoken())
+
+    def test_two_quick_presses_of_previous_go_back_across_the_batches_of_one_text(self):
+        front = self.start()
+        front.send(handing("read", 1, sentence(0), marked(1), sentence(2)))
+        front.expect(spoke(0))
+        front.send(handing("append", 2, marked(3), sentence(4)))
+        self.assertTrue(support.wait_until(lambda: len(self.statuses()) == 2, 5))  # the second batch is in the list
+        for ago in (4.5, 3.0, 1.5):  # one press at a time: a sentence each, the last into the second batch
+            self.press("next", time.time() - ago)
+        self.until(front, spoke(3))
+        self.twice("previous")  # from the paragraph that begins the second batch, to the one before it in the first
+        self.until(front, spoke(1))
+        front.quiet(0.6)
+
+
+class TextEndTest(BridgeCase):
+    """A text whose last batch the voice read to its end is `finished`, whatever a key skipped inside it."""
+
+    SLEEP = "2"  # long enough to press a key in a sentence, short enough to reach the end
+
+    def test_next_from_the_first_batch_into_the_second_still_ends_with_one_finished(self):
+        front = self.start()
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0))
+        front.send(append(2, 2))
+        self.assertTrue(support.wait_until(lambda: len(self.statuses()) == 2, 5))
+        now = time.time()
+        self.control({"cmd": "next", "at": now})
+        front.expect(spoke(1))
+        self.control({"cmd": "next", "at": now + 0.5})  # from the last sentence of the first batch into the second
+        front.expect(spoke(2), FINISHED)
+        front.quiet(0.6)
+        self.assertEqual(front.ends(), 1)
+        self.assertEqual(list(self.statuses().values()), ["skipped", "played"])
+
+
 class FastVoiceTest(BridgeCase):
     SLEEP = "0"  # a voice much faster than the bridge looks: about six times a second
 
@@ -454,8 +663,9 @@ class SteeringTest(BridgeCase):
                                            "forward", "rate", "pass", "key", "cue", "state", "stop", "quit"))
         self.assertEqual(bridge.CUES, ("nothing", "end"))  # the sounds a front end may ask for, listed in the hello
         self.assertEqual(bridge.LABELS, ("table", "code", "diagram", "formula"))  # the blocks it names, listed too
-        # the number of the hello: 7 with one voice at a time, 8 with `cue end`, 9 with a label that carries its id
-        self.assertEqual(protocol.CONTROL, 9)
+        # the number of the hello: 7 with one voice at a time, 8 with `cue end`, 9 with a label that carries its id,
+        # 10 with a Play that no front end is asked about and the paragraph mark
+        self.assertEqual(protocol.CONTROL, 10)
 
     def test_pause_resume_and_toggle_steer_the_voice_and_come_back_as_events(self):
         front = self.start()
@@ -890,6 +1100,74 @@ class PlayKeyTest(BridgeCase):
         self.assertEqual(front.finish(), 0)
         self.assertEqual(self.readers(), [])
 
+    def test_a_key_play_with_nothing_to_continue_reads_the_announced_reply_and_asks_no_front_end(self):
+        front = self.start()
+        front.send({"cmd": "hello", "client": "test", "keys": ["play"]})
+        front.get()
+        self.idle_controller_with_a_ping()
+        front.send({"cmd": "key", "name": "play"})  # the front end pressed it: it is not asked back
+        self.wait_spoken("The whole reply.")
+        front.quiet(0.5)
+
+
+class PlayFromTheFrontEndTest(BridgeCase):
+    """A Play a front end sends (`key` play, its own `toggle` and `resume`) is never handed back to a front end."""
+
+    SLEEP = "30"  # a sentence lasts until a key moves the voice
+
+    def listening(self):
+        front = self.start()
+        front.send({"cmd": "hello", "client": "test", "keys": ["play"]})
+        front.get()
+        return front
+
+    def paused(self):
+        return support.wait_until(lambda: self.control({"cmd": "status"})["paused"], 5)
+
+    def playing(self):
+        return support.wait_until(lambda: self.control({"cmd": "status"})["playing"], 5)
+
+    def test_a_key_play_while_another_reading_sounds_pauses_it_and_the_front_end_is_not_asked(self):
+        front = self.listening()
+        self.first_reading_of_another_front_end(SESSION, "reply", "A reply of an agent. It goes on.",
+                                                first="A reply of an agent.")
+        front.send({"cmd": "key", "name": "play"})  # whatever is selected, the press is the voice's
+        self.assertTrue(self.paused())
+        front.quiet(0.6)  # no `play`: it was asked back and read its selection in place of the reply
+        front.send({"cmd": "key", "name": "play"})
+        self.assertTrue(self.playing())
+        front.quiet(0.6)
+        self.control({"cmd": "toggle"})  # the media key asks the front end first, as before
+        front.expect({"event": "play"})
+
+    def test_a_key_play_of_one_front_end_is_not_handed_to_another_that_takes_the_key(self):
+        other = self.listening()
+        front = self.start()
+        self.first_reading_of_another_front_end(SESSION, "reply", "A reply of an agent. It goes on.",
+                                                first="A reply of an agent.")
+        front.send({"cmd": "key", "name": "play"})
+        self.assertTrue(self.paused())
+        other.quiet(0.6)
+        front.quiet(0.1)
+
+    def test_play_on_its_own_reading_pauses_and_continues_it_and_the_media_key_still_asks(self):
+        front = self.listening()
+        front.send(read(1, 0, 1, 2))
+        front.expect(spoke(0))
+        front.send({"cmd": "key", "name": "play"})
+        front.expect({"event": "paused"})  # and no `play` before it
+        front.send({"cmd": "key", "name": "play"})
+        front.expect({"event": "resumed"})
+        front.send({"cmd": "toggle"})  # its own steering is not asked back either
+        front.expect({"event": "paused"})
+        front.send({"cmd": "resume"})
+        front.expect({"event": "resumed"})
+        self.control({"cmd": "toggle"})  # the media key: the front end is asked, and with nothing selected it passes
+        front.expect({"event": "play"})
+        front.send({"cmd": "pass", "taken": False})
+        front.expect({"event": "paused"})
+        front.quiet(0.5)
+
 
 class FocusTest(BridgeCase):
     """A front end that names its own session reads there, and the takeover is not announced."""
@@ -1279,8 +1557,40 @@ class UnitTest(unittest.TestCase):
         unit, events = self.make()
         with mock.patch.object(bridge.prepare, "prepare", side_effect=[RuntimeError("rules"), "Fine."]), \
                 contextlib.redirect_stderr(io.StringIO()):
-            segments = unit._segments([(1, "a", None), (2, "b", None)], "en", "en", {})
+            segments = unit._segments([(1, "a", None, False), (2, "b", None, False)], "en", "en", {})
         self.assertEqual(segments, [{"text": "Fine.", "source": 2}])
+
+    def test_a_paragraph_mark_is_true_false_or_none_and_anything_else_names_the_sentence(self):
+        unit, events = self.make()
+        found = unit._sentences({"sentences": [marked(0), dict(sentence(1), paragraph=False), dict(sentence(2), paragraph=None),
+                                               sentence(3), {"id": 20, "label": "table", "paragraph": True}]})
+        self.assertEqual([mark for _identifier, _text, _label, mark in found], [True, False, False, False, True])
+        for value in ("yes", "true", 1, 0, [], {}):
+            for item in (dict(sentence(1), paragraph=value), {"id": 20, "label": "table", "paragraph": value}):
+                self.handle(unit, {"cmd": "read", "batch": 1, "language": None, "sentences": [sentence(0), item]})
+                self.handle(unit, {"cmd": "append", "batch": 2, "sentences": [item]})
+        self.assertEqual(len(events), 24)
+        self.assertEqual({(event["event"], event["message"]) for event in events[0::2]},
+                         {("error", "sentence 2: paragraph must be true or false")})
+        self.assertEqual({(event["event"], event["message"]) for event in events[1::2]},
+                         {("error", "sentence 1: paragraph must be true or false")})
+        self.assertEqual(unit.phase, "none")  # refused before anything was read
+
+    def test_a_mark_goes_to_the_next_sentence_said_and_never_to_the_first_of_a_read(self):
+        unit, _events = self.make()
+        with mock.patch.object(bridge.prepare, "prepare", side_effect=lambda text, *rest: text):
+            first = unit._segments([(1, "One.", None, True), (2, "", "table", True), (3, "Two.", None, False),
+                                    (4, "...", None, True)], "en", "en", {}, starts=True)
+            later = unit._segments([(5, "Three.", None, False), (6, "Four.", None, True)], "en", "en", {})
+            unit.marked = True
+            again = unit._segments([(7, "Five.", None, False)], "en", "en", {}, starts=True)
+        # Not on the first sentence of a read; from the label, which keeps its own silences, to the sentence after it.
+        self.assertEqual([segment.get("paragraph") for segment in first], [None, None, True])
+        self.assertEqual((first[1]["before"], first[1]["after"]), (bridge.cues.BLOCK_LEAD_MS, bridge.cues.BLOCK_SILENCE_MS))
+        # A sentence the rules leave nothing of passes its mark on, also to the next batch.
+        self.assertEqual([segment.get("paragraph") for segment in later], [True, True])
+        self.assertEqual(again, [{"text": "Five.", "source": 7}])  # a new read starts with no mark left over
+        self.assertFalse(unit.marked)
 
     def test_a_reading_goes_as_a_final_reply_and_only_an_answer_that_took_it_counts(self):
         unit, _events = self.make()
@@ -1339,7 +1649,8 @@ class UnitTest(unittest.TestCase):
             stack.enter_context(mock.patch.object(bridge.client, "command", side_effect=command))
             for name in ("play", "previous", "next", "stop"):
                 self.handle(unit, {"cmd": "key", "name": name})
-        self.assertEqual(sent, [("s-one", "toggle", []), ("s-one", "previous", ["at"]), ("s-one", "next", ["at"]),
+        # Play says that no front end that takes the key is to be asked: this one pressed it (Controller._play_unasked).
+        self.assertEqual(sent, [("s-one", "toggle", ["ask"]), ("s-one", "previous", ["at"]), ("s-one", "next", ["at"]),
                                 ("s-one", "interrupt", [])])
         self.assertEqual(events, [])
 
@@ -1474,10 +1785,14 @@ class UnitTest(unittest.TestCase):
         self.look(unit, {"where": None, "moves": 1, "trail": []}, history=[{"id": "a", "status": "played"}], at=1.5)
         self.assertEqual(events[-1], FINISHED)
 
-    def settled(self, fates, where=None, disabled=False, error=None, ticks=(0.0, 0.2, 0.4), voice=None, asked=True):
-        """What the bridge writes when it looks at moments `ticks` and finds the voice out of its readings."""
+    def settled(self, fates, where=None, disabled=False, error=None, ticks=(0.0, 0.2, 0.4), voice=None, asked=True,
+                last=None):
+        """What the bridge writes when it looks at moments `ticks` and finds the voice out of its readings.
+
+        `last` is the (reading, sentence) told last, when one was."""
         unit, events = self.following()
         unit.ids = ["r%d" % number for number in range(len(fates))]
+        unit.last = last
         history = [{"id": "r%d" % number, "status": fate} for number, fate in enumerate(fates) if fate is not None]
         status = {"where": where, "error": error}
         for tick in ticks:
@@ -1489,6 +1804,21 @@ class UnitTest(unittest.TestCase):
         self.assertEqual(self.settled(["played"], ticks=(0.0, 0.2, 0.4)), [FINISHED])
         self.assertEqual(self.settled(["played", "played"]), [FINISHED])
         self.assertEqual(self.settled([None]), [FINISHED])  # a reading the history has dropped is long since read
+
+    def test_a_text_whose_last_batch_was_read_to_its_end_is_finished_whatever_a_key_skipped_on_the_way(self):
+        # Next pressed from one batch into the next leaves the earlier one skipped, or interrupted by a replay.
+        for fates in (["skipped", "played"], ["interrupted", "played"], ["skipped", "dropped", "played"]):
+            last = ("r%d" % (len(fates) - 1), 7)  # the last sentence told was in the last batch
+            self.assertEqual(self.settled(fates, last=last), [FINISHED], fates)
+            self.assertEqual(self.settled(fates, last=last, where=self.where(1, reading="other")), [FINISHED], fates)
+        # The voice came back into an earlier batch after the end, and the text was left there: a stop, as before.
+        self.assertEqual(self.settled(["interrupted", "played"], last=("r0", 3)), [stopped("interrupted")])
+        self.assertEqual(self.settled(["skipped", "played"]), [stopped("interrupted")])  # nothing told: as before
+        # A batch that failed is a failure, whatever came after it; and the switch is the reason when it is off.
+        events = self.settled(["failed", "played"], last=("r1", 7), ticks=(0.0,))
+        self.assertEqual([event["event"] for event in events], ["error", "stopped"])
+        self.assertEqual(self.settled(["skipped", "interrupted"], last=("r1", 7), disabled=True, ticks=(0.0,)),
+                         [stopped("off")])
 
     def test_the_end_of_a_reading_asks_the_controller_for_no_sound(self):
         # Only the front end knows that its text has ended: it sends a new read right after `finished` when it goes on.
