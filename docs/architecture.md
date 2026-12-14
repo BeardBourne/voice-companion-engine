@@ -107,11 +107,11 @@ line of JSON per request:
 
 | Request | Meaning |
 |---|---|
-| `enqueue` | add a reading of a `kind`: `final`, `update`, `prompt`, `step` or `ping` (see "Kinds and priorities"); `segments` says the same reading in pieces, some of them cues, and a piece of text may carry a `source`; a line may name the session it speaks for in `sender`, and the line of another session is read in the voice of the setting `others_voice` (see "The voice of other sessions"). With `take`, the listener asked for the reading now, and it takes the voice from the controller of another session; `reads_on` says that more of its text may follow (see "One voice at a time"). `by` `reader` says that a reader front end started the reading, and `label` what that front end calls it (see "The state"). The answer says `added`, and for a reading that was not (a step, or any reading while a microphone is in use), `why`; for a reading that waits for the controller that has the voice, it says `voice` `elsewhere` |
-| `pause`, `resume`, `toggle`, `interrupt` | control what is playing; `interrupt` ends everything that plays or waits, except the readings of the kinds its `keep` lists: one of them that waits is said at once, and one that is being said is said to its end (the hush of a new message keeps the prompt lines of other sessions). With `hand_over`, those readings leave the controller instead, listed in the answer's `handed`, for the controller the voice moved to. With `unless_waiting`, a controller in which nothing plays or is paused, and whose readings only wait for the controller that has the voice, is left as it is (see "One voice at a time") |
+| `enqueue` | add a reading of a `kind`: `final`, `update`, `prompt`, `step` or `ping` (see "Kinds and priorities"); `segments` says the same reading in pieces, some of them cues, and a piece of text may carry a `source` and `paragraph` true, which begins a paragraph (see "The reader bridge"); a line may name the session it speaks for in `sender`, and the line of another session is read in the voice of the setting `others_voice` (see "The voice of other sessions"). With `take`, the listener asked for the reading now, and it takes the voice from the controller of another session; `reads_on` says that more of its text may follow (see "One voice at a time"). `by` `reader` says that a reader front end started the reading, and `label` what that front end calls it (see "The state"). The answer says `added`, and for a reading that was not (a step, or any reading while a microphone is in use), `why`; for a reading that waits for the controller that has the voice, it says `voice` `elsewhere` |
+| `pause`, `resume`, `toggle`, `interrupt` | control what is playing; `resume` and `toggle` are Play, which asks a reader front end that takes the key first, unless `ask` is false: a reader front end sent it itself (see "The reader bridge"); `interrupt` ends everything that plays or waits, except the readings of the kinds its `keep` lists: one of them that waits is said at once, and one that is being said is said to its end (the hush of a new message keeps the prompt lines of other sessions). With `hand_over`, those readings leave the controller instead, listed in the answer's `handed`, for the controller the voice moved to. With `unless_waiting`, a controller in which nothing plays or is paused, and whose readings only wait for the controller that has the voice, is left as it is (see "One voice at a time") |
 | `end` | end the readings named in `readings` and no others: the one that waits is dropped, the one that plays is left as a skip leaves it, and what waits goes on |
 | `list` | make the list the session's own replies, `readings` oldest first, listed unheard (see "Pings and where things stand"); an older controller answers `unknown command` and keeps its list |
-| `previous`, `next` | a key press: once a sentence, twice quickly a paragraph (see the keys in the README) |
+| `previous`, `next` | a key press: once a sentence, twice quickly a paragraph (see the keys in the README); twice quickly never leaves a text a reader front end hands over |
 | `sentence_back`, `sentence_forward`, `reply_back`, `reply_forward` | the same steps, said outright |
 | `replay`, `back`, `forward` | move through the readings |
 | `status`, `history` | what is playing and what was read; the sentences counted, and the title, are those of the reading, never its cues. `status` also says `where` the voice is, see below, and `voice`: `here` while this controller has the one voice of the machine, `elsewhere` while a reading waits for the controller that has it |
@@ -128,7 +128,7 @@ A controller lives for hours and keeps the code it started with. Several copies
 of Voice Companion can share one home folder, so a copy cannot assume that what
 answers on a socket speaks its own version.
 
-Every controller answers `ping` and `status` with **protocol 9** today, with its
+Every controller answers `ping` and `status` with **protocol 10** today, with its
 version and with the folder it runs from. The number is in `protocol.py`. It is
 raised when a command, an argument or an answer changes meaning.
 
@@ -304,7 +304,8 @@ or to none at the start of a reading. So the keys step over it:
   sentence before the one it follows, as it does from that sentence itself. At the
   start of a reading, next goes to the first sentence.
 - Two quick presses of next go to the start of the next paragraph, and from the last paragraph
-  to the next reading, as they do anywhere.
+  to the next reading, as they do anywhere in a reply (a text a reader front end hands over is
+  never left: see "The reader bridge").
 
 That is why the hint says "Press next twice to skip." and not once: one press goes
 only to the next sentence. Two quick presses leave the reading from its last
@@ -366,10 +367,10 @@ Next) and a `cue` get a controller before that.
 
 ```text
 {"cmd":"hello","client":"reader-mac","version":"0.1","keys":["play"]}
-    ->  {"event":"hello","engine":"0.1.0","protocol":9,"commands":[...],"cues":["nothing","end"],
-         "labels":["table","code","diagram","formula"],"rate":204,"speed":1,"rates":[90,400]}
+    ->  {"event":"hello","engine":"0.1.0","protocol":10,"commands":[...],"cues":["nothing","end"],
+         "labels":["table","code","diagram","formula"],"paragraphs":true,"rate":204,"speed":1,"rates":[90,400]}
 {"cmd":"read","batch":1,"language":null,"rate":null,"title":"Slack","sentences":[{"id":1,"text":"First."},{"id":2,"text":"Second."}]}
-{"cmd":"append","batch":2,"sentences":[{"id":3,"text":"Third."},{"id":4,"label":"table"},{"id":5,"text":"After the table."}]}
+{"cmd":"append","batch":2,"sentences":[{"id":3,"text":"Third.","paragraph":true},{"id":4,"label":"table"},{"id":5,"text":"After the table."}]}
 {"cmd":"pause"}   {"cmd":"resume"}   {"cmd":"toggle"}
 {"cmd":"back"}    {"cmd":"forward"}  {"cmd":"rate","rate":250}
 {"cmd":"key","name":"play"|"previous"|"next"|"stop"}
@@ -379,7 +380,7 @@ Next) and a `cue` get a controller before that.
 {"event":"sentence","id":2}      the voice has started sentence 2, also after a key moved it there
 {"event":"paused"}   {"event":"resumed"}
 {"event":"rate","rate":250}      the speed of this bridge's readings from now on
-{"event":"play"}                 Play was pressed with nothing to read: read the selection, or pass
+{"event":"play"}                 the media key's Play was pressed: read the selection, or pass
 {"event":"finished"}             everything handed over so far has been spoken
 {"event":"stopped","reason":"stop"|"interrupted"|"replaced"|"off"}
 {"event":"state","voice":"on","sounding":null,"waiting":[],"speed":1,"rate":204,"sentence":"Ready."}
@@ -394,7 +395,8 @@ Next) and a `cue` get a controller before that.
   front end then asks for no sound. It also gives the normal speed of the setting (`rate`, in
   words a minute), the multiple of it that `vc speed 1.5x`, `vc faster` and `vc slower` set (`speed`;
   1 is the normal speed; a bridge from before it sends none) and the range a voice is given (`rates`).
-  The speed a voice is given is `rate` times `speed`, held to that range.
+  The speed a voice is given is `rate` times `speed`, held to that range. `paragraphs` true says, since
+  protocol 10, that the bridge knows the paragraph mark (see below); a bridge from before it sends none.
 - **A block that is for the eyes.** A sentence may be a `label` in place of a `text`: the
   name of a block the front end does not hand over to be read: `table`, `code`, `diagram`
   or `formula`. The voice says there what it says for such a block in an agent's reply:
@@ -410,8 +412,30 @@ Next) and a `cue` get a controller before that.
   `forward` do not stop at it. A batch that holds nothing but labels is said all the same,
   but as plain sentences with no event of their own: a controller takes no reading that is
   cues alone.
+- **Paragraphs.** A sentence may say `"paragraph": true`, since protocol 10: it begins a
+  paragraph. The voice makes there the pause that stands between two paragraphs of a reply
+  (700 ms), so that the listener hears the break, and the two quick presses of Previous and
+  Next stop there. The bridge hands it to the controller as `paragraph` on the sentence's
+  segment, and the pause is the segment's lead: said when the voice comes to the sentence,
+  not when a key jumps to it. Without marks a text has no paragraph but its start, and an
+  `append` goes on with the paragraph before it unless its first sentence is marked: where a
+  batch begins is the front end's choice. A mark on the first sentence of a `read` adds
+  nothing. `false`, null or none: no paragraph; any other value is an `error` that names the
+  sentence. A label may carry the mark: it keeps its own silences, which are longer, and the
+  paragraph begins with the sentence said after it, as the keys never stop at a label. So
+  does the mark of a sentence the rules leave nothing of, also into the next batch.
+- **Two quick presses in a reader's text.** The batches of a `read` and the `append`s that
+  name them (`continues`) are one text for the paragraph step, and it never leaves that text:
+  with no later paragraph known, the second press of Next does nothing more (the first has
+  moved on by a sentence), and in the first paragraph two presses of Previous go to the start
+  of the text, not into the reading before it. A new `read` is a text of its own. One press
+  keeps its rules: at the last sentence handed over Next leaves for what comes next, and at
+  the first sentence Previous goes into the reading before. So two quick presses of Previous
+  at the very first sentence leave the text for a moment, which the bridge may tell as
+  `stopped`, and come back to its start with `sentence`. A reply keeps its rules entirely.
 - **Steering.** `pause`, `resume` and `toggle` do to the reading going on what the media
-  key does, and `back` and `forward` what Previous and Next do once, a sentence at a
+  key does, but ask no front end first (see the next item), and `back` and `forward` what
+  Previous and Next do once, a sentence at a
   time, but never out of the bridge's own readings (`within`, see protocol.py): back at
   the first sentence says it again, and forward at the last sentence handed over goes
   nowhere. `rate` gives the bridge's readings a new speed at once: the sentence being said
@@ -420,17 +444,23 @@ Next) and a `cue` get a controller before that.
   the setting, `rate` times `speed`. A speed is held to the range. The events that follow
   come from the looks, as for a key: `paused`, `resumed`, `sentence`. Without a reading
   going on, each of these is an `error`.
-- **The Play key, with nothing to read.** A front end that names `"keys": ["play"]` in its
-  `hello` takes the Play key whenever the voice has nothing to read, so that Play reads
-  what the user selected, as the front end's own shortcut does. Its bridge listens on a
+- **The Play key and a selection.** A front end that names `"keys": ["play"]` in its
+  `hello` is asked first about every Play of the media key, Control-Option-R and `vc play`,
+  so that Play reads what the user selected, as the front end's own shortcut does: a
+  selection and Play is always the listener's wish to hear it. Its bridge listens on a
   datagram socket of its own and leaves an entry beside it in `readers/` in the state
-  folder (readers.py). A controller told `resume` or `toggle` with nothing playing,
-  paused or waiting sends the key there, to the newest such bridge, and does nothing
-  else; the bridge writes `play`. The front end reads its selection with a `read`, or
-  answers `pass` when nothing is selected; the bridge then tells the controller
-  `passed`, and Play does what it does without a reader: it reads the reply the last
-  ping announced. With no controller running, the key helper sends the key there
-  itself (see the next item). A front end that does not answer loses that press. Only
+  folder (readers.py). A controller told `resume` or `toggle` sends the key there, to the
+  newest such bridge, and waits; the bridge writes `play`. The front end reads its
+  selection with a `read`, or answers `pass` when nothing is selected; the bridge then
+  tells the controller `passed`, and Play does what it does without a reader: it pauses
+  what sounds, continues what is paused, or reads the reply the last ping announced. One
+  that does not answer within about a third of a second is passed over in the same way.
+  With no controller running, the key helper sends the key there itself (see the next
+  item). A Play that a front end sends itself (`key` play, `toggle`, `resume`) says `ask`
+  false since protocol 10, and no front end is asked about it, that one or another: it
+  decided that the press is the voice's before it sent it, and asked back it read its
+  selection in place of what sounded. A bridge before protocol 10 asks all the same, and
+  the front end that sent the key answers the `play` it is written with `pass`. Only
   the name of the key and the session are sent, never text. A later `hello` changes the
   keys, and one without `keys` takes none. The key reaches the engine only while its
   Now Playing helper is the app that macOS sends the media keys to: after music or a
@@ -463,9 +493,10 @@ Next) and a `cue` get a controller before that.
   of the app the text is in: it is kept with the reading, and with what is appended to
   it, and the state shows it. `key` does what a media key does, on whatever is sounding,
   as `vc play`, `vc previous`, `vc next` and `vc stop` do (see "The state" for where a key
-  goes): `play` is the key that pauses and plays, and with nothing to continue it does
-  what Play does then; `stop` is that key pressed twice; `previous` and `next` move by a
-  sentence, twice quickly by a paragraph. Play and Next get a controller when none runs,
+  goes): `play` is the key that pauses and plays, and with nothing to continue it reads the
+  reply the last ping announced or plays the sound for nothing, with no front end asked
+  (Play does what its name says); `stop` is that key pressed twice; `previous` and `next`
+  move by a sentence, twice quickly by a paragraph. Play and Next get a controller when none runs,
   since they have something to do then; Stop and Previous do nothing then. `cue` with the
   name `nothing` plays the sound that says there is nothing to read, for a front end
   that looked and found nothing, and `end` the sound that says its text has ended, for a

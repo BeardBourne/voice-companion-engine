@@ -8,7 +8,7 @@ standard output, each flushed at once. docs/architecture.md tells the whole stor
 
     {"cmd":"hello","client":"reader-mac","version":"0.1","keys":["play"]}
     {"cmd":"read","batch":1,"language":null,"rate":null,"title":"Slack","sentences":[{"id":1,"text":"First sentence."}]}
-    {"cmd":"append","batch":2,"sentences":[{"id":2,"text":"Second one."},{"id":3,"label":"table"}]}
+    {"cmd":"append","batch":2,"sentences":[{"id":2,"text":"Second one.","paragraph":true},{"id":3,"label":"table"}]}
     {"cmd":"pause"}  {"cmd":"resume"}  {"cmd":"toggle"}    the voice in the reading going on
     {"cmd":"back"}  {"cmd":"forward"}       a sentence back or on, within the readings of this bridge
     {"cmd":"rate","rate":250}               a new speed (words a minute; null for the setting), at once
@@ -18,8 +18,8 @@ standard output, each flushed at once. docs/architecture.md tells the whole stor
     {"cmd":"state"}                         what the voice is doing now; and from then on, every change of it
     {"cmd":"stop"}   {"cmd":"quit"}
 
-    {"event":"hello","engine":"0.1.0","protocol":9,"commands":[...],"cues":["nothing","end"],
-     "labels":["table","code","diagram","formula"],"rate":204,"speed":1,"rates":[90,400]}
+    {"event":"hello","engine":"0.1.0","protocol":10,"commands":[...],"cues":["nothing","end"],
+     "labels":["table","code","diagram","formula"],"paragraphs":true,"rate":204,"speed":1,"rates":[90,400]}
     {"event":"sentence","id":2}     the voice has started sentence 2, also after a key moved it there
     {"event":"paused"}  {"event":"resumed"}
     {"event":"rate","rate":250}     the speed of this bridge's readings from now on
@@ -41,12 +41,14 @@ readings of this bridge: back at the first sentence says it again, and forward a
 sentence handed over goes nowhere. They and `pause`, `resume`, `toggle` and `rate` need a
 reading going on; without one they are an `error`.
 
-`keys` in a hello names the keys the front end answers when the voice has nothing to read. The
-only one is "play": with it, Play pressed while nothing plays, is paused or waits writes `play`
-instead of doing what it does otherwise, and the front end reads what the user selected with a
-`read`, or answers `pass` when nothing is selected; then Play does what it does without a reader
-(it reads the reply the last ping announced). A front end that does not answer loses that press.
-A later hello changes the keys; one without `keys` answers none. readers.py tells how it works.
+`keys` in a hello names the keys the front end answers. The only one is "play": with it, the Play
+of the media key, of Control-Option-R and of `vc play` writes `play` first, whatever sounds, since a
+selection and Play is always the listener's wish to hear it. The front end reads what the user selected
+with a `read`, or answers `pass` when nothing is selected; then Play does what it does without a reader:
+it pauses what sounds, continues what is paused, or reads the reply the last ping announced. A front end
+that does not answer within about a third of a second is passed over: Play does that by itself. A Play
+the front end sends itself (`key`, `toggle`, `resume`) never writes `play`, to it or to another front
+end. A later hello changes the keys; one without `keys` answers none. readers.py tells how it works.
 The key helper, the program that catches the media keys and Control-Option-R, is started with the
 first reading, so after a login the keys did nothing until something had been read. A hello that names
 `keys` starts it too (keyhelper.py), as a reading would, with no sound and no controller; one that names
@@ -62,11 +64,16 @@ ever written to a file.
 `key` does what a media key does, on whatever is sounding, as `vc play`, `vc previous`, `vc next`
 and `vc stop` do: it is for buttons on screen that steer an agent's reply as well as this bridge's
 own reading. "play" is the Play/pause key: it pauses what sounds and continues what is paused; with
-nothing to continue it does what Play does then (a front end that takes the key is asked, or the
-reply the last ping announced is read, or the sound says that there is nothing to read). "stop" is
-that key pressed twice: it ends what plays and drops what waits. "previous" and "next" move by a
-sentence, and pressed twice quickly by a paragraph. The older `pause`, `resume`, `toggle`, `back`
-and `forward` keep their meaning: they steer this bridge's own reading, and never leave it.
+nothing to continue it reads the reply the last ping announced, or the sound says that there is
+nothing to read. No front end that takes the key is asked about it, this one or another: Play does
+what its name says, and the front end that sends it has decided that the press is the voice's (one
+asked back would read its selection in place of what sounds). It goes to the controller as `toggle`
+with `ask` false (protocol 10). A bridge before protocol 10 asks the front ends all the same: the one
+that sent the key is then written `play` at once, and answers `pass`. "stop" is that key pressed
+twice: it ends what plays and drops what waits. "previous" and "next" move by a sentence, and
+pressed twice quickly by a paragraph (see the paragraph mark below). The older `pause`, `resume`,
+`toggle`, `back` and `forward` keep their meaning: they steer this bridge's own reading, and never
+leave it; `resume` and `toggle` ask no front end either.
 
 `cue` plays one of the engine's short sounds, so that every front end has the same ones (see
 docs/architecture.md, "The three sounds"). "nothing" says that there is nothing to read: the front
@@ -100,6 +107,29 @@ which block is meant. It is not a sentence for the keys: `back` and `forward` an
 Previous and Next do not stop at it. In a language that has no words for it nothing is said,
 and no event is written, as for a sentence the rules leave nothing of. Its protocol number is 9
 since a label carries its id to the controller (see protocol.py).
+
+A sentence may say `"paragraph": true`: it begins a paragraph. The voice makes there the pause that
+stands between two paragraphs of an agent's reply (700 ms), so that the listener hears the break, and
+the two quick presses of Previous and Next stop there. Without marks, a text has no paragraph but its
+start: where a batch begins is the front end's choice, not the text's, so an `append` goes on with the
+paragraph before it unless its first sentence is marked. The first sentence of a `read` begins a
+paragraph anyway, and nothing came before it: a mark there adds nothing. `false`, null or none: no
+paragraph begins there; any other value is an `error` that names the sentence. A label may carry the
+mark: it keeps its own silences, which are longer, and the paragraph begins with the sentence said
+after it, since the keys never stop at a label. The mark of a sentence the rules leave nothing of goes
+to the next sentence said in the same way, also in the next batch. `paragraphs` true in the hello says
+that a bridge knows the mark (protocol 10). An older one ignores it: there two quick presses know no
+paragraph but the start of each batch, and they leave the text from its last batch.
+
+Two quick presses never leave a text this bridge hands over (a `read` and the `append`s that follow
+it; a new `read` is a text of its own). When no later paragraph is known, the second press of Next
+does nothing more: the first has moved on by a sentence, and the voice reads on from there. In the
+first paragraph of the text, two quick presses of Previous go to its start, not into the reading
+before it. One press keeps its rules: at the last sentence handed over Next leaves the text for what
+comes next, and at the first sentence Previous goes into the reading before it (`forward` and `back`
+never do). So two quick presses of Previous at the very first sentence leave the text for a moment:
+the first goes into the reading before, and may be told as the end (`stopped`), and the second brings
+the voice back to the start of the text, which is told with `sentence` as any key that brings it back.
 
 A `read`, with the `append`s that follow it, ends with exactly one `finished` or `stopped`.
 A new `read` while one is going on ends it: the old one gets `stopped` with the reason

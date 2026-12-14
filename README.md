@@ -239,6 +239,9 @@ timing rule but the one that tells a double press: a single press acts at once.
 Two quick presses count from where you were before the first one: Previous goes
 to the start of the paragraph before yours, Next to the start of the one after it.
 To hear a sentence again from its start, press Previous once and then Next once.
+In a text a reader app reads, two quick presses never leave that text: with no
+paragraph after yours Next does nothing more, and from the first paragraph Previous
+goes to the start of the text.
 
 Readings are a list: the final replies of a coding agent, and what `vc say` and
 the Quick Action read. The list is a plain playlist: the reading you go to plays,

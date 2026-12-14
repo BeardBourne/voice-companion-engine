@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### The keys of a reader app do what its notes promise
+
+- Play from the app. A reader app decides what its own Play does: while a reading of the voice sounds or is
+  paused, a press is the voice's whatever is selected (Play does what its name says), and the app sends the
+  bridge's `key` play. The controller asked the reader front ends first all the same, the app that had just
+  pressed the key was asked back, and it read its selection in place of what sounded (the first test of the
+  Ubuntu reader on a real desktop; the Mac app's menu and panel did the same). Now a `key` play, and the bridge's
+  own `toggle` and `resume`, reach the controller with `ask` false: no front end is asked, and Play pauses what
+  sounds, continues what is paused, else reads the reply the last ping announced, else plays the sound for
+  nothing. The media key, Control-Option-R and `vc play` ask a reader front end first, as before.
+- Paragraphs in an app's text. Two quick presses of Previous and Next move by a paragraph, and a paragraph began
+  only where a reply's long pause stands. An app's sentences carry none, so two quick presses of Next left the
+  app's reading (`stopped`, `interrupted`), and two of Previous near its top went into the reading before it. A
+  sentence of a `read` or an `append` may now say `"paragraph": true`: the pause between two paragraphs of a
+  reply (700 ms) stands before it, and the two quick presses stop there. A mark on the first sentence of a `read`
+  adds nothing; the first sentence of an `append` may have it. A label keeps its own silences and passes the mark
+  to the sentence after it. A value other than true, false or null is an `error` that names the sentence. The
+  `hello` says `"paragraphs": true`.
+- Two quick presses never leave a text an app hands over: a `read` and the `append`s after it are one text for
+  them. With no later paragraph known, the second press of Next does nothing more, and from the first paragraph
+  two presses of Previous go to the start of the text. One press keeps its rules, and a reply keeps all of them.
+- The protocol number is 10, it was 9: a controller of number 9 takes `ask` and `paragraph` without a word, asks
+  the app back and finds no paragraph in its text.
+- The notes said that a front end that takes the Play key is asked only when nothing plays. Since "a selection
+  and Play wins" it is asked about every Play of the media key, and the notes say so now.
+
 ### A reader front end names a block instead of reading it
 
 - In an agent's reply the voice says "Table on screen." where a table stands and reads none of its cells. The

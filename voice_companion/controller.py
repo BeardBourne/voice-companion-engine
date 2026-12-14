@@ -12,8 +12,9 @@ taken up again, and a replay gives way to anything new.
 The previous and next keys move by a sentence when pressed once and by a paragraph
 when pressed twice quickly. The first press acts at once; a second one within
 DOUBLE_PRESS seconds turns the step into a paragraph step, counted from where the
-listener was before the first. A cue (see cues.py) is played like a sentence but
-is not one: the keys step over it.
+listener was before the first. In a text that a reader front end hands over in
+batches, the paragraph step never leaves that text (see paragraph_forward). A cue
+(see cues.py) is played like a sentence but is not one: the keys step over it.
 
 Every reading has a kind, and the kind decides where it goes and what it cuts
 (see KINDS below and docs/architecture.md, "Kinds and priorities"). A cut is
