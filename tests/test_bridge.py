@@ -432,6 +432,11 @@ class ParagraphKeysTest(BridgeCase):
         self.last = now + 0.1
         return self.press(key, self.last)
 
+    def once(self, key):
+        """One press, well after the last ones: never the second press of a gesture."""
+        self.last = max(time.time(), self.last + 1.0)
+        return self.press(key, self.last)
+
     def until(self, front, wanted):
         """Read events until `wanted`. Only sentences may come before it: the first of two presses may be told."""
         while True:
@@ -485,6 +490,60 @@ class ParagraphKeysTest(BridgeCase):
         self.until(front, spoke(0))
         front.quiet(0.8)
         self.assertEqual(self.spoken().count("A reply that came first."), 1)
+
+    def test_previous_at_the_first_sentence_of_the_text_says_it_again_once_or_twice_quickly(self):
+        self.first_reading_of_another_front_end(SESSION, "reply", "A reply that came first.")
+        front = self.start()
+        front.send(read(1, 0, 1))  # takes the voice from the reply, which stays in the list before it
+        front.expect(spoke(0))
+        self.wait_spoken(TEXTS[0])
+        self.once("previous")  # never into the reply before the text: its first sentence again
+        self.assertTrue(support.wait_until(lambda: self.spoken().count(TEXTS[0]) == 2, 5), self.spoken())
+        front.quiet(0.8)  # no `stopped`, and the same sentence is not told twice
+        self.twice("previous")
+        self.assertTrue(support.wait_until(lambda: self.spoken().count(TEXTS[0]) >= 3, 5), self.spoken())
+        front.quiet(0.8)
+        self.assertEqual(self.spoken().count("A reply that came first."), 1)
+        self.assertTrue(self.control({"cmd": "status"})["playing"])
+
+    def test_next_at_the_last_sentence_handed_over_changes_nothing(self):
+        front = self.start()
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0))
+        self.once("next")
+        front.expect(spoke(1))
+        self.wait_spoken(TEXTS[1])
+        self.once("next")  # the voice reads on: no end, and the sentence is not said again
+        front.quiet(0.8)
+        self.assertEqual(self.spoken().count(TEXTS[1]), 1)
+        self.assertTrue(self.control({"cmd": "status"})["playing"])
+        front.send(append(2, 2))  # the text goes on, and Next goes on with it
+        self.assertTrue(support.wait_until(lambda: len(self.statuses()) == 2, 5))
+        self.once("next")
+        front.expect(spoke(2))
+
+    def test_a_reply_keeps_its_rules_at_both_edges(self):
+        self.first_reading_of_another_front_end(SESSION, "r1", "Reply one. It ends here.", first="Reply one.")
+        self.other_reading("r2", "Reply two. Its end.")
+        self.once("next")
+        self.wait_spoken("It ends here.")
+        self.once("next")  # the last sentence of a reply: on to the next reply
+        self.wait_spoken("Reply two.")
+        self.once("previous")  # the first sentence of a reply: back into the end of the one before
+        self.assertTrue(support.wait_until(lambda: self.spoken().count("It ends here.") == 2, 5), self.spoken())
+
+    def test_a_paragraph_step_past_a_batch_that_waits_skips_that_batch(self):
+        front = self.start()
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0))
+        front.send(append(2, 2))
+        front.send(handing("append", 3, marked(3)))
+        self.assertTrue(support.wait_until(lambda: len(self.statuses()) == 3, 5))
+        self.twice("next")  # the next paragraph begins the third batch: the second is not read after it
+        self.until(front, spoke(3))
+        self.assertEqual(list(self.statuses().values())[1], "skipped")
+        front.quiet(0.6)
+        self.assertNotIn(TEXTS[2], self.spoken())
 
     def test_two_quick_presses_of_previous_go_back_across_the_batches_of_one_text(self):
         front = self.start()

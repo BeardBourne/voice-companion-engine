@@ -12,9 +12,10 @@ taken up again, and a replay gives way to anything new.
 The previous and next keys move by a sentence when pressed once and by a paragraph
 when pressed twice quickly. The first press acts at once; a second one within
 DOUBLE_PRESS seconds turns the step into a paragraph step, counted from where the
-listener was before the first. In a text that a reader front end hands over in
-batches, the paragraph step never leaves that text (see paragraph_forward). A cue
-(see cues.py) is played like a sentence but is not one: the keys step over it.
+listener was before the first. While a text that a reader front end hands over
+in batches is being read, no press leaves it (see Controller._text_within), and
+the paragraph step never does (see paragraph_forward). A cue (see cues.py) is
+played like a sentence but is not one: the keys step over it.
 
 Every reading has a kind, and the kind decides where it goes and what it cuts
 (see KINDS below and docs/architecture.md, "Kinds and priorities"). A cut is
@@ -2635,6 +2636,10 @@ class Controller:
             if not later:
                 return {"ok": True}, False
             place, start = later[0]
+            for passed in batches[where[0] + 1:place]:
+                if passed in self.queue:  # a batch the step goes past is not read after the one it goes to
+                    self.queue.remove(passed)
+                    passed.status = "skipped"
             return self._goto(batches[place], batches[place].start_of(start)), False
         later = [start for start in reading.paragraph_starts() if start > number]
         if later:
@@ -2772,6 +2777,9 @@ class Controller:
         follows; the second one then moves by a paragraph from where the listener
         was before the first. `at` is when the key was pressed, if the sender
         knows better than the moment its message arrived here.
+
+        While a text that a reader front end hands over is being read, no press
+        leaves it (see _text_within); a reply keeps every rule.
         """
         if state.is_disabled():
             return {"ok": False, "error": "disabled"}
@@ -2796,12 +2804,27 @@ class Controller:
                             "reply": reply}
             return self._moved(result)
         origin = self._position()
+        within = self._text_within(origin)
         if key == "previous":
-            result, reply = self.sentence_back(origin), False
+            result, reply = self.sentence_back(origin, within), False
         else:
-            result, reply = self.sentence_forward(origin)
+            result, reply = self.sentence_forward(origin, within)
         self.gesture = {"key": key, "at": at, "origin": origin, "reply": reply}
         return self._moved(result)
+
+    def _text_within(self, origin):
+        """The readings one press may go to: the batches of a text a reader front end is reading, or None for any.
+
+        While such a text plays or is paused, no key leaves it, as the bridge's own `back` and
+        `forward` never did: Previous at its first sentence says that sentence again, and Next at
+        the last sentence handed over does nothing, and the voice reads on. Only Stop, the end of
+        the text, or another reading that takes the voice end it. A reply keeps every rule of the
+        keys, and so does a text that has ended.
+        """
+        reading, _chunk, _heard, active = origin
+        if reading is None or not active or not reading.reads_on:
+            return None
+        return {batch.id for batch in self._batches(reading)}
 
     def history_list(self):
         return {
