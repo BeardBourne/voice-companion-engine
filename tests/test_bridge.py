@@ -35,7 +35,8 @@ FINISHED = {"event": "finished"}
 # The hello of this version: what it takes, the normal speed of the setting and the multiple of it (the test's config has
 # neither: the defaults) and the range.
 HELLO = {"event": "hello", "engine": __version__, "protocol": protocol.CONTROL, "commands": list(bridge.COMMANDS),
-         "cues": list(bridge.CUES), "labels": list(bridge.LABELS), "rate": 204, "speed": 1, "rates": [90, 400]}
+         "cues": list(bridge.CUES), "labels": list(bridge.LABELS), "paragraphs": True, "rate": 204, "speed": 1,
+         "rates": [90, 400]}
 
 
 def sentence(number):
@@ -59,6 +60,19 @@ def read(batch, *numbers, **fields):
 
 def append(batch, *numbers):
     return {"cmd": "append", "batch": batch, "sentences": [sentence(n) for n in numbers]}
+
+
+def marked(number):
+    """The sentence of the front end with this number, marked as the start of a paragraph."""
+    return dict(sentence(number), paragraph=True)
+
+
+def handing(cmd, batch, *items):
+    """A read or an append of these sentences, as `sentence` and `marked` give them."""
+    command = {"cmd": cmd, "batch": batch, "sentences": list(items)}
+    if cmd == "read":
+        command["language"] = None
+    return command
 
 
 class Front:
@@ -369,6 +383,121 @@ class LabelTest(BridgeCase):
             self.assertIn(word, event["message"])
         front.quiet(0.5)
         self.assertEqual(self.spoken(), [])  # a read that is refused starts nothing
+
+
+class ParagraphTest(BridgeCase):
+    """A sentence may begin a paragraph (protocol 10): the pause between two paragraphs stands before it."""
+
+    PAUSE = "[[slnc 700]] "  # the pause the renderer writes between two paragraphs of a reply
+
+    def test_a_marked_sentence_has_the_pause_before_it_and_the_first_one_of_a_read_has_none(self):
+        front = self.start()
+        front.send(handing("read", 1, marked(0), sentence(1), marked(2)))
+        front.expect(spoke(0), spoke(1), spoke(2), FINISHED)
+        self.assertEqual(self.spoken(), [TEXTS[0], TEXTS[1], self.PAUSE + TEXTS[2]])
+
+    def test_the_first_sentence_of_an_append_may_begin_a_paragraph(self):
+        front = self.start()
+        front.send(read(1, 0))
+        front.expect(spoke(0))
+        front.send(handing("append", 2, marked(1), sentence(2)))
+        front.expect(spoke(1), spoke(2), FINISHED)
+        self.assertEqual(self.spoken(), [TEXTS[0], self.PAUSE + TEXTS[1], TEXTS[2]])
+
+    def test_a_marked_label_keeps_its_own_silences(self):
+        front = self.start()
+        front.send(handing("read", 1, sentence(0), {"id": 20, "label": "table", "paragraph": True}, marked(1)))
+        front.expect(spoke(0), {"event": "sentence", "id": 20}, spoke(1), FINISHED)
+        said = self.spoken()
+        # As without the mark: the label's silence before it, and its longer silence after it leads the next sentence.
+        self.assertEqual(said[1], "[[slnc %d]] Table on screen. Pause if you want to look." % bridge.cues.BLOCK_LEAD_MS)
+        self.assertEqual(said[2], "[[slnc %d]] %s" % (bridge.cues.BLOCK_SILENCE_MS, TEXTS[1]))
+
+
+class ParagraphKeysTest(BridgeCase):
+    """Two quick presses in a text a reader front end hands over: by its paragraphs, and never out of it."""
+
+    SLEEP = "30"  # a sentence lasts until a key moves the voice
+
+    last = 0.0  # the moment of the last press of `twice`
+
+    def press(self, key, at):
+        """The media key, pressed at a moment the test chooses: two within DOUBLE_PRESS are one gesture."""
+        return self.control({"cmd": key, "at": at})
+
+    def twice(self, key):
+        """Two quick presses, well after the last two: a gesture of their own, not a third press of those."""
+        now = max(time.time(), self.last + 1.0)
+        self.press(key, now)
+        self.last = now + 0.1
+        return self.press(key, self.last)
+
+    def until(self, front, wanted):
+        """Read events until `wanted`. Only sentences may come before it: the first of two presses may be told."""
+        while True:
+            event = front.get()
+            if event == wanted:
+                return
+            if event is None or event.get("event") != "sentence":
+                raise AssertionError("expected %s, got %s; seen so far: %s" % (wanted, event, front.seen))
+
+    def test_two_quick_presses_move_by_the_paragraphs_the_marks_give(self):
+        front = self.start()
+        front.send(handing("read", 1, sentence(0), sentence(1), marked(2), sentence(3), marked(4)))
+        front.expect(spoke(0))
+        self.twice("next")  # a sentence on the first press, the next paragraph on the second
+        self.until(front, spoke(2))
+        self.twice("next")  # from the first sentence of a paragraph: the paragraph after it
+        self.until(front, spoke(4))
+        self.twice("previous")  # the paragraph before the one the listener was in
+        self.until(front, spoke(2))
+        front.quiet(0.6)
+
+    def test_two_quick_presses_of_next_with_no_later_paragraph_leave_the_listener_in_the_text(self):
+        front = self.start()
+        front.send(read(1, 0, 1, 2))
+        front.expect(spoke(0))
+        self.twice("next")  # no paragraph after this one: the sentence step of the first press stands
+        self.until(front, spoke(1))
+        front.quiet(0.8)  # no end: the text is still being read, from the sentence the first press went to
+        self.assertTrue(self.control({"cmd": "status"})["playing"])
+
+    def test_two_quick_presses_of_next_go_on_into_a_batch_that_begins_a_paragraph(self):
+        front = self.start()
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0))
+        front.send(handing("append", 2, marked(2), sentence(3)))
+        self.assertTrue(support.wait_until(lambda: len(self.statuses()) == 2, 5))  # the second batch is in the list
+        self.twice("next")  # the paragraph after this one begins the batch that goes on with it
+        self.until(front, spoke(2))
+        self.twice("next")  # and none comes after that one: the text is not left
+        self.until(front, spoke(3))
+        front.quiet(0.8)
+
+    def test_two_quick_presses_of_previous_in_the_first_paragraph_go_to_the_start_of_the_text(self):
+        self.first_reading_of_another_front_end(SESSION, "reply", "A reply that came first.")
+        front = self.start()
+        front.send(read(1, 0, 1, 2))  # takes the voice from the reply, which stays in the list before it
+        front.expect(spoke(0))
+        self.press("next", time.time() - 2)
+        front.expect(spoke(1))
+        self.twice("previous")  # never into the reply before the text
+        self.until(front, spoke(0))
+        front.quiet(0.8)
+        self.assertEqual(self.spoken().count("A reply that came first."), 1)
+
+    def test_two_quick_presses_of_previous_go_back_across_the_batches_of_one_text(self):
+        front = self.start()
+        front.send(handing("read", 1, sentence(0), marked(1), sentence(2)))
+        front.expect(spoke(0))
+        front.send(handing("append", 2, marked(3), sentence(4)))
+        self.assertTrue(support.wait_until(lambda: len(self.statuses()) == 2, 5))  # the second batch is in the list
+        for ago in (4.5, 3.0, 1.5):  # one press at a time: a sentence each, the last into the second batch
+            self.press("next", time.time() - ago)
+        self.until(front, spoke(3))
+        self.twice("previous")  # from the paragraph that begins the second batch, to the one before it in the first
+        self.until(front, spoke(1))
+        front.quiet(0.6)
 
 
 class FastVoiceTest(BridgeCase):
@@ -1347,8 +1476,40 @@ class UnitTest(unittest.TestCase):
         unit, events = self.make()
         with mock.patch.object(bridge.prepare, "prepare", side_effect=[RuntimeError("rules"), "Fine."]), \
                 contextlib.redirect_stderr(io.StringIO()):
-            segments = unit._segments([(1, "a", None), (2, "b", None)], "en", "en", {})
+            segments = unit._segments([(1, "a", None, False), (2, "b", None, False)], "en", "en", {})
         self.assertEqual(segments, [{"text": "Fine.", "source": 2}])
+
+    def test_a_paragraph_mark_is_true_false_or_none_and_anything_else_names_the_sentence(self):
+        unit, events = self.make()
+        found = unit._sentences({"sentences": [marked(0), dict(sentence(1), paragraph=False), dict(sentence(2), paragraph=None),
+                                               sentence(3), {"id": 20, "label": "table", "paragraph": True}]})
+        self.assertEqual([mark for _identifier, _text, _label, mark in found], [True, False, False, False, True])
+        for value in ("yes", "true", 1, 0, [], {}):
+            for item in (dict(sentence(1), paragraph=value), {"id": 20, "label": "table", "paragraph": value}):
+                self.handle(unit, {"cmd": "read", "batch": 1, "language": None, "sentences": [sentence(0), item]})
+                self.handle(unit, {"cmd": "append", "batch": 2, "sentences": [item]})
+        self.assertEqual(len(events), 24)
+        self.assertEqual({(event["event"], event["message"]) for event in events[0::2]},
+                         {("error", "sentence 2: paragraph must be true or false")})
+        self.assertEqual({(event["event"], event["message"]) for event in events[1::2]},
+                         {("error", "sentence 1: paragraph must be true or false")})
+        self.assertEqual(unit.phase, "none")  # refused before anything was read
+
+    def test_a_mark_goes_to_the_next_sentence_said_and_never_to_the_first_of_a_read(self):
+        unit, _events = self.make()
+        with mock.patch.object(bridge.prepare, "prepare", side_effect=lambda text, *rest: text):
+            first = unit._segments([(1, "One.", None, True), (2, "", "table", True), (3, "Two.", None, False),
+                                    (4, "...", None, True)], "en", "en", {}, starts=True)
+            later = unit._segments([(5, "Three.", None, False), (6, "Four.", None, True)], "en", "en", {})
+            unit.marked = True
+            again = unit._segments([(7, "Five.", None, False)], "en", "en", {}, starts=True)
+        # Not on the first sentence of a read; from the label, which keeps its own silences, to the sentence after it.
+        self.assertEqual([segment.get("paragraph") for segment in first], [None, None, True])
+        self.assertEqual((first[1]["before"], first[1]["after"]), (bridge.cues.BLOCK_LEAD_MS, bridge.cues.BLOCK_SILENCE_MS))
+        # A sentence the rules leave nothing of passes its mark on, also to the next batch.
+        self.assertEqual([segment.get("paragraph") for segment in later], [True, True])
+        self.assertEqual(again, [{"text": "Five.", "source": 7}])  # a new read starts with no mark left over
+        self.assertFalse(unit.marked)
 
     def test_a_reading_goes_as_a_final_reply_and_only_an_answer_that_took_it_counts(self):
         unit, _events = self.make()
