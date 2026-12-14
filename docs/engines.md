@@ -18,9 +18,10 @@ Three engines are included:
 ## Using an engine
 
 ```text
-vc setup piper                  install it (about 0.7 GB, English voices); again later,
-                                add the voices a newer copy offers, and nothing else
-vc setup kokoro                 install it (about 1 GB)
+vc setup piper                  install it (downloads about 435 MB, takes about 0.7 GB,
+                                5 voices); again later, add the voices a newer copy
+                                offers, and nothing else
+vc setup kokoro                 install it (downloads about 510 MB, takes about 1 GB)
 vc setup espeak                 use the espeak-ng program already installed
 vc voice piper                  list its voices
 vc voice piper:en_US-lessac-medium   choose one
@@ -36,13 +37,20 @@ fails, the text is read by another voice instead, and `vc` shows the reason.
 ## On Linux
 
 - **Sound output.** The engine server plays through PortAudio when it is
-  installed. Without it (a fresh Ubuntu, for example) it streams raw PCM to
-  `paplay` (PulseAudio) or `pw-play` (PipeWire), whichever is on the machine.
-  No extra package is needed for that; `libportaudio2` is optional.
+  installed and has a sound output. Otherwise it streams raw PCM to `paplay`
+  (PulseAudio) or `pw-play` (PipeWire), whichever is on the machine, and that
+  needs the sound server running. A desktop has both; a server or a container
+  usually has neither, and then nothing can be heard. Setup plays a moment of
+  silence the same two ways before it downloads anything, and says what is
+  missing (on Ubuntu or Debian, `sudo apt install pulseaudio-utils` gives
+  `paplay`); `vc doctor` asks again. When a reading cannot start for this reason,
+  the engine's log (`~/.voice-companion/engines/NAME.log`) says "no sound output".
 - **eSpeak NG** needs the program: `sudo apt install espeak-ng` on Debian and
   Ubuntu, `sudo dnf install espeak-ng` on Fedora. `vc setup espeak` finds it.
 - **Piper and Kokoro** bring their own CPython 3.12 runtime, their packages
-  and their models; nothing outside `~/.voice-companion/engines` changes.
+  and their models; nothing outside `~/.voice-companion` changes. What a setup
+  downloads waits in `engines/downloads`, with pip's cache, until it has worked;
+  when it fails, it stays there so that the next try does not fetch it again.
   They need x86_64 or arm64 and glibc 2.28 or newer.
 - **Media keys.** A small MPRIS player (`org.mpris.MediaPlayer2.voicecompanion`)
   follows the session the keys act on, by the same rule as on the Mac: the
