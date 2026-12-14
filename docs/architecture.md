@@ -128,7 +128,7 @@ A controller lives for hours and keeps the code it started with. Several copies
 of Voice Companion can share one home folder, so a copy cannot assume that what
 answers on a socket speaks its own version.
 
-Every controller answers `ping` and `status` with **protocol 8** today, with its
+Every controller answers `ping` and `status` with **protocol 9** today, with its
 version and with the folder it runs from. The number is in `protocol.py`. It is
 raised when a command, an argument or an answer changes meaning.
 
@@ -366,9 +366,10 @@ Next) and a `cue` get a controller before that.
 
 ```text
 {"cmd":"hello","client":"reader-mac","version":"0.1","keys":["play"]}
-    ->  {"event":"hello","engine":"0.1.0","protocol":8,"commands":[...],"cues":["nothing","end"],"rate":204,"speed":1,"rates":[90,400]}
+    ->  {"event":"hello","engine":"0.1.0","protocol":9,"commands":[...],"cues":["nothing","end"],
+         "labels":["table","code","diagram","formula"],"rate":204,"speed":1,"rates":[90,400]}
 {"cmd":"read","batch":1,"language":null,"rate":null,"title":"Slack","sentences":[{"id":1,"text":"First."},{"id":2,"text":"Second."}]}
-{"cmd":"append","batch":2,"sentences":[{"id":3,"text":"Third."}]}
+{"cmd":"append","batch":2,"sentences":[{"id":3,"text":"Third."},{"id":4,"label":"table"},{"id":5,"text":"After the table."}]}
 {"cmd":"pause"}   {"cmd":"resume"}   {"cmd":"toggle"}
 {"cmd":"back"}    {"cmd":"forward"}  {"cmd":"rate","rate":250}
 {"cmd":"key","name":"play"|"previous"|"next"|"stop"}
@@ -394,6 +395,21 @@ Next) and a `cue` get a controller before that.
   words a minute), the multiple of it that `vc speed 1.5x`, `vc faster` and `vc slower` set (`speed`;
   1 is the normal speed; a bridge from before it sends none) and the range a voice is given (`rates`).
   The speed a voice is given is `rate` times `speed`, held to that range.
+- **A block that is for the eyes.** A sentence may be a `label` in place of a `text`: the
+  name of a block the front end does not hand over to be read: `table`, `code`, `diagram`
+  or `formula`. The voice says there what it says for such a block in an agent's reply:
+  "Table on screen.", a little quieter than the text, after a silence and with one after it,
+  and the first few times "Pause if you want to look." with the first label of a reading
+  (cues.py). It is in the language of the reading; in a language that has no words for it
+  nothing is said. `labels` in the hello lists the names a bridge takes, since protocol 9;
+  a bridge from before it lists none and refuses such a sentence, so a front end hands a
+  label over only where the hello names it, and reads the block or leaves it out by its own
+  rule elsewhere. The label carries its id to the controller as the `source` of its cue, and
+  `sentence` is written with that id when the voice comes to it, so that the front end can
+  show which block is meant. It is no sentence for the keys: Previous, Next, `back` and
+  `forward` do not stop at it. A batch that holds nothing but labels is said all the same,
+  but as plain sentences with no event of their own: a controller takes no reading that is
+  cues alone.
 - **Steering.** `pause`, `resume` and `toggle` do to the reading going on what the media
   key does, and `back` and `forward` what Previous and Next do once, a sentence at a
   time, but never out of the bridge's own readings (`within`, see protocol.py): back at

@@ -1364,12 +1364,15 @@ class ReadingTest(unittest.TestCase):
                              {"text": "After."}])
         self.assertEqual(reading.hints, {1: ("skip", "A. [ [slnc 9]] B.")})  # cleaned like the words of any cue
 
-    def test_every_chunk_of_a_segment_has_its_source_and_a_cue_has_none(self):
+    def test_every_chunk_of_a_segment_has_its_source_and_a_cue_has_its_own(self):
+        # A cue carries a source since number 9: the label a front end hands over in place of a block of its
+        # document says which block it stands for. A cue of a reply carries none.
         reading = self.make([{"text": "One. Two.", "source": 7}, {"text": "Three.", "source": "s-3"},
                              {"text": "Table.", "cue": True, "source": 9}, {"text": "Four. Five. Six.", "source": 0},
-                             {"text": "Seven."}])
-        self.assertEqual(reading.chunks, ["One.", "Two.", "Three.", "Table.", "Four.", "Five.", "Six.", "Seven."])
-        self.assertEqual(reading.sources, [7, 7, "s-3", None, 0, 0, 0, None])
+                             {"text": "Code.", "cue": True}, {"text": "Seven."}])
+        self.assertEqual(reading.chunks, ["One.", "Two.", "Three.", "Table.", "Four.", "Five.", "Six.", "Code.", "Seven."])
+        self.assertEqual(reading.sources, [7, 7, "s-3", 9, 0, 0, 0, None, None])
+        self.assertEqual(reading.cues, {3, 7})
 
     def test_a_source_is_a_number_or_a_string_and_nothing_else(self):
         for source, kept in ((12, 12), (-3, -3), (2.5, 2.5), ("a", "a"), ("", ""), (True, None), (False, None),

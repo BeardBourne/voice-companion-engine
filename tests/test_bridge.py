@@ -35,7 +35,7 @@ FINISHED = {"event": "finished"}
 # The hello of this version: what it takes, the normal speed of the setting and the multiple of it (the test's config has
 # neither: the defaults) and the range.
 HELLO = {"event": "hello", "engine": __version__, "protocol": protocol.CONTROL, "commands": list(bridge.COMMANDS),
-         "cues": list(bridge.CUES), "rate": 204, "speed": 1, "rates": [90, 400]}
+         "cues": list(bridge.CUES), "labels": list(bridge.LABELS), "rate": 204, "speed": 1, "rates": [90, 400]}
 
 
 def sentence(number):
@@ -288,6 +288,89 @@ class ReadingTest(BridgeCase):
         self.assertIn("language", event["message"])
 
 
+class LabelTest(BridgeCase):
+    """A block that is for the eyes is handed over as its label, and the voice names it as in a reply."""
+
+    def table(self, identifier=20, name="table"):
+        return {"id": identifier, "label": name}
+
+    def test_a_label_is_said_where_its_block_stands_and_reported_with_its_id(self):
+        front = self.start()
+        front.send({"cmd": "read", "batch": 1, "language": None,
+                    "sentences": [sentence(0), self.table(), sentence(1)]})
+        front.expect(spoke(0), {"event": "sentence", "id": 20}, spoke(1), FINISHED)
+        said = self.spoken()
+        self.assertEqual(len(said), 3, said)
+        self.assertEqual(said[0], TEXTS[0])
+        # the label after a silence, with the hint the first few times; the silence after it leads the next sentence
+        self.assertEqual(said[1], "[[slnc %d]] Table on screen. Pause if you want to look." % bridge.cues.BLOCK_LEAD_MS)
+        self.assertEqual(said[2], "[[slnc %d]] %s" % (bridge.cues.BLOCK_SILENCE_MS, TEXTS[1]))
+        self.assertEqual(front.ends(), 1)
+
+    def test_the_hint_is_offered_with_the_first_label_of_a_reading_and_again_in_the_next_reading(self):
+        front = self.start()
+        front.send({"cmd": "read", "batch": 1, "language": None,
+                    "sentences": [sentence(0), self.table(20), sentence(1)]})
+        front.expect(spoke(0), {"event": "sentence", "id": 20})
+        front.send({"cmd": "append", "batch": 2, "sentences": [self.table(21, "code"), sentence(2)]})
+        front.expect(spoke(1), {"event": "sentence", "id": 21}, spoke(2), FINISHED)
+        labels = [line for line in self.spoken() if "on screen" in line]
+        self.assertEqual(len(labels), 2, labels)
+        self.assertTrue(labels[0].endswith("Table on screen. Pause if you want to look."), labels)
+        self.assertTrue(labels[1].endswith("Code on screen."), labels)  # the same reading: told once
+        front.send({"cmd": "read", "batch": 3, "language": None, "sentences": [sentence(3), self.table(22), sentence(4)]})
+        front.expect(spoke(3), {"event": "sentence", "id": 22}, spoke(4), FINISHED)
+        self.assertTrue(self.spoken()[-2].endswith("Table on screen. Pause if you want to look."), self.spoken())
+
+    def test_the_keys_do_not_stop_at_a_label(self):
+        front = self.start()
+        front.send({"cmd": "read", "batch": 1, "language": None,
+                    "sentences": [sentence(0), self.table(), sentence(1), sentence(2)]})
+        front.expect(spoke(0), {"event": "sentence", "id": 20}, spoke(1))
+        front.send({"cmd": "back"})  # from the sentence after the label to the sentence before it
+        front.expect(spoke(0))
+
+    def test_a_label_in_a_language_that_has_no_words_for_it_is_left_out(self):
+        front = self.start()
+        front.send({"cmd": "read", "batch": 1, "language": "de", "sentences": [
+            {"id": 1, "text": "Guten Tag."}, {"id": 2, "label": "table"}, {"id": 3, "text": "Auf Wiedersehen."}]})
+        front.expect({"event": "sentence", "id": 1}, {"event": "sentence", "id": 3}, FINISHED)
+        said = self.spoken()  # with the name of the German voice before each sentence
+        self.assertEqual([line for line in said if line.endswith(".")], ["Guten Tag.", "Auf Wiedersehen."])
+        self.assertFalse(any("screen" in line or "Tabelle" in line for line in said), said)
+
+    def test_a_label_in_japanese_has_japanese_words(self):
+        front = self.start()
+        front.send({"cmd": "read", "batch": 1, "language": "ja", "sentences": [
+            {"id": 1, "text": "こんにちは。"}, {"id": 2, "label": "table"}, {"id": 3, "text": "さようなら。"}]})
+        front.expect({"event": "sentence", "id": 1}, {"event": "sentence", "id": 2}, {"event": "sentence", "id": 3}, FINISHED)
+        said = [line for line in self.spoken() if "。" in line or "あります" in line]
+        self.assertEqual(len(said), 3, said)
+        self.assertIn("画面に表があります", said[1])
+
+    def test_a_batch_of_labels_alone_is_said_and_ends_the_reading(self):
+        # The controller takes no reading that is cues alone: the label is then said as a sentence, with no
+        # event of its own, and the reading ends as any does.
+        front = self.start()
+        front.send(read(1, 0))
+        front.expect(spoke(0))
+        front.send({"cmd": "append", "batch": 2, "sentences": [self.table()]})
+        front.expect(FINISHED)
+        self.assertEqual(self.spoken(), [TEXTS[0], "Table on screen."])
+
+    def test_a_label_that_is_none_and_one_with_a_text_are_refused(self):
+        front = self.start()
+        for item, word in (({"id": 2, "label": "picture"}, "label"), ({"id": 2, "label": 7}, "label"),
+                           ({"id": 2, "label": "table", "text": "Cells."}, "one of them"),
+                           ({"label": "table"}, "needs an id")):
+            front.send({"cmd": "read", "batch": 1, "language": None, "sentences": [sentence(0), item]})
+            event = front.get()
+            self.assertEqual((event["event"], event["cmd"], event["batch"]), ("error", "read", 1), event)
+            self.assertIn(word, event["message"])
+        front.quiet(0.5)
+        self.assertEqual(self.spoken(), [])  # a read that is refused starts nothing
+
+
 class FastVoiceTest(BridgeCase):
     SLEEP = "0"  # a voice much faster than the bridge looks: about six times a second
 
@@ -370,7 +453,9 @@ class SteeringTest(BridgeCase):
         self.assertEqual(bridge.COMMANDS, ("hello", "read", "append", "pause", "resume", "toggle", "back",
                                            "forward", "rate", "pass", "key", "cue", "state", "stop", "quit"))
         self.assertEqual(bridge.CUES, ("nothing", "end"))  # the sounds a front end may ask for, listed in the hello
-        self.assertEqual(protocol.CONTROL, 8)  # the number of the hello: 7 with one voice at a time, 8 with `cue end`
+        self.assertEqual(bridge.LABELS, ("table", "code", "diagram", "formula"))  # the blocks it names, listed too
+        # the number of the hello: 7 with one voice at a time, 8 with `cue end`, 9 with a label that carries its id
+        self.assertEqual(protocol.CONTROL, 9)
 
     def test_pause_resume_and_toggle_steer_the_voice_and_come_back_as_events(self):
         front = self.start()
@@ -1194,7 +1279,7 @@ class UnitTest(unittest.TestCase):
         unit, events = self.make()
         with mock.patch.object(bridge.prepare, "prepare", side_effect=[RuntimeError("rules"), "Fine."]), \
                 contextlib.redirect_stderr(io.StringIO()):
-            segments = unit._segments([(1, "a"), (2, "b")], "en", "en", {})
+            segments = unit._segments([(1, "a", None), (2, "b", None)], "en", "en", {})
         self.assertEqual(segments, [{"text": "Fine.", "source": 2}])
 
     def test_a_reading_goes_as_a_final_reply_and_only_an_answer_that_took_it_counts(self):

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### A reader front end names a block instead of reading it
+
+- In an agent's reply the voice says "Table on screen." where a table stands and reads none of its cells. The
+  reader app read the cells of every table it met, one cell after another (the owner, 2026-12-14: "not as what I
+  expected"). A sentence of the bridge's `read` and `append` may now be a `label` in place of a `text`: `table`,
+  `code`, `diagram` or `formula`. The voice says the label of that block as it does in a reply, a little quieter,
+  with a silence before and after it, in the language of the reading, and with "Pause if you want to look." the
+  first few times, once in a reading. The `hello` lists the names it takes (`labels`).
+- The label carries its id: `sentence` is written with it when the voice comes to the label, so that the front
+  end can show which block is meant. Previous and Next do not stop at it.
+- The protocol number is 9, it was 8: a cue may carry a `source`, which a controller of number 8 dropped without a
+  word. A cue of a reply carries none, as before.
+
 ### The plugin's copy answers where a plugin and the standalone reader are both installed
 
 - The shared command `~/.voice-companion/bin/vc` chose the standalone reader's copy of the engine whenever it
