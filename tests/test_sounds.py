@@ -338,22 +338,27 @@ class BridgeNothingTest(EndCase):
         self.assertTrue(support.wait_until(lambda: self.heard() == ["nothing"], 10), self.heard())
         front.quiet(0.5)
 
-    def test_a_front_end_that_takes_play_is_asked_first_and_the_sound_comes_when_it_passes(self):
+    def test_a_front_end_that_takes_play_is_asked_by_the_media_key_and_the_sound_comes_when_it_passes(self):
         front = self.start()
         front.send({"cmd": "hello", "client": "test", "keys": ["play"]})
         front.get()
+        # Its own button is not handed back to it (protocol 10): it pressed it, so the sound comes at once.
         front.send({"cmd": "key", "name": "play"})
-        front.expect({"event": "play"})
-        self.assertEqual(self.heard(), [])
-        front.send({"cmd": "pass", "taken": False})  # nothing is selected
         self.assertTrue(support.wait_until(lambda: self.heard() == ["nothing"], 10), self.heard())
-        front.send({"cmd": "key", "name": "play"})
+        front.quiet(0.5)  # no `play`
+        self.control({"cmd": "toggle"})  # the media key asks it first
+        front.expect({"event": "play"})
+        self.assertEqual(self.heard(), ["nothing"])
+        front.send({"cmd": "pass", "taken": False})  # nothing is selected
+        self.assertTrue(support.wait_until(lambda: self.heard() == ["nothing", "nothing"], 10), self.heard())
+        self.control({"cmd": "toggle"})
         front.expect({"event": "play"})
         front.send({"cmd": "pass", "taken": True})  # this time it reads its selection
         front.send(read_batch(1, 0, session="vc-say"))
         front.expect(spoke(0), FINISHED)
         front.quiet(0.6)
-        self.assertEqual(self.heard(), ["nothing"])  # its text has ended, but the bridge does not say so by itself
+        # its text has ended, but the bridge does not say so by itself
+        self.assertEqual(self.heard(), ["nothing", "nothing"])
 
 
 class NoEndTest(EndCase):
