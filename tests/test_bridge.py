@@ -559,6 +559,27 @@ class ParagraphKeysTest(BridgeCase):
         front.quiet(0.6)
 
 
+class TextEndTest(BridgeCase):
+    """A text whose last batch the voice read to its end is `finished`, whatever a key skipped inside it."""
+
+    SLEEP = "2"  # long enough to press a key in a sentence, short enough to reach the end
+
+    def test_next_from_the_first_batch_into_the_second_still_ends_with_one_finished(self):
+        front = self.start()
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0))
+        front.send(append(2, 2))
+        self.assertTrue(support.wait_until(lambda: len(self.statuses()) == 2, 5))
+        now = time.time()
+        self.control({"cmd": "next", "at": now})
+        front.expect(spoke(1))
+        self.control({"cmd": "next", "at": now + 0.5})  # from the last sentence of the first batch into the second
+        front.expect(spoke(2), FINISHED)
+        front.quiet(0.6)
+        self.assertEqual(front.ends(), 1)
+        self.assertEqual(list(self.statuses().values()), ["skipped", "played"])
+
+
 class FastVoiceTest(BridgeCase):
     SLEEP = "0"  # a voice much faster than the bridge looks: about six times a second
 
@@ -1764,10 +1785,14 @@ class UnitTest(unittest.TestCase):
         self.look(unit, {"where": None, "moves": 1, "trail": []}, history=[{"id": "a", "status": "played"}], at=1.5)
         self.assertEqual(events[-1], FINISHED)
 
-    def settled(self, fates, where=None, disabled=False, error=None, ticks=(0.0, 0.2, 0.4), voice=None, asked=True):
-        """What the bridge writes when it looks at moments `ticks` and finds the voice out of its readings."""
+    def settled(self, fates, where=None, disabled=False, error=None, ticks=(0.0, 0.2, 0.4), voice=None, asked=True,
+                last=None):
+        """What the bridge writes when it looks at moments `ticks` and finds the voice out of its readings.
+
+        `last` is the (reading, sentence) told last, when one was."""
         unit, events = self.following()
         unit.ids = ["r%d" % number for number in range(len(fates))]
+        unit.last = last
         history = [{"id": "r%d" % number, "status": fate} for number, fate in enumerate(fates) if fate is not None]
         status = {"where": where, "error": error}
         for tick in ticks:
@@ -1779,6 +1804,21 @@ class UnitTest(unittest.TestCase):
         self.assertEqual(self.settled(["played"], ticks=(0.0, 0.2, 0.4)), [FINISHED])
         self.assertEqual(self.settled(["played", "played"]), [FINISHED])
         self.assertEqual(self.settled([None]), [FINISHED])  # a reading the history has dropped is long since read
+
+    def test_a_text_whose_last_batch_was_read_to_its_end_is_finished_whatever_a_key_skipped_on_the_way(self):
+        # Next pressed from one batch into the next leaves the earlier one skipped, or interrupted by a replay.
+        for fates in (["skipped", "played"], ["interrupted", "played"], ["skipped", "dropped", "played"]):
+            last = ("r%d" % (len(fates) - 1), 7)  # the last sentence told was in the last batch
+            self.assertEqual(self.settled(fates, last=last), [FINISHED], fates)
+            self.assertEqual(self.settled(fates, last=last, where=self.where(1, reading="other")), [FINISHED], fates)
+        # The voice came back into an earlier batch after the end, and the text was left there: a stop, as before.
+        self.assertEqual(self.settled(["interrupted", "played"], last=("r0", 3)), [stopped("interrupted")])
+        self.assertEqual(self.settled(["skipped", "played"]), [stopped("interrupted")])  # nothing told: as before
+        # A batch that failed is a failure, whatever came after it; and the switch is the reason when it is off.
+        events = self.settled(["failed", "played"], last=("r1", 7), ticks=(0.0,))
+        self.assertEqual([event["event"] for event in events], ["error", "stopped"])
+        self.assertEqual(self.settled(["skipped", "interrupted"], last=("r1", 7), disabled=True, ticks=(0.0,)),
+                         [stopped("off")])
 
     def test_the_end_of_a_reading_asks_the_controller_for_no_sound(self):
         # Only the front end knows that its text has ended: it sends a new read right after `finished` when it goes on.

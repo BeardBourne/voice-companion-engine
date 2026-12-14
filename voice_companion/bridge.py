@@ -897,7 +897,7 @@ class Bridge:
         if any(fate in ("queued", "playing", "replaying") for fate in fates):
             self.gone_since = None
             return  # it waits its turn, or something else is being heard over it
-        played = all(fate == "played" for fate in fates)
+        played = all(fate == "played" for fate in fates) or self._read_to_its_end(fates)
         if not played:
             if state.is_disabled():
                 return self._finish("stopped", "off")
@@ -916,6 +916,17 @@ class Bridge:
             # No sound for the end: the front end may send a new read at once, and only it knows that its text
             # has ended. It asks for the sound with `cue`.
             self._finish("finished") if played else self._finish("stopped", "interrupted")
+
+    def _read_to_its_end(self, fates):
+        """True when the voice read the last batch to its end, and was last in it: the text is `finished`.
+
+        A key that moved inside the text leaves an earlier batch skipped or interrupted, and that does not
+        make the end of the whole text a stop: a listener who pressed Next once in a long page still gets
+        the sound of the end. A batch that failed does, and so does a text that the voice came back into
+        after its last batch had been read (a key after the end) and that was then left before its end:
+        its last batch was played, but the last sentence told is in another batch."""
+        return (fates[-1] == "played" and "failed" not in fates
+                and self.last is not None and self.last[0] == self.ids[-1])
 
     def _voice_elsewhere(self):
         """True when the listener's own action took the voice for the controller of another session (see
