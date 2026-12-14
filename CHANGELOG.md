@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### What a newcomer meets on Linux
+
+A stranger installed the plugin on a plain Ubuntu, following only the README, and wrote down where they tripped.
+
+- A voice setup checks that sound can be played before it downloads anything. Where it cannot, it says so,
+  names the package that brings a sound player, and downloads nothing. A try that failed keeps what it had
+  downloaded, so the next one fetches nothing again. The progress of a download names its voice.
+- `vc say`, `vc test` and `vc doctor` say so when nothing can be read: no voice installed, or no sound output.
+  `vc doctor` shows a speech that failed as a problem. The last error shows its date and goes with the next
+  reading that plays. The engine's log says "no sound output" in words.
+- Where `vc` is on no PATH, a message that names a `vc` command gives its full path.
+- `./install.sh --uninstall` stops everything that runs when no plugin copy is left; `vc helpers stop` names
+  what it stopped.
+- `vc help` on Linux lists the speech engines of Linux and none of the Mac's commands.
+- pip's cache stays in the engine's own folder and goes when a setup has finished.
+- `vc doctor` says which version is the engine copy's and which the plugin's.
+- `vc setup reader` says that the reader app is not public yet, and prints no address.
+- `pw-play` is called with the arguments its current version takes (not yet tried against a running PipeWire).
+- The README says that Linux needs a speech engine, which route a Linux person takes, and the sizes the setups
+  themselves print.
+
 ### The keys of a reader app do what its notes promise
 
 - Play from the app. A reader app decides what its own Play does: while a reading of the voice sounds or is
