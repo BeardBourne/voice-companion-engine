@@ -67,21 +67,24 @@ KOKORO_WPM = 175.0
 # the ones the installer pins, so a voice costs one download and no surprise.
 # Alba is a Scottish speaker, Cori an English one (Cori Samuel, a LibriVox
 # reader): two British voices that differ a little, for the voice of all and
-# the voice of other sessions. Davefx and Claude are the Spanish voices: Claude
-# (es-MX, Apache-2.0, high quality) reads a Spanish text by default, and Davefx
-# (es-ES, CC0) is the second.
+# the voice of other sessions; Alba reads an English text by default. Davefx and
+# Claude are the Spanish voices: Claude (es-MX, Apache-2.0, high quality) reads a
+# Spanish text by default, and Davefx (es-ES, CC0) is the second.
 PIPER_LANGUAGES = {
-    "en_US-lessac-medium": "en-US",
     "en_GB-alba-medium": "en-GB",
     "en_GB-cori-medium": "en-GB",
     "es_ES-davefx-medium": "es-ES",
     "es_MX-claude-high": "es-MX",
 }
-PIPER_NAMES = {"en_US-lessac-medium": "Lessac", "en_GB-alba-medium": "Alba", "en_GB-cori-medium": "Cori",
+PIPER_NAMES = {"en_GB-alba-medium": "Alba", "en_GB-cori-medium": "Cori",
                "es_ES-davefx-medium": "Davefx", "es_MX-claude-high": "Claude"}
-PIPER_VOICES = ("en_US-lessac-medium", "en_GB-alba-medium", "en_GB-cori-medium", "es_ES-davefx-medium",
-                "es_MX-claude-high")
-PIPER_DEFAULTS = {"en": "en_US-lessac-medium", "es": "es_MX-claude-high"}
+PIPER_VOICES = ("en_GB-alba-medium", "en_GB-cori-medium", "es_ES-davefx-medium", "es_MX-claude-high")
+PIPER_DEFAULTS = {"en": "en_GB-alba-medium", "es": "es_MX-claude-high"}
+# The voices this copy offered once and offers no more, with their name and
+# language. Such a voice is not listed, not downloaded and no language's default;
+# where its files are still on the machine and it was chosen by name, it reads on.
+# Lessac's recordings are licensed for research only.
+PIPER_RETIRED = {"en_US-lessac-medium": ("Lessac", "en-US")}
 # Words per minute at length_scale 1.0; the `rate` setting is in words per minute.
 PIPER_WPM = 200.0
 
@@ -237,6 +240,10 @@ def find(voice):
         return None
     if name == "kokoro" and voice_id in KOKORO_VOICES:
         return _kokoro_voice(voice_id)
+    if name == "piper" and voice_id in PIPER_RETIRED and downloaded(voice):
+        voice_name, language = PIPER_RETIRED[voice_id]
+        return {"id": "piper:" + voice_id, "name": voice_name, "language": language, "gender": "female",
+                "spoken": True}
     for row in voices(name):
         if row["id"] == "%s:%s" % (name, voice_id):
             return row

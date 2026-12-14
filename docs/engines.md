@@ -18,13 +18,13 @@ Three engines are included:
 ## Using an engine
 
 ```text
-vc setup piper                  install it (downloads about 435 MB, takes about 0.7 GB,
-                                5 voices); again later, add the voices a newer copy
+vc setup piper                  install it (downloads about 372 MB, takes about 0.6 GB,
+                                4 voices); again later, add the voices a newer copy
                                 offers, and nothing else
 vc setup kokoro                 install it (downloads about 510 MB, takes about 1 GB)
 vc setup espeak                 use the espeak-ng program already installed
 vc voice piper                  list its voices
-vc voice piper:en_US-lessac-medium   choose one
+vc voice piper:en_GB-cori-medium  choose one
 vc config voice.es piper:NAME   or one for a single language
 vc voice auto                   the best installed engine again (the Mac's voices on macOS)
 vc setup piper --remove         delete it
@@ -180,15 +180,19 @@ recordings of the voices that come with macOS.
 
 ## Languages
 
-Piper offers five voices in this copy: Lessac (American), Alba (a
-Scottish speaker) and Cori (an English one), a pair of British voices that
+Piper offers four voices in this copy: Alba (a Scottish speaker, the voice
+an English text gets) and Cori (an English one), a pair of British voices that
 differ a little, for the voice of all and the voice of other sessions, and two
 Spanish voices, Claude (es-MX and high quality, the voice a Spanish text gets)
 and Davefx (es-ES). Each
 has its own license, named in its MODEL_CARD: Alba's recordings are the Alba
 speech corpus of the University of Edinburgh, and Cori's are those of Cori
 Samuel, a LibriVox reader, in NVIDIA's Hi-Fi TTS dataset, both CC BY 4.0;
-Davefx is CC0 and Claude Apache-2.0. Its
+Davefx is CC0 and Claude Apache-2.0. Lessac, the American voice
+of earlier copies, is offered no more: its recordings, Lessac Technologies' data
+for the Blizzard Challenge 2013, are licensed for research only. Where its files
+are still on the machine and it was chosen by name, it reads on; setting Piper up
+again neither downloads it nor takes it away. Piper's
 own catalogue has many more voices. One is added to `piper-files.json`, the
 voice table and the gains of `piper_engine.py`, measured with
 `scripts/dev/piper_level.py`; an engine installed before then gets it with

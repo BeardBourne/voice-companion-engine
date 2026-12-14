@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Lessac is offered no more
+
+Lessac's recordings, Lessac Technologies' data for the Blizzard Challenge 2013, are licensed under its Research
+Licence Agreement, which allows research use only and rules out any commercial use.
+
+- `vc setup piper` downloads four voices, about 372 MB instead of 435 MB, and Piper takes about 0.6 GB of disk
+  instead of 0.7 GB. `vc voice piper` lists Alba, Cori, Claude and Davefx.
+- Alba reads an English text when Piper chooses the voice; it was Lessac.
+- Where Lessac's files are already on the machine and it was chosen by name, it reads on as before. Where its
+  files are not there, it is like any voice that cannot speak: the automatic choice reads instead.
+- Nothing deletes Lessac's files. Setting Piper up again with `--force` moves every voice file the new copy does
+  not pin into it, so no voice is taken away.
+
 ### What a newcomer meets on Linux
 
 A stranger installed the plugin on a plain Ubuntu, following only the README, and wrote down where they tripped.

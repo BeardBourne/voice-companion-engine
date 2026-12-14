@@ -13,7 +13,7 @@ under full scale.
 Usage, with the Python of the installed engine, which has Piper:
 
     ~/.voice-companion/engines/piper/venv/bin/python -I scripts/dev/piper_level.py \\
-        ~/.voice-companion/engines/piper/voices en_US-lessac-medium en_GB-alba-medium
+        ~/.voice-companion/engines/piper/voices en_GB-alba-medium en_GB-cori-medium
 
 Measured on 2026-12-11: Lessac -19.8 dBFS (peak -2.8), Alba -25.1 (peak -5.5),
 Cori -22.8 (peak -4.8).

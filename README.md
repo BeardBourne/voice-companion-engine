@@ -110,14 +110,14 @@ with the other system voices.
 ### Speech engines (needed on Linux, optional on a Mac)
 
 ```sh
-vc setup piper        # neural, fast; 5 voices; downloads about 435 MB
+vc setup piper        # neural, fast; 4 voices; downloads about 372 MB
 vc setup kokoro       # neural, larger; 54 voices; downloads about 510 MB
 vc setup espeak       # robotic; no download; needs the espeak-ng program
 ```
 
 Each setup says what it downloads, from where and how big it is, before it starts;
 the figures above are the ones it prints, and they differ by a few MB with the
-machine. Piper takes about 0.7 GB of disk and Kokoro about 1 GB; eSpeak NG takes only
+machine. Piper takes about 0.6 GB of disk and Kokoro about 1 GB; eSpeak NG takes only
 the few MB its package needs. Everything goes into `~/.voice-companion`, and
 `vc setup <engine> --remove` deletes it again. A setup that fails keeps what it had
 downloaded, so the next try does not fetch it again.
@@ -134,9 +134,8 @@ x86_64 or arm64 with glibc 2.28 or newer. While it speaks it holds about
 750 MB of memory, and it leaves after 15 idle minutes. It reads English,
 Spanish, French, Italian, Portuguese and Hindi here.
 
-[Piper](https://github.com/OHF-Voice/piper1-gpl) is the lighter neural voice: five
-voices (Lessac, American English; Alba, Scottish; Cori, English; Claude and Davefx,
-Spanish), fast enough to keep up with the reading on a modest machine. It is the
+[Piper](https://github.com/OHF-Voice/piper1-gpl) is the lighter neural voice: four
+voices (Alba, Scottish; Cori, English; Claude and Davefx, Spanish), fast enough to keep up with the reading on a modest machine. It is the
 first engine `auto` picks on Linux. eSpeak NG is the smallest of all and needs only
 its program; it speaks every language, robotically.
 [docs/engines.md](docs/engines.md) says what is installed and how it works.

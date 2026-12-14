@@ -651,11 +651,11 @@ class LongPathTest(unittest.TestCase):
 
 class NewEngineTableTest(unittest.TestCase):
     def test_piper_voices_and_default(self):
-        self.assertEqual(engines.default_voice("piper", "en"), "piper:en_US-lessac-medium")
-        self.assertEqual(engines.label("piper:en_US-lessac-medium"), "Piper Lessac (en-US)")
+        self.assertEqual(engines.default_voice("piper", "en"), "piper:en_GB-alba-medium")
+        self.assertEqual(engines.label("piper:en_GB-alba-medium"), "Piper Alba (en-GB)")
         self.assertEqual(engines.language_of("piper:en_GB-alba-medium"), "en-GB")
         self.assertEqual(engines.label("piper:en_GB-cori-medium"), "Piper Cori (en-GB)")
-        self.assertEqual({row["language"] for row in engines.voices("piper", "en")}, {"en-US", "en-GB"})
+        self.assertEqual({row["language"] for row in engines.voices("piper", "en")}, {"en-GB"})
         self.assertEqual(engines.default_voice("piper", "es"), "piper:es_MX-claude-high")
         self.assertEqual(engines.label("piper:es_ES-davefx-medium"), "Piper Davefx (es-ES)")
         self.assertEqual({row["language"] for row in engines.voices("piper", "es")}, {"es-ES", "es-MX"})
@@ -755,6 +755,41 @@ class PlatformSupportTest(unittest.TestCase):
         self.assertIn("Linux", str(raised.exception))
 
 
+class PiperVoiceOfferedNoMoreTest(unittest.TestCase):
+    """Lessac's recordings are licensed for research only: it is not offered, but where it was kept it reads on."""
+
+    LESSAC = "piper:en_US-lessac-medium"
+
+    def test_it_is_neither_listed_nor_downloaded_nor_a_default(self):
+        self.assertNotIn(self.LESSAC, [row["id"] for row in engines.voices("piper")])
+        self.assertNotIn("en_US-lessac-medium", engines.PIPER_DEFAULTS.values())
+        self.assertEqual([path for path in install.piper_files()["files"] if "lessac" in path], [])
+
+    def test_where_its_files_are_it_reads_on_when_chosen(self):
+        with mock.patch.object(engines, "downloaded", return_value=False):
+            self.assertIsNone(engines.find(self.LESSAC))
+        with mock.patch.object(engines, "downloaded", return_value=True), \
+                mock.patch.object(engines, "installed", return_value=True):
+            self.assertEqual(engines.label(self.LESSAC), "Piper Lessac (en-US)")
+            self.assertTrue(engines.usable(self.LESSAC))
+
+    def test_setting_piper_up_again_keeps_a_voice_it_does_not_pin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            kept, home = os.path.join(tmp, "piper.before"), os.path.join(tmp, "piper")
+            for folder, name, text in ((kept, "en_US-lessac-medium.onnx", "old"),
+                                       (kept, "en_GB-alba-medium.onnx", "old"),
+                                       (home, "en_GB-alba-medium.onnx", "new")):
+                os.makedirs(os.path.join(folder, "voices"), exist_ok=True)
+                with open(os.path.join(folder, "voices", name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            install._keep_voices(kept, home)
+            self.assertEqual(sorted(os.listdir(os.path.join(home, "voices"))),
+                             ["en_GB-alba-medium.onnx", "en_US-lessac-medium.onnx"])
+            with open(os.path.join(home, "voices", "en_GB-alba-medium.onnx"), encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "new")
+            install._keep_voices(os.path.join(tmp, "none"), home)  # no engine before: nothing to keep
+
+
 class PiperFilesTest(unittest.TestCase):
     def test_every_voice_has_a_pinned_model_and_config(self):
         files = install.piper_files()
@@ -772,11 +807,11 @@ class PiperFilesTest(unittest.TestCase):
             plan = install.piper_plan()
         self.assertEqual(len(plan), 3)
         self.assertIn("Python", plan[0][0])
-        self.assertIn("5 voices", plan[2][0])
+        self.assertIn("4 voices", plan[2][0])
 
     def test_every_voice_has_a_measured_gain(self):
         from voice_companion.engines import piper_engine
-        self.assertEqual(set(piper_engine.VOICE_GAIN_DB), set(engines.PIPER_VOICES))
+        self.assertEqual(set(piper_engine.VOICE_GAIN_DB), set(engines.PIPER_VOICES) | set(engines.PIPER_RETIRED))
         self.assertEqual(piper_engine.VOICE_GAIN_DB["en_GB-cori-medium"], 3.5)
         self.assertEqual(piper_engine.VOICE_GAIN_DB["es_ES-davefx-medium"], -3.0)
         self.assertEqual(piper_engine.VOICE_GAIN_DB["es_MX-claude-high"], 0.0)
@@ -893,7 +928,7 @@ class LinuxVoiceTest(unittest.TestCase):
         from voice_companion import voices
 
         def default_voice(name, language="en"):
-            return {"piper": "piper:en_US-lessac-medium", "kokoro": "kokoro:bf_emma",
+            return {"piper": "piper:en_GB-alba-medium", "kokoro": "kokoro:bf_emma",
                     "espeak": "espeak:en-us"}.get(name)
 
         with mock.patch.object(voices.sys, "platform", "linux"), \
@@ -904,7 +939,7 @@ class LinuxVoiceTest(unittest.TestCase):
             return voices.resolve_voice("auto", "en")
 
     def test_auto_picks_the_first_installed_engine(self):
-        self.assertEqual(self._resolve({"piper", "espeak"}), "piper:en_US-lessac-medium")
+        self.assertEqual(self._resolve({"piper", "espeak"}), "piper:en_GB-alba-medium")
         self.assertEqual(self._resolve({"kokoro"}), "kokoro:bf_emma")
 
     def test_with_no_engine_the_failure_names_espeak(self):
@@ -994,7 +1029,7 @@ class PiperBackendTest(unittest.TestCase):
                 sound = backend.synthesize("Hello.", "en_US-lessac-medium", 0.98, "en-US")
             self.assertEqual(sound, b"\x00" * 8)
             fake_piper.SynthesisConfig.assert_called_once_with(length_scale=0.98, normalize_audio=False)
-            self.assertEqual(fake_numpy.multiply.call_args[0][1], 1.0)  # Lessac's measured gain
+            self.assertEqual(fake_numpy.multiply.call_args[0][1], 1.0)  # Lessac's measured gain: kept, it reads on
 
 
 class PipePlayerTest(unittest.TestCase):
