@@ -151,9 +151,12 @@ print(voice_companion.__version__)
     note "To type just vc, add this line to your shell profile; this script leaves your PATH alone:"
     note "  export PATH=\"$VC_HOME/bin:\$PATH\""
     if [ "$OS" = Darwin ]; then
-        note "Siri voices and the media keys: vc setup. A neural voice: vc setup kokoro."
+        note "Siri voices and the media keys: $VC_HOME/bin/vc setup. A neural voice: $VC_HOME/bin/vc setup kokoro."
     else
-        note "A voice: vc setup piper (neural), vc setup kokoro (neural), or vc setup espeak (robotic)."
+        note "Nothing is heard until a voice is installed. Choose one:"
+        note "  $VC_HOME/bin/vc setup piper     (neural, fast)"
+        note "  $VC_HOME/bin/vc setup kokoro    (neural, larger)"
+        note "  $VC_HOME/bin/vc setup espeak    (small, robotic; needs the espeak-ng program)"
     fi
     note "To remove it again: ./install.sh --uninstall"
 }
@@ -168,9 +171,14 @@ uninstall() {
     esac
     plugin=$(plugin_folder)
 
-    # What runs this copy stops, so nothing is left running from files that go.
-    vc helpers stop --root "$ENGINE" >/dev/null 2>&1 || true
-    if [ -z "$plugin" ]; then
+    # What runs stops, so nothing is left running from files that go. While a plugin's copy is there, only what
+    # runs this copy stops. With none, everything that runs stops, whichever copy started it: a plugin that was
+    # removed first leaves its controllers and a voice server behind, and once the folder is gone nothing can
+    # reach them any more.
+    if [ -n "$plugin" ]; then
+        vc helpers stop --root "$ENGINE" >/dev/null 2>&1 || true
+    else
+        vc helpers stop || true
         vc setup quick-action --remove >/dev/null 2>&1 || true
     fi
     rm -rf "$ENGINE" "$ENGINE.new" "$ENGINE.old"

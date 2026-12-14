@@ -103,7 +103,7 @@ class InstallTest(InstallCase):
                              text=True, timeout=60).stdout
         engine = os.path.join(self.home, "engine")
         self.assertIn("the shared `vc` command runs: " + engine, out)
-        self.assertIn("this copy: version", out)
+        self.assertIn("engine copy: version", out)
 
     @unittest.skipUnless(sys.platform == "darwin", "the Quick Action is macOS-only")
     def test_it_offers_the_quick_action_and_says_how_to_give_it_a_key(self):
@@ -198,6 +198,57 @@ class UninstallTest(InstallCase):
         control = subprocess.run(support.python("import os\nfrom voice_companion import client\nprint(client.live_sessions())"),
                                  env=self.env, capture_output=True, text=True, timeout=30)
         self.assertEqual(control.stdout.strip(), "[]")
+
+    def start_elsewhere(self):
+        """A playback controller and a voice server that code other than the installed copy started, as a plugin's
+        copy of the engine does. Return their process ids."""
+        self.env["VC_FAKE_ENGINE"] = "1"
+        said = subprocess.run([sys.executable, os.path.join(ROOT, "voice_companion", "cli.py"), "say", "Left running."],
+                              env=self.env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(said.returncode, 0, said.stdout + said.stderr)
+        started = subprocess.run(support.python(
+            "from voice_companion import engines",
+            "assert engines.start_server('fake')",
+            "print(engines.request('fake', {'cmd': 'status'})['pid'])"), env=self.env, capture_output=True, text=True,
+            timeout=60)
+        self.assertEqual(started.returncode, 0, started.stderr)
+        pids = (int(support.read(os.path.join(self.home, "control", "vc-say.pid"))), int(started.stdout))
+        self.assertTrue(all(self.alive(pid) for pid in pids))
+        return pids
+
+    @staticmethod
+    def alive(pid):
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return False
+        return True
+
+    def test_what_a_plugin_that_went_first_left_running_stops_too_and_is_named(self):
+        # The plugin's folder is gone, and with it the record of whose helpers these are: the controller and the voice
+        # server it started run code of a copy that no longer exists, so a stop of this copy's own helpers misses them.
+        self.speaks = True
+        self.assertEqual(self.script("--no-quick-action").returncode, 0)
+        support.write_config(self.dir)
+        pids = self.start_elsewhere()
+        done = self.script("--uninstall")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("Stopped 1 playback controller and the Fake voice server.", done.stdout)
+        self.assertTrue(support.wait_until(lambda: not any(self.alive(pid) for pid in pids), timeout=15),
+                        "something of Voice Companion still runs after the uninstall")
+        self.assertFalse(os.path.exists(self.home))
+
+    def test_while_a_plugin_is_installed_only_what_runs_this_copy_stops(self):
+        self.speaks = True
+        self.assertEqual(self.script("--no-quick-action").returncode, 0)
+        support.write_config(self.dir)
+        self.plugin()
+        pids = self.start_elsewhere()
+        done = self.script("--uninstall")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertNotIn("Stopped", done.stdout)
+        self.assertTrue(all(self.alive(pid) for pid in pids), "the plugin's helpers were left alone")
+        self.addCleanup(lambda: [os.kill(pid, 15) for pid in pids if self.alive(pid)])
 
     def test_keep_data_keeps_the_settings_and_the_downloads_and_nothing_else(self):
         self.assertEqual(self.script("--quick-action").returncode, 0)

@@ -1193,11 +1193,13 @@ class SetupReaderTest(unittest.TestCase):
         self.script_status = -9  # a signal ended it
         self.assertEqual(self.setup(), (1, ""))
 
-    def test_a_clone_that_fails_says_in_one_sentence_that_access_is_needed_and_installs_nothing(self):
-        sentence = ("The reader app could not be fetched: access to its repository, "
-                    "https://github.com/BeardBourne/voice-companion-desktop-app, is needed.\n")
+    def test_a_clone_that_fails_says_plainly_that_the_app_is_not_public_yet_and_installs_nothing(self):
+        # The repository is not public: its address would lead a stranger to a page that is not there.
+        sentence = ("The reader app could not be fetched. It is not public yet, so only people the developer has "
+                    "given access to can install it. Nothing was changed.\n")
         self.clone_status = 128
         self.assertEqual(self.setup(), (1, sentence))
+        self.assertNotIn("github.com", sentence)
         self.assertEqual([argv[0] for argv, _ in self.calls], ["git"])
         self.clone_status, self.has_script = 0, False  # a clone with no install.sh in it is no better
         self.assertEqual(self.setup(), (1, sentence))
@@ -1217,8 +1219,9 @@ class SetupReaderTest(unittest.TestCase):
     def test_a_dry_run_changes_nothing_and_the_options_it_does_not_take_are_refused(self):
         status, printed = self.setup(dry_run=True, no_launch=True)
         self.assertEqual(status, 0)
-        self.assertEqual(printed, "Would fetch https://github.com/BeardBourne/voice-companion-desktop-app into %s "
+        self.assertEqual(printed, "Would fetch the reader app into %s "
                                   "and run: sh install.sh --yes --no-launch\n" % self.folder)
+        self.assertNotIn("github.com", printed)
         self.assertFalse(os.path.exists(self.home))
         for fields in ({"remove": True}, {"force": True}):
             self.assertEqual(self.setup(**fields)[0], 1)  # it installs: --remove must not install
