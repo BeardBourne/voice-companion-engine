@@ -890,6 +890,74 @@ class PlayKeyTest(BridgeCase):
         self.assertEqual(front.finish(), 0)
         self.assertEqual(self.readers(), [])
 
+    def test_a_key_play_with_nothing_to_continue_reads_the_announced_reply_and_asks_no_front_end(self):
+        front = self.start()
+        front.send({"cmd": "hello", "client": "test", "keys": ["play"]})
+        front.get()
+        self.idle_controller_with_a_ping()
+        front.send({"cmd": "key", "name": "play"})  # the front end pressed it: it is not asked back
+        self.wait_spoken("The whole reply.")
+        front.quiet(0.5)
+
+
+class PlayFromTheFrontEndTest(BridgeCase):
+    """A Play a front end sends (`key` play, its own `toggle` and `resume`) is never handed back to a front end."""
+
+    SLEEP = "30"  # a sentence lasts until a key moves the voice
+
+    def listening(self):
+        front = self.start()
+        front.send({"cmd": "hello", "client": "test", "keys": ["play"]})
+        front.get()
+        return front
+
+    def paused(self):
+        return support.wait_until(lambda: self.control({"cmd": "status"})["paused"], 5)
+
+    def playing(self):
+        return support.wait_until(lambda: self.control({"cmd": "status"})["playing"], 5)
+
+    def test_a_key_play_while_another_reading_sounds_pauses_it_and_the_front_end_is_not_asked(self):
+        front = self.listening()
+        self.first_reading_of_another_front_end(SESSION, "reply", "A reply of an agent. It goes on.",
+                                                first="A reply of an agent.")
+        front.send({"cmd": "key", "name": "play"})  # whatever is selected, the press is the voice's
+        self.assertTrue(self.paused())
+        front.quiet(0.6)  # no `play`: it was asked back and read its selection in place of the reply
+        front.send({"cmd": "key", "name": "play"})
+        self.assertTrue(self.playing())
+        front.quiet(0.6)
+        self.control({"cmd": "toggle"})  # the media key asks the front end first, as before
+        front.expect({"event": "play"})
+
+    def test_a_key_play_of_one_front_end_is_not_handed_to_another_that_takes_the_key(self):
+        other = self.listening()
+        front = self.start()
+        self.first_reading_of_another_front_end(SESSION, "reply", "A reply of an agent. It goes on.",
+                                                first="A reply of an agent.")
+        front.send({"cmd": "key", "name": "play"})
+        self.assertTrue(self.paused())
+        other.quiet(0.6)
+        front.quiet(0.1)
+
+    def test_play_on_its_own_reading_pauses_and_continues_it_and_the_media_key_still_asks(self):
+        front = self.listening()
+        front.send(read(1, 0, 1, 2))
+        front.expect(spoke(0))
+        front.send({"cmd": "key", "name": "play"})
+        front.expect({"event": "paused"})  # and no `play` before it
+        front.send({"cmd": "key", "name": "play"})
+        front.expect({"event": "resumed"})
+        front.send({"cmd": "toggle"})  # its own steering is not asked back either
+        front.expect({"event": "paused"})
+        front.send({"cmd": "resume"})
+        front.expect({"event": "resumed"})
+        self.control({"cmd": "toggle"})  # the media key: the front end is asked, and with nothing selected it passes
+        front.expect({"event": "play"})
+        front.send({"cmd": "pass", "taken": False})
+        front.expect({"event": "paused"})
+        front.quiet(0.5)
+
 
 class FocusTest(BridgeCase):
     """A front end that names its own session reads there, and the takeover is not announced."""
@@ -1339,7 +1407,8 @@ class UnitTest(unittest.TestCase):
             stack.enter_context(mock.patch.object(bridge.client, "command", side_effect=command))
             for name in ("play", "previous", "next", "stop"):
                 self.handle(unit, {"cmd": "key", "name": name})
-        self.assertEqual(sent, [("s-one", "toggle", []), ("s-one", "previous", ["at"]), ("s-one", "next", ["at"]),
+        # Play says that no front end that takes the key is to be asked: this one pressed it (Controller._play_unasked).
+        self.assertEqual(sent, [("s-one", "toggle", ["ask"]), ("s-one", "previous", ["at"]), ("s-one", "next", ["at"]),
                                 ("s-one", "interrupt", [])])
         self.assertEqual(events, [])
 

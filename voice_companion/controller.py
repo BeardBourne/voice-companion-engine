@@ -2352,6 +2352,17 @@ class Controller:
             return self.status()
         return self._play_default(command)
 
+    def _play_unasked(self, command):
+        """A Play a reader front end pressed itself (`ask` false): no reader front end is asked about it.
+
+        That front end decided that the press is the voice's before it sent it (the bridge's `key`
+        play, and its own `toggle` and `resume`): asked back, it would read its selection in place of
+        what sounds. So Play does at once what it does without a reader's answer. A Play that waited
+        for a reader's answer is over: this press is the newer one."""
+        self.play_ask = None
+        state.log("PLAY from a reader front end: no reader is asked")
+        return self._play_default(command)
+
     def _play_default(self, command):
         """Play without a reader's answer: pause, continue, or read the reply the last ping announced.
 
@@ -3169,10 +3180,10 @@ class Controller:
             return self.enqueue(payload)
         if command == "pause":
             return self.pause()
-        if command == "resume":
-            return self._play_with_reader("resume")
-        if command == "toggle":
-            return self._play_with_reader("toggle")
+        if command in ("resume", "toggle"):
+            if payload.get("ask") is False:
+                return self._play_unasked(command)
+            return self._play_with_reader(command)
         if command == "passed":
             return self.key_passed(payload.get("key"), payload.get("taken") is True)
         if command == "interrupt":

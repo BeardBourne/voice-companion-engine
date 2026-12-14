@@ -605,11 +605,13 @@ class Bridge:
     def pause(self, command):
         self._steer("pause")
 
+    # Play from the front end is never handed back to a front end that takes the key (`ask` false): it
+    # decided that the press is the voice's before it sent it (see Controller._play_unasked).
     def resume(self, command):
-        self._steer("resume")
+        self._steer("resume", ask=False)
 
     def toggle(self, command):
-        self._steer("toggle")
+        self._steer("toggle", ask=False)
 
     def back(self, command):
         """A sentence back, as the key goes, but never into a reading that is not this bridge's."""
@@ -672,9 +674,11 @@ class Bridge:
         It goes where the media keys go, and where `vc play`, `vc previous`, `vc next` and `vc stop`
         go (sounding.key_session), so it steers an agent's reply as well as a reading of this bridge.
         What follows comes from the looks, as for any key: `sentence`, `paused`, `resumed`, an end.
-        Play and Next have something to do when nothing sounds (a selection or a reply to read,
-        where things stand to say, or the sound for nothing), so they get a controller when none
-        runs. Stop and Previous have nothing to do then.
+        Play and Next have something to do when nothing sounds (a reply to read, where things stand
+        to say, or the sound for nothing), so they get a controller when none runs. Stop and
+        Previous have nothing to do then. Play is never handed back to a front end that takes the
+        key (`ask` false), this one or another: the front end that pressed it decided that the
+        press is the voice's, and one asked back would read its selection in place of what sounds.
         """
         name = command.get("name")
         if not isinstance(name, str) or name not in KEYS:
@@ -685,6 +689,8 @@ class Bridge:
         if session is None:
             return
         fields = {"at": time.time()} if name in ("previous", "next") else {}
+        if name == "play":
+            fields["ask"] = False
         try:
             answer = client.command(session, KEYS[name], **fields)
         except (OSError, ValueError):
