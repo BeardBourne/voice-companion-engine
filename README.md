@@ -6,8 +6,9 @@ It also reads from a terminal, and it is the speech engine that the coding-agent
 front ends build on.
 
 It is free, has no time limit, and runs entirely on your machine. On macOS the
-speech comes from the voices macOS already has, including Siri voices; on Linux,
-from a speech engine you install once, Piper, eSpeak NG or Kokoro. A small set of fixed
+speech comes from the voices macOS already has, including Siri voices. Linux has no
+voice built in: you install one speech engine once (Piper, Kokoro or eSpeak NG), and
+nothing is heard until you do. A small set of fixed
 rules turns code, tables, paths and links into something worth hearing; no model
 is asked and nothing is sent anywhere. There is no account, no server and no API
 key.
@@ -33,7 +34,8 @@ spoken    The fix is in this. It took 350 milliseconds, down from 1.2 seconds.
   sounds waits for its end or for your pause, and what you start yourself takes the voice.
   Three short sounds say that something waits, that a text has ended (a reader app asks
   for that one), and that there is nothing to read.
-- An optional neural voice, Kokoro, that runs on your Mac or on your Linux machine.
+- Neural voices, Piper and Kokoro, that run on your own machine. On Linux they, or eSpeak NG,
+  are the voices.
 - A speak tool, `vc mcp`, that an agent calls when it is asked to, as the plugin's
   Brief mode does. The same server has an unlock tool for a front end that holds an
   agent's tools until you confirm a request, as the plugin's Confirm does.
@@ -47,7 +49,17 @@ It carries its own copy of this engine, and the two can share a machine.
 
 ## Install
 
-Download this repository or clone it, open Terminal in its folder and run:
+There are two ways to get this engine. Use one of them.
+
+- **With a coding agent's plugin.** [voice-companion-for-agents](https://github.com/BeardBourne/voice-companion-for-agents)
+  carries a copy of this engine, so installing the plugin is enough and you do not
+  need `install.sh`. In a session of the agent, type `/vc setup piper` (see
+  "Speech engines" below). In a terminal, run the plugin's own launcher:
+  `~/.claude/plugins/cache/voice-companion/voice-companion/VERSION/bin/vc setup piper`,
+  where VERSION is the folder of the installed version. Once a session has started,
+  the same command is `~/.voice-companion/bin/vc setup piper`.
+- **On its own.** Download this repository or clone it, open a terminal in its
+  folder and run:
 
 ```sh
 ./install.sh
@@ -69,11 +81,14 @@ Run `./install.sh` again after you download a newer version. Your settings stay.
 - **macOS**: speech uses the `say` command and AVFoundation. Python 3.8 or
   newer; the one in the Xcode Command Line Tools is enough (install those
   with `xcode-select --install`).
-- **Linux**: there is no `say`, so install a speech engine (see below).
-  Python 3.8 or newer. Piper and Kokoro bring their own runtime; eSpeak NG
-  needs the `espeak-ng` program (`sudo apt install espeak-ng`). Engine sound
-  plays through PortAudio when present, otherwise through `paplay` or
-  `pw-play`, which the desktop already has.
+- **Linux**: there is no `say`, so you need a speech engine (see below); without
+  one, nothing is read. Python 3.8 or newer. Piper and Kokoro bring their own
+  runtime; eSpeak NG needs the `espeak-ng` program (`sudo apt install espeak-ng`).
+  You also need a way to play sound: `paplay` (PulseAudio) or `pw-play` (PipeWire)
+  with its sound server running, or PortAudio with a sound output. A desktop has
+  these; a server or a container usually does not. Setup tries to play a moment of
+  silence before it downloads anything, and says what is missing. On Ubuntu or
+  Debian, `sudo apt install pulseaudio-utils` gives `paplay`.
 - On Linux the media keys go through MPRIS, microphone use holds speech back
   through PulseAudio or PipeWire, and selected text is read with
   `vc say --selection --now` (bind it to a shortcut; needs `wl-clipboard` on
@@ -92,16 +107,23 @@ downloads PyObjC into it, about 17 MB. Nothing else on your Mac changes, and
 `vc setup --remove` deletes it again. Without it Voice Companion still works,
 with the other system voices.
 
-### A neural voice (optional)
+### Speech engines (needed on Linux, optional on a Mac)
 
 ```sh
-vc setup piper        # small and fast; English voices
-vc setup kokoro       # the same voices as on macOS; about 1 GB
-vc setup espeak       # robotic; uses the espeak-ng program, no download
+vc setup piper        # neural, fast; 5 voices; downloads about 435 MB
+vc setup kokoro       # neural, larger; 54 voices; downloads about 510 MB
+vc setup espeak       # robotic; no download; needs the espeak-ng program
 ```
 
+Each setup says what it downloads, from where and how big it is, before it starts;
+the figures above are the ones it prints, and they differ by a few MB with the
+machine. Piper takes about 0.7 GB of disk and Kokoro about 1 GB; eSpeak NG takes only
+the few MB its package needs. Everything goes into `~/.voice-companion`, and
+`vc setup <engine> --remove` deletes it again. A setup that fails keeps what it had
+downloaded, so the next try does not fetch it again.
+
 [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) is an open neural voice.
-Setup downloads about 1 GB into `~/.voice-companion/engines/kokoro`: a Python
+It puts about 1 GB on disk in `~/.voice-companion/engines/kokoro`: a Python
 runtime of its own, the speech packages and the model with 54 voices. English
 text is then read by Emma. `vc voice kokoro` lists the others and
 `vc voice kokoro:af_heart` picks one; `vc voice auto` goes back to the best
@@ -112,17 +134,17 @@ x86_64 or arm64 with glibc 2.28 or newer. While it speaks it holds about
 750 MB of memory, and it leaves after 15 idle minutes. It reads English,
 Spanish, French, Italian, Portuguese and Hindi here.
 
-[Piper](https://github.com/OHF-Voice/piper1-gpl) is the lighter neural voice:
-about 0.7 GB with three English voices (Lessac, American; Alba, Scottish;
-Cori, English), and fast enough to keep up with the
-reading on a modest machine. It is the first engine `auto` picks on Linux.
-eSpeak NG is the smallest of all and needs only its program; it speaks every
-language, robotically. `vc setup <engine> --remove` deletes it.
+[Piper](https://github.com/OHF-Voice/piper1-gpl) is the lighter neural voice: five
+voices (Lessac, American English; Alba, Scottish; Cori, English; Claude and Davefx,
+Spanish), fast enough to keep up with the reading on a modest machine. It is the
+first engine `auto` picks on Linux. eSpeak NG is the smallest of all and needs only
+its program; it speaks every language, robotically.
 [docs/engines.md](docs/engines.md) says what is installed and how it works.
 
 ## Read selected text
 
-Add the Quick Action if the installer did not:
+Add the Quick Action if the installer did not (macOS only; on Linux, bind a key to
+`vc say --selection --now`):
 
 ```sh
 vc setup quick-action
@@ -140,16 +162,17 @@ The Quick Action runs `vc say --now`, so what it reads is in the list of reading
 too, and Previous and Next work in it.
 
 The Mac app that reads what you select, and marks the sentence being spoken, is a
-repository of its own. On a Mac, `vc setup reader` fetches it into `reader-app` in the
+repository of its own, and it is not public yet. On a Mac, `vc setup reader` fetches it into `reader-app` in the
 Voice Companion folder (`~/.voice-companion`), replacing the copy there was, and runs its
 `install.sh --yes` there. The folder stays: the installer's own advice, `git pull` and
 `./install.sh` there to update the app and `./uninstall.sh` to remove it, is about that
 folder. `--app-dir DIR` says where the app goes and `--no-launch` does not start it;
 `--dry-run` says what would run. The exit status is the script's: 0 done, 1 failed. An
 option `vc` does not take, or one that lacks its value, is refused in one line with
-status 1, before anything is fetched. The repository is private for now, so the fetch
-uses your own git access and never asks for a password; without access the command says
-so. Elsewhere it says that the app is for the Mac.
+status 1, before anything is fetched. Because the app is not public yet, the fetch uses
+your own git access and never asks for a password; without access the command says that
+the app is not public yet and changes nothing. Elsewhere it says that the app is for
+the Mac.
 
 ## From a terminal
 
@@ -212,7 +235,7 @@ These work from any terminal.
 | `vc faster`, `vc slower` | Step the multiple through 0.75, 1, 1.25, 1.5, 1.75 and 2, and stop at the ends (`vc speed Nx` goes further, from 0.5× to 4×). A reading that is going on is not touched: what is read next takes the new speed, as with `vc speed 204` |
 | `vc say TEXT` | Read any text aloud |
 | `vc test` | Speak one test sentence |
-| `vc setup [kokoro \| quick-action \| reader]` | Add Siri voices and the media keys, a neural voice, the Services entry, or the Mac app that reads what you select |
+| `vc setup [piper \| kokoro \| espeak \| quick-action \| reader]` | Install a speech engine (Linux needs one). On a Mac, `vc setup` alone adds Siri voices and the media keys, `quick-action` the Services entry, and `reader` the Mac app that reads what you select |
 | `vc doctor` | Check the installation |
 
 While the voice is off, the key commands say so and do nothing. A word that is no
@@ -382,8 +405,11 @@ names the program; see [docs/architecture.md](docs/architecture.md).
   program is recording. It reads properties of the audio system. It never opens
   a microphone, needs no permission and records nothing.
 - Nothing is downloaded unless you ask: PyObjC from PyPI when you run
-  `vc setup`, and the Kokoro engine when you run `vc setup kokoro`. An engine
-  speaks on your machine too; no text leaves it.
+  `vc setup`, and an engine when you run `vc setup piper` or `vc setup kokoro`: its
+  Python runtime from github.com, its packages from pypi.org (Kokoro's also from
+  github.com) and its voices from huggingface.co. Those downloads, and pip's cache,
+  stay inside `~/.voice-companion`. An engine speaks on your machine too; no text
+  leaves it.
 
 ## Next to another copy
 
@@ -407,9 +433,21 @@ installed, and they share `~/.voice-companion`.
 Start with `vc doctor`. It checks Python, the voice, the state folder and
 which copy answers `vc`.
 
+- **`vc: command not found`.** `vc` is on no PATH yet. Run it by its full path,
+  `~/.voice-companion/bin/vc`, or add that folder to your PATH. Where it is not on
+  the PATH, the commands it tells you to run are written with the full path.
 - **Nothing is read.** `vc` says why: the master switch is off (`vc on`), a
   microphone is in use (it names the program, and speech returns about a second
   after it stops), or a controller of another version is reading.
+- **No voice is installed.** On Linux nothing can be read until an engine is
+  installed: `vc setup piper`, `vc setup kokoro` or `vc setup espeak`. `vc say` and
+  `vc test` say so instead of claiming to read.
+- **No sound output was found.** Linux only. Setup refuses before it downloads
+  anything, and `vc doctor` and `vc test` say so too. Install the player for your
+  sound system (on Ubuntu or Debian, `sudo apt install pulseaudio-utils`) and make
+  sure its sound server runs; a server or a container with no sound system has
+  nowhere to play. The engine's log, `~/.voice-companion/engines/NAME.log`, says
+  "no sound output" in words when that is the cause.
 - **A voice sounds robotic.** That language has only a basic voice. `vc voice`
   shows it; on macOS, download a better one in System Settings.
 - **Kokoro is chosen but a system voice reads.** The engine failed and Voice
@@ -431,8 +469,22 @@ which copy answers `vc`.
 
 That stops what is running, takes away the Quick Action if you added it, and
 removes `~/.voice-companion`, with your settings, the private Python environment
-and the Kokoro engine if you installed it. Add `--keep-data` to keep the settings
-and the downloads. It changes no setting of your machine.
+and any engine you installed. Add `--keep-data` to keep the settings and the
+downloads. It changes no setting of your machine.
+
+It stops every playback controller, voice server and media-key helper of Voice
+Companion, also those that a plugin's copy of this engine started, and it prints what
+it stopped. Only while a plugin's copy is still installed does it stop just its own,
+so that the plugin keeps working. If you installed only the plugin, stop everything
+yourself before you delete the folder:
+
+```sh
+~/.voice-companion/bin/vc helpers stop
+```
+
+Deleting `~/.voice-companion` alone does not stop a program that already runs. A
+voice server left alone ends after 15 idle minutes, and a playback controller after
+an hour.
 
 ## Development
 
