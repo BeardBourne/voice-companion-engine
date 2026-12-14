@@ -109,10 +109,12 @@ between two paragraphs of a reply stands before it, and the two quick presses of
 controller of number 9 takes both fields without a word: it asks the front end back, and it finds no paragraph
 in a front end's text, the case that raised the number to 2. With number 10 it is asked to retire at the next
 reading. The hello of the bridge says `paragraphs` true, so a front end tells a voice that knows the mark from
-one that ignores it. Within a text a reader front end hands over (a reading that `reads_on`, with the batches
-that go on with it through `continues`), the two quick presses never leave the text: with no later paragraph
-known the second press of Next does nothing more, and from the first paragraph two presses of Previous go to the
-start of the text, not into the reading before it. That is a rule of the controller, with no field of its own.
+one that ignores it. While a text a reader front end hands over is being read (a reading that `reads_on`, with
+the batches that go on with it through `continues`), no press of Previous or Next leaves it: Previous at its
+first sentence says that sentence again, Next at the last sentence handed over does nothing, and two quick
+presses move by its paragraphs, from the first one to the start of the text. That is a rule of the controller,
+with no field of its own; so is the bridge's `finished` for a text whose last batch was read to its end, whatever
+a key skipped inside it.
 
 The hold of speech while a microphone is in use needed no number of its own. The
 `held` and `held_by` fields of `status` are answers that a copy which does not know

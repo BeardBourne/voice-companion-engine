@@ -111,7 +111,7 @@ line of JSON per request:
 | `pause`, `resume`, `toggle`, `interrupt` | control what is playing; `resume` and `toggle` are Play, which asks a reader front end that takes the key first, unless `ask` is false: a reader front end sent it itself (see "The reader bridge"); `interrupt` ends everything that plays or waits, except the readings of the kinds its `keep` lists: one of them that waits is said at once, and one that is being said is said to its end (the hush of a new message keeps the prompt lines of other sessions). With `hand_over`, those readings leave the controller instead, listed in the answer's `handed`, for the controller the voice moved to. With `unless_waiting`, a controller in which nothing plays or is paused, and whose readings only wait for the controller that has the voice, is left as it is (see "One voice at a time") |
 | `end` | end the readings named in `readings` and no others: the one that waits is dropped, the one that plays is left as a skip leaves it, and what waits goes on |
 | `list` | make the list the session's own replies, `readings` oldest first, listed unheard (see "Pings and where things stand"); an older controller answers `unknown command` and keeps its list |
-| `previous`, `next` | a key press: once a sentence, twice quickly a paragraph (see the keys in the README); twice quickly never leaves a text a reader front end hands over |
+| `previous`, `next` | a key press: once a sentence, twice quickly a paragraph (see the keys in the README); no press leaves a text a reader front end is reading (see "The reader bridge") |
 | `sentence_back`, `sentence_forward`, `reply_back`, `reply_forward` | the same steps, said outright |
 | `replay`, `back`, `forward` | move through the readings |
 | `status`, `history` | what is playing and what was read; the sentences counted, and the title, are those of the reading, never its cues. `status` also says `where` the voice is, see below, and `voice`: `here` while this controller has the one voice of the machine, `elsewhere` while a reading waits for the controller that has it |
@@ -424,15 +424,15 @@ Next) and a `cue` get a controller before that.
   sentence. A label may carry the mark: it keeps its own silences, which are longer, and the
   paragraph begins with the sentence said after it, as the keys never stop at a label. So
   does the mark of a sentence the rules leave nothing of, also into the next batch.
-- **Two quick presses in a reader's text.** The batches of a `read` and the `append`s that
-  name them (`continues`) are one text for the paragraph step, and it never leaves that text:
-  with no later paragraph known, the second press of Next does nothing more (the first has
-  moved on by a sentence), and in the first paragraph two presses of Previous go to the start
-  of the text, not into the reading before it. A new `read` is a text of its own. One press
-  keeps its rules: at the last sentence handed over Next leaves for what comes next, and at
-  the first sentence Previous goes into the reading before. So two quick presses of Previous
-  at the very first sentence leave the text for a moment, which the bridge may tell as
-  `stopped`, and come back to its start with `sentence`. A reply keeps its rules entirely.
+- **The keys in a reader's text.** The batches of a `read` and the `append`s that name them
+  (`continues`) are one text, and while it plays or is paused no key leaves it, as `back` and
+  `forward` never did. Previous at its first sentence says that sentence again, and Next at
+  the last sentence handed over does nothing: the voice reads on. Two quick presses move by
+  its paragraphs and never out of it: with no later paragraph known the second press of Next
+  does nothing more, and in the first paragraph two presses of Previous go to the start of
+  the text. A paragraph step past a batch that still waits skips that batch. A new `read` is
+  a text of its own. Only Stop, the end of the text, or another reading that takes the voice
+  end it. A reply keeps every rule of the keys, and so does a text that has ended.
 - **Steering.** `pause`, `resume` and `toggle` do to the reading going on what the media
   key does, but ask no front end first (see the next item), and `back` and `forward` what
   Previous and Next do once, a sentence at a
@@ -531,8 +531,9 @@ Next) and a `cue` get a controller before that.
   `since`, so that it tells every sentence the voice started, in order, however fast the
   voice is. `sentence` is written when the sentence changes. When a key brings the voice
   back into a reading that had ended, it is followed again and ends again.
-- **Reasons.** `stop` is the front end's own `stop`, answered at once, and only when there
-  was a reading to end. `off` is the master switch. `replaced` is another reading
+- **Reasons.** `finished` is a text whose last batch the voice read to its end, whatever a
+  key skipped or left inside it on the way. `stop` is the front end's own `stop`, answered at
+  once, and only when there was a reading to end. `off` is the master switch. `replaced` is another reading
   having taken its place: this front end's next `read`, another reading in the same
   controller, or one the listener started elsewhere, which took the voice (the
   lock's record says `asked`). `interrupted` is anything else: a key, an interrupt,

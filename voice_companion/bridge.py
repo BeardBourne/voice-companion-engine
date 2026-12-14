@@ -121,19 +121,21 @@ to the next sentence said in the same way, also in the next batch. `paragraphs` 
 that a bridge knows the mark (protocol 10). An older one ignores it: there two quick presses know no
 paragraph but the start of each batch, and they leave the text from its last batch.
 
-Two quick presses never leave a text this bridge hands over (a `read` and the `append`s that follow
-it; a new `read` is a text of its own). When no later paragraph is known, the second press of Next
-does nothing more: the first has moved on by a sentence, and the voice reads on from there. In the
-first paragraph of the text, two quick presses of Previous go to its start, not into the reading
-before it. One press keeps its rules: at the last sentence handed over Next leaves the text for what
-comes next, and at the first sentence Previous goes into the reading before it (`forward` and `back`
-never do). So two quick presses of Previous at the very first sentence leave the text for a moment:
-the first goes into the reading before, and may be told as the end (`stopped`), and the second brings
-the voice back to the start of the text, which is told with `sentence` as any key that brings it back.
+No key leaves a text this bridge hands over while it is being read, that is, while it plays or is
+paused (a `read` and the `append`s that follow it; a new `read` is a text of its own), as `back` and
+`forward` never did. Previous at its first sentence says that sentence again, and Next at the last
+sentence handed over does nothing: the voice reads on. Two quick presses move by its paragraphs and
+never out of it either: when no later paragraph is known the second press of Next does nothing more,
+and in the first paragraph two quick presses of Previous go to the start of the text. Only Stop, the
+end of the text, or another reading that takes the voice end it. An agent's reply keeps every rule of
+the keys, and so does a text that has ended: Previous then goes back into it, and Next on past it.
 
 A `read`, with the `append`s that follow it, ends with exactly one `finished` or `stopped`.
 A new `read` while one is going on ends it: the old one gets `stopped` with the reason
-"replaced", and only then come the events of the new one.
+"replaced", and only then come the events of the new one. When the voice has read the last
+batch to its end, the text is `finished`, whatever a key skipped or left inside it on the way;
+it is `stopped` when it was left before its end, also after a key took the voice back into it
+once its last batch had been read, and when a batch of it failed.
 
 The bridge adds its sentences to a playback controller, the way `vc say` does: it joins the
 session that has the voice, and a `read` takes the voice as `vc say --now` does. Each sentence

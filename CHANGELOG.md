@@ -20,9 +20,17 @@
   adds nothing; the first sentence of an `append` may have it. A label keeps its own silences and passes the mark
   to the sentence after it. A value other than true, false or null is an `error` that names the sentence. The
   `hello` says `"paragraphs": true`.
-- Two quick presses never leave a text an app hands over: a `read` and the `append`s after it are one text for
-  them. With no later paragraph known, the second press of Next does nothing more, and from the first paragraph
-  two presses of Previous go to the start of the text. One press keeps its rules, and a reply keeps all of them.
+- No key leaves a text an app is reading, as the bridge's own `back` and `forward` never did: a `read` and the
+  `append`s after it are one text. Previous at its first sentence says that sentence again, and Next at the last
+  sentence handed over does nothing while the voice reads on. Two quick presses move by its paragraphs: with no
+  later paragraph known the second press of Next does nothing more, and from the first paragraph two presses of
+  Previous go to the start of the text. Before, two quick presses of Previous at the first sentence were told as
+  `stopped` and then `sentence`, and the app had already hidden its highlight. Only Stop, the end of the text, or
+  another reading that takes the voice end it. A reply of an agent, and a text that has ended, keep every rule.
+- A text whose last batch the voice read to its end is `finished`, whatever a key skipped or left inside it: a
+  press of Next from one batch into the next left the earlier one skipped, and the end of the whole text was
+  told as `stopped`, `interrupted`, so the app never asked for the sound of the end. A text the voice came back
+  into after its end and left before its end again is still `stopped`, and so is one with a batch that failed.
 - The protocol number is 10, it was 9: a controller of number 9 takes `ask` and `paragraph` without a word, asks
   the app back and finds no paragraph in its text.
 - The notes said that a front end that takes the Play key is asked only when nothing plays. Since "a selection
