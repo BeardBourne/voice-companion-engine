@@ -173,6 +173,17 @@ downloads them to your machine at your request.
   than English: GPL-3.0, with the phonemizer-fork wrapper under GPL-3.0.
 - python-build-standalone: the CPython license, with bundled libraries under
   their own licenses.
+- Piper, the program (the `piper-tts` package): GPL-3.0-or-later. It
+  embeds espeak-ng.
+- The Piper voices: Alba, made from the
+  [Alba corpus](https://datashare.ed.ac.uk/handle/10283/3270) of the
+  University of Edinburgh, CC BY 4.0; Cori, made from the
+  [Hi-Fi TTS](https://www.openslr.org/109/) recordings of Cori Samuel,
+  CC BY 4.0; Davefx, made from the Open Home Foundation's
+  [voice datasets](https://github.com/OHF-Voice/voice-datasets), CC0.
+
+If you pass Voice Companion on together with Piper or espeak-ng, the
+GPL's terms cover that combination.
 
 Recordings made with Kokoro's voices may be published. That is why a demo
 of Voice Companion uses one: Apple's license does not allow publishing
