@@ -656,9 +656,11 @@ class NewEngineTableTest(unittest.TestCase):
         self.assertEqual(engines.language_of("piper:en_GB-alba-medium"), "en-GB")
         self.assertEqual(engines.label("piper:en_GB-cori-medium"), "Piper Cori (en-GB)")
         self.assertEqual({row["language"] for row in engines.voices("piper", "en")}, {"en-GB"})
-        self.assertEqual(engines.default_voice("piper", "es"), "piper:es_MX-claude-high")
+        self.assertEqual(engines.default_voice("piper", "es"), "piper:es_ES-davefx-medium")
         self.assertEqual(engines.label("piper:es_ES-davefx-medium"), "Piper Davefx (es-ES)")
-        self.assertEqual({row["language"] for row in engines.voices("piper", "es")}, {"es-ES", "es-MX"})
+        self.assertEqual({row["language"] for row in engines.voices("piper", "es")}, {"es-ES"})
+        self.assertEqual({row["name"]: row["gender"] for row in engines.voices("piper")},
+                         {"Alba": "female", "Cori": "female", "Davefx": "male"})
         self.assertIsNone(engines.default_voice("piper", "ja"))
 
     def test_espeak_voices_and_default(self):
@@ -756,22 +758,28 @@ class PlatformSupportTest(unittest.TestCase):
 
 
 class PiperVoiceOfferedNoMoreTest(unittest.TestCase):
-    """Lessac's recordings are licensed for research only: it is not offered, but where it was kept it reads on."""
+    """Lessac and Claude left the set: neither is offered, but where one was kept and chosen it reads on."""
 
-    LESSAC = "piper:en_US-lessac-medium"
+    RETIRED = {"piper:en_US-lessac-medium": "Piper Lessac (en-US)", "piper:es_MX-claude-high": "Piper Claude (es-MX)"}
 
     def test_it_is_neither_listed_nor_downloaded_nor_a_default(self):
-        self.assertNotIn(self.LESSAC, [row["id"] for row in engines.voices("piper")])
-        self.assertNotIn("en_US-lessac-medium", engines.PIPER_DEFAULTS.values())
-        self.assertEqual([path for path in install.piper_files()["files"] if "lessac" in path], [])
+        self.assertEqual({"piper:" + voice_id for voice_id in engines.PIPER_RETIRED}, set(self.RETIRED))
+        listed = [row["id"] for row in engines.voices("piper")]
+        pinned = " ".join(install.piper_files()["files"])
+        for voice in self.RETIRED:
+            voice_id = voice.split(":", 1)[1]
+            self.assertNotIn(voice, listed)
+            self.assertNotIn(voice_id, engines.PIPER_DEFAULTS.values())
+            self.assertNotIn(voice_id, pinned)
 
     def test_where_its_files_are_it_reads_on_when_chosen(self):
-        with mock.patch.object(engines, "downloaded", return_value=False):
-            self.assertIsNone(engines.find(self.LESSAC))
-        with mock.patch.object(engines, "downloaded", return_value=True), \
-                mock.patch.object(engines, "installed", return_value=True):
-            self.assertEqual(engines.label(self.LESSAC), "Piper Lessac (en-US)")
-            self.assertTrue(engines.usable(self.LESSAC))
+        for voice, label in self.RETIRED.items():
+            with mock.patch.object(engines, "downloaded", return_value=False):
+                self.assertIsNone(engines.find(voice))
+            with mock.patch.object(engines, "downloaded", return_value=True), \
+                    mock.patch.object(engines, "installed", return_value=True):
+                self.assertEqual(engines.label(voice), label)
+                self.assertTrue(engines.usable(voice))
 
     def test_setting_piper_up_again_keeps_a_voice_it_does_not_pin(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -807,7 +815,7 @@ class PiperFilesTest(unittest.TestCase):
             plan = install.piper_plan()
         self.assertEqual(len(plan), 3)
         self.assertIn("Python", plan[0][0])
-        self.assertIn("4 voices", plan[2][0])
+        self.assertIn("3 voices", plan[2][0])
 
     def test_every_voice_has_a_measured_gain(self):
         from voice_companion.engines import piper_engine

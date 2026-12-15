@@ -110,7 +110,7 @@ with the other system voices.
 ### Speech engines (needed on Linux, optional on a Mac)
 
 ```sh
-vc setup piper        # neural, fast; 4 voices; downloads about 372 MB
+vc setup piper        # neural, fast; 3 voices; downloads about 309 MB
 vc setup kokoro       # neural, larger; 54 voices; downloads about 510 MB
 vc setup espeak       # robotic; no download; needs the espeak-ng program
 ```
@@ -134,8 +134,8 @@ x86_64 or arm64 with glibc 2.28 or newer. While it speaks it holds about
 750 MB of memory, and it leaves after 15 idle minutes. It reads English,
 Spanish, French, Italian, Portuguese and Hindi here.
 
-[Piper](https://github.com/OHF-Voice/piper1-gpl) is the lighter neural voice: four
-voices (Alba, Scottish; Cori, English; Claude and Davefx, Spanish), fast enough to keep up with the reading on a modest machine. It is the
+[Piper](https://github.com/OHF-Voice/piper1-gpl) is the lighter neural voice: three
+voices (Alba, Scottish; Cori, English; Davefx, Spanish), fast enough to keep up with the reading on a modest machine. It is the
 first engine `auto` picks on Linux. eSpeak NG is the smallest of all and needs only
 its program; it speaks every language, robotically.
 [docs/engines.md](docs/engines.md) says what is installed and how it works.
