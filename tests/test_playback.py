@@ -79,6 +79,7 @@ class PlaybackTest(ControllerCase):
         self.assertEqual(history[0]["status"], "interrupted")
         self.assertEqual(history[1]["status"], "dropped")
 
+        self.sentence_seconds(0.5)  # the replay is only waited for: shorter sentences, still long enough to see
         replay = self.request({"cmd": "replay", "index": 0})
         self.assertTrue(replay["ok"])
         self.assertEqual(replay["index"], 0)
@@ -403,6 +404,7 @@ class QueuePolicyTest(ControllerCase):
         self.assertEqual(self.media_state()["waiting"], 0)
         self.enqueue("b", "An update that waits.", "update")
         self.assertEqual(self.media_state()["waiting"], 1)
+        self.sentence_seconds(0.1)  # the rest is only waited for
         wait_for(self.say_log, "An update that waits.")
         self.assertEqual(self.media_state()["waiting"], 0)
 
@@ -425,6 +427,7 @@ class QueuePolicyTest(ControllerCase):
         self.assertEqual(self.request({"cmd": "retire"}), {"ok": True, "busy": True})
         # It keeps reading, and still takes what arrives meanwhile.
         self.assertTrue(self.request({"cmd": "status"})["playing"])
+        self.sentence_seconds(0.1)  # the rest is only waited for
         self.enqueue("b", "Arrived while retiring.")
         wait_for(self.say_log, "Arrived while retiring.", timeout=12.0)
         self.assertEqual(self.proc.wait(timeout=8), 0)
@@ -450,6 +453,7 @@ class ReviewFixesTest(ControllerCase):
         self.assertEqual(proc_state(first), "gone")
         status = self.request({"cmd": "status"})
         self.assertEqual((status["playing"], status["replaying"], status["sentence"]), (True, False, 0))
+        self.sentence_seconds(0.1)  # the rest is only waited for
         self.assertTrue(wait_until(lambda: self.statuses() == {"a": "played"}, timeout=10))
         time.sleep(0.5)
         log = read(self.say_log)

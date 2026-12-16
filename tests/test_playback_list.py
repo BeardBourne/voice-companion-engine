@@ -19,13 +19,16 @@ from voice_companion import controller as vc_controller  # noqa: E402
 class PlaylistTest(ControllerCase):
     """Readings form a list: going back does not strand the listener there."""
 
-    def play_two(self):
+    def play_two(self, then=None):
+        """Two replies, played to their end in short sentences; `then`: how long the sentences after last."""
+        self.sentence_seconds(0.1)
         self.enqueue("a", "First reply here.")
         self.enqueue("b", "Second reply here.")
         self.assertTrue(wait_until(lambda: self.statuses() == {"a": "played", "b": "played"}, timeout=12))
+        self.sentence_seconds(then)
 
     def test_after_going_back_the_later_readings_follow(self):
-        self.play_two()
+        self.play_two(then=0.1)  # nothing here acts while a sentence plays
         self.assertTrue(self.request({"cmd": "replay", "index": 0})["ok"])
         # The first is read again, and then the second without any key press.
         wait_for_count(self.say_log, "First reply here.", 2)
@@ -57,7 +60,7 @@ class PlaylistTest(ControllerCase):
         wait_for(self.say_log, "Nothing is running.")
 
     def test_previous_key_when_idle_steps_back_a_sentence(self):
-        self.play_two()
+        self.play_two(then=0.1)  # nothing here acts while a sentence plays
         # Nothing plays: Previous is still the sentence before the one last heard, and from
         # there the list plays on to the newest by itself.
         self.request({"cmd": "previous", "at": time.time()})
@@ -80,8 +83,10 @@ class PlaylistTest(ControllerCase):
         # Another session's prompt line and a ping waited behind the reply when the replay began. Next past
         # the newest reading ends the run as the end of the list does, and they are said. They were dropped,
         # and the session that waited for the user went unnoticed.
+        self.sentence_seconds(0.1)
         self.enqueue("f1", "First reply here.")
         self.assertTrue(wait_until(lambda: self.statuses().get("f1") == "played", timeout=8))
+        self.sentence_seconds(None)  # the second reply still plays when the others come
         self.enqueue("f2", "Second reply here. With more to say.")
         wait_for(self.say_log, "Second reply here.")
         self.enqueue("x", "Engine waits for you.", kind="prompt")  # a prompt line never cuts a final reply

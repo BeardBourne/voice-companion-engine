@@ -32,7 +32,9 @@ printf '%s\\n' "$text" >> "$VC_SAY_LOG"
 case "$text" in
     *BROKENVOICE*) echo "Voice not found." >&2; exit 3 ;;
 esac
-sleep "${VC_SAY_SLEEP:-0.3}"
+# A test may say how long a sentence lasts from now on (ControllerCase.sentence_seconds).
+seconds=$(cat "$(dirname "$VC_SAY_LOG")/say-seconds" 2>/dev/null)
+sleep "${seconds:-${VC_SAY_SLEEP:-0.3}}"
 """
 
 
@@ -197,6 +199,19 @@ class ControllerCase(unittest.TestCase):
         finally:
             sock.close()
         return json.loads(data.decode("utf-8")) if data.strip() else {}
+
+    def sentence_seconds(self, seconds):
+        """How long each sentence the stand-in begins from now on lasts; None: VC_SAY_SLEEP again.
+
+        For the part of a test that only waits for sentences to end; a part that acts while one plays
+        keeps the long ones."""
+        path = os.path.join(self.dir, "say-seconds")
+        if seconds is None:
+            os.unlink(path)
+            return
+        with open(path + ".new", "w", encoding="utf-8") as handle:
+            handle.write(str(seconds))
+        os.replace(path + ".new", path)
 
     def enqueue(self, reading_id, text, kind="final"):
         return self.request({"cmd": "enqueue", "text": text, "reading_id": reading_id,
