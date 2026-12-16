@@ -392,6 +392,25 @@ class ReaderTest(unittest.TestCase):
                     os.environ[name] = value
 
 
+def _pipewire_block(number, source, name, process=None, extra=()):
+    """One block of `pactl list source-outputs` as PipeWire 1.6.2's pulse server prints it (seen in a container with
+    a null sink and a virtual source; the program names are made up, and the lines that name the machine are left out)."""
+    lines = ["Source Output #%d" % number, "\tDriver: PipeWire", "\tOwner Module: n/a", "\tClient: %d" % (number - 3),
+             "\tSource: %d" % source, "\tSample Specification: s16le 2ch 44100Hz",
+             "\tChannel Map: front-left,front-right",
+             '\tFormat: pcm, format.sample_format = "\\"s16le\\""  format.rate = "44100"  format.channels = "2"',
+             "\tCorked: no", "\tMute: no",
+             "\tVolume: front-left: 65536 / 100% / 0.00 dB,   front-right: 65536 / 100% / 0.00 dB",
+             "\t        balance 0.00", "\tBuffer Latency: 0 usec", "\tSource Latency: 0 usec",
+             "\tResample method: PipeWire", "\tProperties:",
+             '\t\tapplication.name = "%s"' % name, '\t\tmedia.name = "%s"' % name]
+    if process:
+        lines += ['\t\tapplication.process.id = "%d"' % process[0], '\t\tapplication.process.binary = "%s"' % process[1]]
+    lines += ["\t\t" + line for line in extra]
+    lines += ['\t\tmedia.class = "Stream/Input/Audio"', '\t\tnode.driver-id = "49"']
+    return "\n".join(lines) + "\n"
+
+
 class PulseReaderTest(unittest.TestCase):
     PACTL = """Source Output #12
 \tState: RUNNING
@@ -407,9 +426,35 @@ Source Output #13
 \t\tapplication.name = "A music player"
 \t\tapplication.process.id = "901"
 """
+    # Recorders as they were seen: one on an input (a virtual source), one on the monitor of the default sink
+    # (parec --device=@DEFAULT_MONITOR@ and --device=NAME.monitor print the same), one on the default source when
+    # that is the monitor (no stream.capture.sink then), and a PipeWire program that records the sink itself.
+    OUTPUTS = "\n".join([
+        _pipewire_block(72, 60, "Dictation Pad", (70, "dictation-pad"), ['target.object = "test_mic"']),
+        _pipewire_block(73, 52, "Screen Recorder", (68, "screen-recorder"),
+                        ['target.object = "test_out"', 'stream.capture.sink = "true"']),
+        _pipewire_block(75, 52, "Tape Deck", (71, "tape-deck")),
+        _pipewire_block(77, 52, "Loop Catcher", None, ['stream.capture.sink = "true"', 'target.object = "test_out"']),
+    ])
+    SOURCES = ("52\ttest_out.monitor\tPipeWire\tfloat32le 2ch 48000Hz\tIDLE\n"
+               "60\ttest_mic\tPipeWire\tfloat32le 2ch 48000Hz\tRUNNING\n")
+
+    def pactl(self, outputs, sources=None):
+        """A stand-in for subprocess.run that answers the two questions; `sources` None fails the second.
+        The questions asked are kept in self.asked."""
+        self.asked = []
+
+        def run(args, **kwargs):
+            self.asked.append(" ".join(args[1:]))
+            if args[1:] == ["list", "source-outputs"]:
+                return types.SimpleNamespace(returncode=0, stdout=outputs)
+            if args[1:] == ["list", "short", "sources"] and sources is not None:
+                return types.SimpleNamespace(returncode=0, stdout=sources)
+            return types.SimpleNamespace(returncode=1, stdout="")
+        return mock.patch.object(microphone.subprocess, "run", side_effect=run)
 
     def test_only_a_running_source_output_counts(self):
-        self.assertEqual(microphone._parse_source_outputs(self.PACTL), [(900, "Discord")])
+        self.assertEqual(microphone._parse_source_outputs(self.PACTL), [(900, "Discord", 3)])
 
     def test_a_corked_output_is_not_a_microphone_in_use(self):
         self.assertEqual(microphone._parse_source_outputs("Source Output #13\n\tState: CORKED\n"), [])
@@ -417,20 +462,65 @@ Source Output #13
     def test_pipewires_pactl_says_corked_instead_of_state(self):
         text = ("Source Output #474\n\tCorked: no\n\tProperties:\n"
                 '\t\tapplication.name = "parec"\n\t\tapplication.process.id = "29408"\n')
-        self.assertEqual(microphone._parse_source_outputs(text), [(29408, "parec")])
+        self.assertEqual(microphone._parse_source_outputs(text), [(29408, "parec", None)])
         paused = text.replace("Corked: no", "Corked: yes")
         self.assertEqual(microphone._parse_source_outputs(paused), [])
 
+    def test_each_recording_names_the_source_it_records_from(self):
+        self.assertEqual(microphone._parse_source_outputs(self.OUTPUTS),
+                         [(70, "Dictation Pad", 60), (68, "Screen Recorder", 52), (71, "Tape Deck", 52),
+                          (0, "Loop Catcher", 52)])
+        self.assertEqual(microphone._parse_monitors(self.SOURCES), {52})
+        self.assertEqual(microphone._parse_monitors(""), set())
+
+    def test_a_recording_of_what_plays_is_no_microphone_and_one_of_an_input_is(self):
+        reader = microphone.PulseReader("/usr/bin/pactl")
+        with self.pactl(self.OUTPUTS, self.SOURCES):
+            snapshot = reader.snapshot(want_programs=True)
+            self.assertTrue(snapshot.input_running)
+            self.assertEqual(snapshot.programs, ((70, "Dictation Pad"),))
+            self.assertEqual(reader.programs(), [(70, "Dictation Pad")])
+        monitors_only = "\n".join(self.OUTPUTS.split("\n\n")[1:])     # the three on the monitor, none on the input
+        with self.pactl(monitors_only, self.SOURCES):
+            self.assertFalse(reader.snapshot().input_running)
+            self.assertEqual(reader.programs(), [])
+            self.assertEqual(microphone.Microphone(reader).look(), frozenset())
+        with self.pactl(self.OUTPUTS, self.SOURCES):
+            self.assertEqual(microphone.Microphone(reader).look(), frozenset({DEVICE}))
+
+    def test_a_source_the_list_does_not_name_is_still_a_microphone(self):
+        """A recording whose source is not in the list (it went between the two calls, or the block names none)
+        counts, as every recording did before monitors were told apart."""
+        reader = microphone.PulseReader("/usr/bin/pactl")
+        with self.pactl(self.OUTPUTS.replace("Source: 60", "Source: 61"), self.SOURCES):
+            self.assertEqual(reader.programs(), [(70, "Dictation Pad")])
+        with self.pactl(self.PACTL.replace("\tSource: 3\n", ""), self.SOURCES):
+            self.assertEqual(reader.programs(), [(900, "Discord")])
+
+    def test_the_sources_are_asked_only_while_something_records(self):
+        reader = microphone.PulseReader("/usr/bin/pactl")
+        with self.pactl("", self.SOURCES):
+            self.assertIs(reader.snapshot().input_running, False)
+        self.assertEqual(self.asked, ["list source-outputs"])
+        with self.pactl(self.PACTL.split("\n\n")[1], self.SOURCES):    # a corked one only
+            self.assertIs(reader.snapshot().input_running, False)
+        self.assertEqual(self.asked, ["list source-outputs"])
+        with self.pactl(self.OUTPUTS, self.SOURCES):
+            reader.snapshot()
+        self.assertEqual(self.asked, ["list source-outputs", "list short sources"])
+
     def test_snapshot_reports_the_programs_and_what_it_could_not_read(self):
         reader = microphone.PulseReader("/usr/bin/pactl")
-        with mock.patch.object(microphone.subprocess, "run") as run:
-            run.return_value = types.SimpleNamespace(returncode=0, stdout=self.PACTL)
+        with self.pactl(self.PACTL, ""):
             snapshot = reader.snapshot(want_programs=True)
             self.assertTrue(snapshot.input_running)
             self.assertEqual(snapshot.programs, ((900, "Discord"),))
             self.assertEqual(reader.programs(), [(900, "Discord")])
         with mock.patch.object(microphone.subprocess, "run", side_effect=OSError("no pactl")):
             self.assertIs(reader.snapshot(), microphone.EMPTY)
+        with self.pactl(self.OUTPUTS, None):                       # the second call fails: cannot tell
+            self.assertIs(reader.snapshot(want_programs=True), microphone.EMPTY)
+            self.assertEqual(reader.programs(), [])
 
 
 if __name__ == "__main__":
