@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### `vc on` when playback is slow to answer
+
+- `vc on` always says what it did, and never leaves the voice off. It waited two seconds for the controller to take
+  the switch and did not catch the wait running out: a new controller that was still listing the voices (seconds on a
+  busy machine) made it end with a traceback and print nothing. It now waits up to 6 seconds (less where a front end
+  sets the client's patience), and when the controller has not turned the switch on by then, it turns it on itself and
+  says `Voice Companion is on. Playback did not answer in time, so you may not hear "VC on."`. A controller that gets
+  to the command later finds the switch on and plays what waits.
+- A key typed as a command (`vc play`, `pause`, `stop`, `previous`, `next`) whose controller does not answer in time
+  says `Playback did not answer in time. Try again in a moment.` instead of a traceback, and `vc` alone leaves out
+  what plays when the controller does not answer.
+
 ### The voice of the other sessions, per language
 
 - The other sessions have a voice per language, as the main session has: the setting `others_voices` (language to

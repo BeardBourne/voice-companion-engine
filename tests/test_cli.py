@@ -38,6 +38,43 @@ GATED_STUB_SAY = STUB_SAY.replace(
     'while [ ! -e "$gate" ] && [ "$held" -lt 600 ]; do\n    sleep 0.05\n    held=$((held + 1))\ndone\n')
 
 
+# A controller made slow on purpose: it says who it is at once, as a controller does, and answers `on` (and, once the
+# file "slow-on" is next to its home, every other command) only `late` seconds after it is sent. With `switches` it
+# turns the switch on first, as a real controller does before it says "VC on.".
+SLOW_PLAYBACK = """
+import json, os, socket, sys, time
+sys.path.insert(0, %(root)r)
+from voice_companion import protocol, state
+state.ensure_dirs()
+server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+server.bind(state.socket_path(%(session)r))
+server.listen(8)
+with open(state.pid_path(%(session)r), "w") as handle:
+    handle.write(str(os.getpid()))
+everything = os.path.join(os.path.dirname(state.VC_HOME), "slow-on")
+while True:
+    conn, _ = server.accept()
+    data = b""
+    while not data.endswith(b"\\n"):
+        chunk = conn.recv(4096)
+        if not chunk:
+            break
+        data += chunk
+    asked = json.loads(data.decode() or "{}").get("cmd")
+    if asked == "shutdown":
+        break
+    if asked == "on" and %(switches)r:
+        state.set_disabled(False)
+    if asked == "on" or (asked != "ping" and os.path.exists(everything)):
+        time.sleep(%(late)r)
+    try:
+        conn.sendall((json.dumps({"ok": True, "session": %(session)r, "protocol": protocol.CONTROL}) + "\\n").encode())
+    except OSError:
+        pass
+    conn.close()
+"""
+
+
 def installed_english_voice():
     """A voice name `say` knows on this machine, whatever macOS calls it."""
     try:
@@ -122,6 +159,59 @@ class CliTest(unittest.TestCase):
         result = subprocess.run([sys.executable, "-c", prelude + code], capture_output=True,
                                 text=True, env=self.env, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def slow_playback(self, switches, late=4.0):
+        """A stand-in controller for `vc-say` that answers `on` only `late` seconds after it is sent: a controller made
+        slow on purpose. With `switches` it turns the switch on first, as a real one does before "VC on."."""
+        code = SLOW_PLAYBACK % {"root": ROOT, "session": "vc-say", "switches": switches, "late": late}
+        proc = subprocess.Popen([sys.executable, "-c", code], env=self.env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: (proc.kill(), proc.wait()))
+        pid = os.path.join(self.home, "control", "vc-say.pid")
+        self.assertTrue(support.wait_until(lambda: os.path.exists(pid), 10), "the stand-in did not listen")
+        return proc
+
+    def vc_patient(self, *args, patience=1):
+        """`vc ARGS` as a front end that someone waits for runs it: no wait for the controller longer than `patience`."""
+        code = ("import sys; sys.path.insert(0, %r)\nfrom voice_companion import cli, client\n"
+                "client.PATIENCE = %r\nsys.exit(cli.main(sys.argv[1:]))" % (ROOT, patience))
+        return subprocess.run([sys.executable, "-c", code, *args], capture_output=True, text=True, env=self.env,
+                              timeout=20)
+
+    def test_on_turns_the_switch_on_and_says_so_when_playback_does_not_answer_in_time(self):
+        # `vc on` sent `on` with a wait of two seconds that nothing caught: a new controller that was still listing
+        # the voices made it end with a traceback and print nothing, and it left the switch to the controller.
+        self.use_stub_voice()
+        self.assertEqual(self.vc("off").stdout.strip(), "Voice Companion is off.")
+        slow = self.slow_playback(switches=False)
+        done = self.vc_patient("on")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(done.stdout.strip(), vc_cli.ON_UNHEARD)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "disabled")))  # on, whatever playback does
+        slow.kill()
+        slow.wait()
+
+    def test_on_says_its_line_when_playback_turned_the_switch_on_and_answered_late(self):
+        self.use_stub_voice()
+        self.vc("off")
+        slow = self.slow_playback(switches=True)
+        done = self.vc_patient("on")
+        self.assertEqual((done.returncode, done.stderr, done.stdout.strip()), (0, "", "Voice Companion is on."))
+        self.assertFalse(os.path.exists(os.path.join(self.home, "disabled")))
+        slow.kill()
+        slow.wait()
+
+    def test_a_key_typed_as_a_command_says_so_when_playback_does_not_answer_in_time(self):
+        self.use_stub_voice()
+        slow = self.slow_playback(switches=False, late=30.0)
+        with open(os.path.join(self.dir, "slow-on"), "w"):
+            pass  # `pause` is as slow as `on`: see SLOW_PLAYBACK
+        done = subprocess.run([sys.executable, CLI, "--session", "vc-say", "pause"], capture_output=True, text=True,
+                              env=self.env, timeout=20)
+        self.assertEqual((done.returncode, done.stderr), (1, ""))
+        self.assertEqual(done.stdout.strip(), "Playback did not answer in time. Try again in a moment.")
+        slow.kill()
+        slow.wait()
 
     def test_switch_settings_take_only_on_or_off(self):
         self.assertEqual(self.vc("config", "languages", "off").stdout.strip(), "languages=off")

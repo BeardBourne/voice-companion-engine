@@ -294,7 +294,10 @@ def show_state(args, profile):
     print(sounding.now()["sentence"])  # what the voice is doing now, in the one sentence every front end shows
     session = _session(args)
     if session and client.is_available(session):
-        result = client.command(session, "status")
+        try:
+            result = client.command(session, "status")
+        except (OSError, ValueError):
+            result = {}  # it did not answer in time: what it plays is not shown
         if result.get("ok"):
             print(
                 f"playing={result.get('playing')} paused={result.get('paused')} "
@@ -1812,19 +1815,37 @@ def keys_command(args):
     return 0
 
 
+# Said by `vc on` when the switch is on but the controller did not turn it on itself: it did not answer in time, or
+# could not take the command.
+ON_UNHEARD = "Voice Companion is on. Playback did not answer in time, so you may not hear \"VC on.\""
+
+
 def turn_on(args):
     """The master switch, on: what comes is read again, and the controller of the session with the
-    voice says "Voice on."; one is started when none listens, so the switch is heard."""
+    voice says "Voice on."; one is started when none listens, so the switch is heard.
+
+    The controller's own on() turns the switch on, then says "VC on.", so the switch is not set here
+    while it can. When it does not take the command in time (a new controller lists the voices
+    before its first reading, which takes seconds on a busy machine), or cannot take it, the switch
+    is turned on here, so `vc on` never leaves the voice off, and the line says the words may not be
+    heard. A controller that gets to the command later finds the switch on and only plays what waits."""
     session = _session(args) or vc_state.current_session() or "vc-say"
     try:
         client.ensure_controller(session)
     except (OSError, ValueError):
         pass
-    # The controller's own on() says "VC on.": the switch must stay off until it can.
+    asked = False
     if client.is_available(session):
-        client.command(session, "on")
-    else:
+        asked = True
+        try:
+            client.command(session, "on", timeout=client.switch_timeout())
+        except (OSError, ValueError):
+            pass
+    if vc_state.is_disabled():
         vc_state.set_disabled(False)
+        if asked:
+            print(ON_UNHEARD)
+            return 0
     print("Voice Companion is on.")
     return 0
 
@@ -1995,12 +2016,16 @@ def _control(args, cmd):
     session = _need_session(args)
     if not session:
         return 1
-    if cmd in ("previous", "next"):
-        # Bound to a key, this runs once per press; the controller makes a
-        # paragraph step of two quick presses, so it needs the moment of each.
-        result = client.command(session, CONTROLS[cmd], at=STARTED)
-    else:
-        result = client.command(session, CONTROLS[cmd])
+    try:
+        if cmd in ("previous", "next"):
+            # Bound to a key, this runs once per press; the controller makes a
+            # paragraph step of two quick presses, so it needs the moment of each.
+            result = client.command(session, CONTROLS[cmd], at=STARTED)
+        else:
+            result = client.command(session, CONTROLS[cmd])
+    except (OSError, ValueError):
+        print("Playback did not answer in time. Try again in a moment.")
+        return 1
     if not result.get("ok"):
         print(_failed(result, "command failed"))
         return 1
