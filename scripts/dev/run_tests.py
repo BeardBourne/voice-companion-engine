@@ -1,76 +1,153 @@
 #!/usr/bin/env python3
-"""Run the test modules in parallel: every module in its own process, sharded over the cores.
+"""Run the test modules in parallel: every module in its own process, the longest first.
 
 Each test isolates itself (a temporary home, its own socket), so modules do not
-see each other and can run at once. The output is merged into one summary; a
-failing module is shown whole.
+see each other and can run at once. A pool of processes takes the modules one
+after another, the longest first, so that a long module does not start last. The
+output is merged into one summary; a failing module is shown whole.
 
   scripts/dev/run_tests.py                  every test module, parallel
   scripts/dev/run_tests.py tests.test_cues  only these modules (during work)
   scripts/dev/run_tests.py --jobs 4         fewer processes
+  scripts/dev/run_tests.py --durations      how long each module took, the slowest first
+  scripts/dev/run_tests.py tests.test_cues --slowest 10   the slowest tests of a module
   scripts/dev/run_tests.py --serial         the old way, one process, for a flaky day
 
 During work, run the modules a change touches; before a pin or a release, run
 everything.
+
+The times are measured here, not by unittest, so that they work with the
+system's Python 3.9 as well (unittest's own --durations needs 3.12).
 """
 import argparse
+import concurrent.futures
 import glob
+import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def modules():
-    """Every test module, the biggest first, so the shards come out even."""
+    """Every test module, the biggest first."""
     paths = sorted(glob.glob(os.path.join(ROOT, "tests", "test_*.py")),
                    key=lambda path: os.path.getsize(path), reverse=True)
     return ["tests." + os.path.basename(path)[:-3] for path in paths]
 
 
-def run(names, env):
-    started = time.time()
-    done = subprocess.run([sys.executable, "-W", "error::ResourceWarning", "-m", "unittest", *names],
-                          cwd=ROOT, env=env, capture_output=True, text=True)
-    return done.returncode, done.stdout + done.stderr, time.time() - started
+def command(names, record):
+    """The command that runs these modules in one process and writes each test's time into `record`."""
+    return [sys.executable, "-W", "error::ResourceWarning", os.path.abspath(__file__),
+            "--child", record, *names]
+
+
+def child(record, names):
+    """Run the modules as `python -m unittest NAMES` would, and keep how long each test took."""
+    sys.path[0] = ROOT  # where `python -m unittest` run from the checkout looks first
+    import unittest
+
+    times = []
+
+    class TimedResult(unittest.TextTestResult):
+        def startTest(self, test):
+            self._vc_started = time.perf_counter()
+            super().startTest(test)
+
+        def stopTest(self, test):
+            super().stopTest(test)
+            times.append((test.id(), time.perf_counter() - self._vc_started))
+
+    program = unittest.main(module=None, argv=["python -m unittest", *names], exit=False,
+                            testRunner=unittest.TextTestRunner(resultclass=TimedResult))
+    with open(record, "w", encoding="utf-8") as handle:
+        json.dump(times, handle)
+    sys.exit(not program.result.wasSuccessful())
+
+
+def run_one(name, env):
+    """Run one module in its own process: (name, return code, output, seconds, test times)."""
+    handle, record = tempfile.mkstemp(prefix="vc-test-times-", suffix=".json")
+    os.close(handle)
+    try:
+        started = time.time()
+        done = subprocess.run(command([name], record), cwd=ROOT, env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        seconds = time.time() - started
+        try:
+            with open(record, encoding="utf-8") as stream:
+                times = json.load(stream)
+        except (OSError, ValueError):
+            times = []
+    finally:
+        os.unlink(record)
+    return name, done.returncode, done.stdout, seconds, times
+
+
+def ran(out):
+    """How many tests a unittest output says it ran."""
+    for line in out.splitlines():
+        if line.startswith("Ran "):
+            return int(line.split()[1])
+    return 0
+
+
+def print_durations(results, wall, jobs):
+    print("\nModule times, the slowest first:")
+    for name, _code, out, seconds, _times in sorted(results, key=lambda result: -result[3]):
+        print("  %7.1f s  %4d tests  %s" % (seconds, ran(out), name))
+    total = sum(result[3] for result in results)
+    longest = max(result[3] for result in results)
+    print("  %7.1f s  in all; %.1f s by the clock with %d processes, at best %.1f s "
+          "(the longest module, or all of it spread evenly)" % (total, wall, jobs, max(longest, total / jobs)))
+
+
+def print_slowest(results, count):
+    tests = sorted(((seconds, test) for result in results for test, seconds in result[4]), reverse=True)
+    print("\nThe %d slowest tests:" % min(count, len(tests)))
+    for seconds, test in tests[:count]:
+        print("  %6.2f s  %s" % (seconds, test))
 
 
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == "--child":
+        child(sys.argv[2], sys.argv[3:])
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("only", nargs="*", help="test modules, e.g. tests.test_cues")
     parser.add_argument("--jobs", type=int, default=0, help="processes at once (default: cores, at most 8)")
     parser.add_argument("--serial", action="store_true", help="one process, the plain way")
+    parser.add_argument("--durations", action="store_true", help="how long each module took, the slowest first")
+    parser.add_argument("--slowest", type=int, default=0, metavar="N", help="the N slowest tests")
     args = parser.parse_args()
 
     names = args.only or modules()
     env = dict(os.environ, PYTHONNOUSERSITE="1")
     started = time.time()
-    if args.serial or len(names) <= 1:
-        code, out, seconds = run(names, env)
-        print(out)
-    else:
-        jobs = args.jobs or max(1, min(8, (os.cpu_count() or 2) - 1))
-        shards = [[] for _ in range(min(jobs, len(names)))]
-        for number, name in enumerate(names):
-            shards[number % len(shards)].append(name)
-        procs = []
-        for shard in shards:
-            procs.append(subprocess.Popen(
-                [sys.executable, "-W", "error::ResourceWarning", "-m", "unittest", *shard],
-                cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
-        results = [proc.communicate()[0] for proc in procs]
-        code = 0
-        for proc, out in zip(procs, results):
-            if proc.returncode:
-                code = 1
-            if proc.returncode or "FAILED" in out or "OK" not in out:
-                print(out)
-        seconds = time.time() - started
-        totals = [int(line.split("Ran ")[1].split(" ")[0]) for line in "\n".join(results).splitlines()
-                  if line.startswith("Ran ")]
-        print("Ran %d tests in %d processes, %.1f s" % (sum(totals), len(shards), seconds))
+    if args.serial:
+        code = subprocess.run([sys.executable, "-W", "error::ResourceWarning", "-m", "unittest", *names],
+                              cwd=ROOT, env=env).returncode
+        sys.exit(code)
+    jobs = max(1, min(len(names), args.jobs or min(8, (os.cpu_count() or 2) - 1)))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        results = list(pool.map(lambda name: run_one(name, env), names))
+    seconds = time.time() - started
+    code = 0
+    for name, returncode, out, _seconds, _times in results:
+        if returncode:
+            code = 1
+        if returncode or "FAILED" in out or "OK" not in out:
+            print(out)
+    if args.durations:
+        print_durations(results, seconds, jobs)
+    if args.slowest:
+        print_slowest(results, args.slowest)
+    failed = [result[0] for result in results if result[1]]
+    print("Ran %d tests in %d modules, %d processes at once, %.1f s%s"
+          % (sum(ran(result[2]) for result in results), len(results), jobs, seconds,
+             "; failed: " + " ".join(failed) if failed else ""))
     sys.exit(code)
 
 
