@@ -15,6 +15,10 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: nothing but the helpers of support.py,
+# with stand-ins.
+REACHES = []
+
 # A controller that leaves slowly: its socket and its pid file are gone as soon as it is asked to shut
 # down, and a second later it writes in its folder once more, as a real one did in its second clean-up.
 SLOW_CONTROLLER = r'''

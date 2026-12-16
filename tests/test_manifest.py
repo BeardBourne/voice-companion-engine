@@ -10,6 +10,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import voice_companion  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the
+# package, the launchers and the docs, read as text.
+REACHES = ["voice_companion", "bin", "docs", "README.md", "LICENSE"]
+
 PACKAGE = os.path.join(ROOT, "voice_companion")
 
 

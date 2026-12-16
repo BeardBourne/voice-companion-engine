@@ -13,6 +13,12 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# What the tests built on this module reach other than by an import, for
+# scripts/dev/run_tests.py --changed: nothing. It starts `ps`, and the code
+# python() is handed comes from a test, which names what that code reaches.
+REACHES = []
+
 VOICE = "Samantha (English (US))"
 
 STUB_SAY = """#!/bin/sh
@@ -132,7 +138,8 @@ def stop_controllers(tmp):
     the pid file away first and goes on cleaning up. A folder removed meanwhile can be "not empty" by
     the time it is asked to go, because the controller wrote in it once more. So the pid files are read
     before the controllers are asked to leave, and then once more at every look, and the process ids
-    they name must be gone.
+    they name must be gone. Then no socket may still take connections; one that does not is what a
+    killed controller left behind, which nobody takes away.
     """
     control = os.path.join(tmp, "home", "control")
     if not os.path.isdir(control):
@@ -147,9 +154,24 @@ def stop_controllers(tmp):
     deadline = time.time() + 15
     while time.time() < deadline:
         pids |= _pids(control)
-        if not any(n.endswith(".sock") for n in os.listdir(control)) and not any(_running(pid) for pid in pids):
+        if not any(_running(pid) for pid in pids) and not any(
+                _listening(os.path.join(control, name)) for name in os.listdir(control) if name.endswith(".sock")):
             return
         time.sleep(0.05)
+
+
+def _listening(path):
+    """True while a program takes connections on the socket at `path`. A controller that was killed
+    leaves its socket behind, and nothing will take that away: it is no controller."""
+    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    probe.settimeout(0.5)
+    try:
+        probe.connect(path)
+        return True
+    except OSError:
+        return False
+    finally:
+        probe.close()
 
 
 def spoken(tmp):

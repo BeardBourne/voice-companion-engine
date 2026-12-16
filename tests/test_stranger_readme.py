@@ -12,6 +12,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
 from voice_companion.engines import install  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the README and
+# the `vc` command's source, read as text.
+REACHES = ["README.md", "voice_companion/cli.py"]
+
 
 class FiguresTest(unittest.TestCase):
     def test_the_figures_the_readme_gives_are_the_ones_the_setups_print(self):

@@ -18,6 +18,10 @@ from voice_companion import cues  # noqa: E402
 from voice_companion import render  # noqa: E402
 from voice_companion import words  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the
+# words' file and their page.
+REACHES = ["voice_companion/themes/default/en.json", "docs/words.md"]
+
 LIST = os.path.join(ROOT, "voice_companion", "themes", "default", "en.json")
 
 # The fields each line takes. A line not named here takes none.

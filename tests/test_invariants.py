@@ -23,6 +23,9 @@ sys.path.insert(0, ROOT)
 from voice_companion import languages  # noqa: E402
 from voice_companion import render  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the corpus.
+REACHES = ["tests/corpus"]
+
 CORPUS = sorted(glob.glob(os.path.join(ROOT, "tests", "corpus", "*.md")))
 OWN_PAUSES = re.compile(r"\[\[slnc \d+\]\]")
 

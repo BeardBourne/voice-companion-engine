@@ -16,6 +16,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from voice_companion import microphone  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: nothing; subprocess is a stand-in here.
+REACHES = []
+
 CORESPEECH = "com.apple.CoreSpeech"
 DEVICE = ("device", "a program that records", 0)
 DICTATION = ("dictation", "dictation", 826)

@@ -20,8 +20,11 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_playback import ControllerCase, MicCase, read, wait_for, wait_until, write_executable  # noqa: E402
+from playback_support import ControllerCase, MicCase, read, wait_for, wait_until, write_executable  # noqa: E402
 from voice_companion import controller as vc_controller  # noqa: E402
+
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the controller.
+REACHES = ["voice_companion/controller.py"]
 
 # What the short sound is started with, on the platform the controller runs.
 CHIME_ARGS = ("-v 0.3 /System/Library/Sounds/Tink.aiff" if sys.platform == "darwin"

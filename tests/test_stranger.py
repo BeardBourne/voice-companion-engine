@@ -20,6 +20,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
 from voice_companion import cli as vc_cli  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the `vc`
+# command through the launcher.
+REACHES = ["bin/vc", "bin/vc-python", "voice_companion/cli.py"]
+
 PRELUDE = "import io, json, os, sys\nsys.path.insert(0, %r)\n" % ROOT
 # A Linux machine, made after the imports: no system voices, and the platform says so. Anything that did speak
 # would go to the stand-in for `say` that every test has (VC_SAY), never to a voice of this machine.
