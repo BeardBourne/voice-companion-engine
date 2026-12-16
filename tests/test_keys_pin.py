@@ -13,6 +13,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
 from voice_companion import state  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the `vc` command.
+REACHES = ["voice_companion/cli.py"]
+
 
 class PinTest(unittest.TestCase):
     def test_pinned_and_released(self):

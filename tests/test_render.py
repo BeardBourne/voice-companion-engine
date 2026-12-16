@@ -9,6 +9,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from voice_companion import render  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: nothing but the code it hands to a new
+# Python, whose imports count.
+REACHES = []
+
 
 def plain(text):
     return re.sub(r"\s+", " ", re.sub(r"\[\[slnc \d+\]\]", " ", text)).strip()

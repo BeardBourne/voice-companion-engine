@@ -32,6 +32,10 @@ from voice_companion import readers  # noqa: E402
 from voice_companion import sounding  # noqa: E402
 from voice_companion import state  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the media helpers,
+# loaded by name.
+REACHES = ["voice_companion/media.py", "voice_companion/media_linux.py"]
+
 REAL_KEY_HELPER = keyhelper.KeyHelper  # HelloTest puts a stand-in in its place
 
 

@@ -23,6 +23,10 @@ from voice_companion import say  # noqa: E402
 from voice_companion import sounding  # noqa: E402
 from voice_companion import state  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the
+# controllers and the `vc` command.
+REACHES = ["voice_companion/controller.py", "voice_companion/cli.py"]
+
 
 class WaitingTest(VoicesCase):
     """What comes by itself while another controller has the voice waits, and is said when the voice is free."""

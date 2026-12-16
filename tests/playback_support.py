@@ -17,6 +17,10 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+# What the tests built on this module reach other than by an import, for
+# scripts/dev/run_tests.py --changed: the controller.
+REACHES = ["voice_companion/controller.py"]
+
 
 CONTROLLER = os.path.join(ROOT, "voice_companion", "controller.py")
 

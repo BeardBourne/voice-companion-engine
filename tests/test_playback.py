@@ -24,6 +24,9 @@ from voice_companion import controller as vc_controller  # noqa: E402
 from voice_companion import voices  # noqa: E402
 from unittest import mock  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the controller.
+REACHES = ["voice_companion/controller.py"]
+
 
 class PlaybackTest(ControllerCase):
     def test_pause_resume_interrupt_and_replay(self):

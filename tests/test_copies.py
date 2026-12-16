@@ -22,6 +22,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
 from voice_companion import keyhelper  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the launchers, the
+# media-key app and the `vc` of each copy.
+REACHES = ["bin", "native", "voice_companion"]
+
 OLD_SHIM = """#!/bin/sh
 # Voice Companion command line, at a path that stays put. The plugin moves
 # with every update, so its current folder is read from plugin-root.

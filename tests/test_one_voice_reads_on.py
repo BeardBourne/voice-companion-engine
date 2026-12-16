@@ -13,6 +13,10 @@ from voices_support import BridgeVoiceCase, VoicesCase, wait_until  # noqa: E402
 import support  # noqa: E402
 from bridge_support import FINISHED, TEXTS, append, read as read_batch, spoke, stopped  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: nothing but the code it hands to a
+# new Python, whose imports count.
+REACHES = []
+
 
 class ReadsOnTest(VoicesCase):
     """A reading that reads on keeps the voice for a moment after its last sentence: its next batch may be on its way."""

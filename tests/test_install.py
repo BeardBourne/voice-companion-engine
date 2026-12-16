@@ -17,6 +17,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: all of it: install.sh copies
+# the checkout.
+REACHES = ["."]
+
 INSTALL = os.path.join(ROOT, "install.sh")
 
 

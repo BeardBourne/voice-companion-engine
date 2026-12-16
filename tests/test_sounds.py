@@ -31,6 +31,10 @@ from test_pings import PingCase, ReaderKeyCase  # noqa: E402
 from playback_support import wait_for  # noqa: E402
 from voice_companion import controller as vc_controller  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the script
+# that makes the sounds, and the sounds.
+REACHES = ["scripts/make_sounds.py", "voice_companion/sounds"]
+
 # A stand-in for the player of a short sound. Its last word is the file it was asked to play: the name of
 # that file, without its ending, goes into VC_SOUND_LOG, and with VC_SOUND_SAID into the log of the voice.
 SOUND_STUB = """#!/bin/sh

@@ -28,6 +28,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
 from bridge_support import BridgeCase  # noqa: E402
 
+# What the tests built on this module reach other than by an import, for
+# scripts/dev/run_tests.py --changed: the controllers and
+# the `vc` command.
+REACHES = ["voice_companion/controller.py", "voice_companion/cli.py"]
+
 
 CONTROLLER = os.path.join(ROOT, "voice_companion", "controller.py")
 

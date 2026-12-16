@@ -18,6 +18,10 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
 from voice_companion import cli as vc_cli  # noqa: E402
+
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the `vc` command.
+REACHES = ["voice_companion/cli.py"]
+
 CLI = os.path.join(ROOT, "voice_companion", "cli.py")
 STUB_SAY = """#!/bin/sh
 printf '%s\\n' "$@" >> "$VC_SAY_LOG"

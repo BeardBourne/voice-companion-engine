@@ -13,6 +13,12 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# What the tests built on this module reach other than by an import, for
+# scripts/dev/run_tests.py --changed: nothing. It starts `ps`, and the code
+# python() is handed comes from a test, which names what that code reaches.
+REACHES = []
+
 VOICE = "Samantha (English (US))"
 
 STUB_SAY = """#!/bin/sh

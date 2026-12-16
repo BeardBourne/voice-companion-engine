@@ -492,11 +492,21 @@ an hour.
 ## Development
 
 ```sh
-/usr/bin/python3 -m unittest discover -s tests          # the test suite
+/usr/bin/python3 scripts/dev/run_tests.py --changed     # during work: the tests a change can affect
+/usr/bin/python3 scripts/dev/run_tests.py               # before a pin or a release: every test
 /usr/bin/python3 scripts/preview.py --text 'Run `make test` first.'   # how a text renders, without playing it
 /usr/bin/python3 scripts/corpus_lint.py notes.md        # measure rendering defects on your own texts
 /usr/bin/python3 scripts/dev/voice_marks.py VOICE --rules 'He asks: why?'   # does a voice say a mark by name? plays nothing
 ```
+
+The runner starts every test module in a process of its own, the longest first by the
+times in `scripts/dev/test_durations.json`. `--changed` takes the files changed since
+`origin/main` (or the base you name), committed or not, picks the modules whose tests
+can reach one of them, and says what it picked and why; a change it cannot map, such
+as a doc, a data file or the runner itself, runs everything. A test module that
+starts a program or reads a file of the checkout names what it reaches in `REACHES`.
+`--durations` and `--slowest N` say where the time goes; `--save-durations` keeps the
+times after a module was split or grew. Its header says the rest.
 
 ```text
 voice_companion/    rulebook, voices, languages, playback controller, CLI

@@ -20,6 +20,9 @@ import support  # noqa: E402
 from voice_companion import bridge  # noqa: E402
 from voice_companion import protocol  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the `vc` command.
+REACHES = ["voice_companion/cli.py"]
+
 
 class SteeringTest(BridgeCase):
     """The controls of a front end of its own: pause, back, forward and speed, sent through the bridge."""

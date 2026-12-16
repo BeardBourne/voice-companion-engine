@@ -27,6 +27,9 @@ from priorities_support import PriorityCase  # noqa: E402
 from voice_companion import controller as vc_controller  # noqa: E402
 from voice_companion import prepare  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the `vc` command.
+REACHES = ["voice_companion/cli.py"]
+
 
 class PingCase(PriorityCase):
     def setUp(self):

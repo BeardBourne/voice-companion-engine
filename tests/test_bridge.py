@@ -25,6 +25,10 @@ from bridge_support import (  # noqa: E402
 import support  # noqa: E402
 from voice_companion import bridge  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: `vc bridge` through
+# the launcher.
+REACHES = ["bin/vc", "bin/vc-python", "voice_companion/cli.py"]
+
 
 class ReadingTest(BridgeCase):
     def test_hello_is_answered_and_no_controller_and_no_voice_is_started(self):

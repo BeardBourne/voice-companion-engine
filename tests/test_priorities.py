@@ -36,6 +36,10 @@ from playback_support import read, wait_for, wait_until, write_executable  # noq
 from voice_companion import controller as vc_controller  # noqa: E402
 from voice_companion import speak  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: nothing but the code it hands to a new
+# Python, whose imports count.
+REACHES = []
+
 
 class CutTest(PriorityCase):
     def test_a_final_reply_cuts_an_update_after_its_sentence_and_a_short_pause(self):

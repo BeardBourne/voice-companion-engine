@@ -25,6 +25,9 @@ import support  # noqa: E402
 from voices_support import VoicesCase, wait_until  # noqa: E402
 from voice_companion import sounding  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the `vc` command.
+REACHES = ["voice_companion/cli.py"]
+
 
 class HomeCase(unittest.TestCase):
     """A home folder written by hand: what controllers and front ends would have left in it."""

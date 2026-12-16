@@ -19,6 +19,9 @@ from voice_companion import controller as vc_controller  # noqa: E402
 from voice_companion import microphone  # noqa: E402
 from unittest import mock  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the `vc` command.
+REACHES = ["voice_companion/cli.py"]
+
 
 class MicTest(MicCase):
     """A microphone in use ends what plays or is paused, drops what waits, and takes nothing new until it is free.

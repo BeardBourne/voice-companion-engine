@@ -15,6 +15,10 @@ from voice_companion import cues  # noqa: E402
 from voice_companion import prepare  # noqa: E402
 from voice_companion import state  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: nothing of ours; the system's `say`
+# writes a file.
+REACHES = []
+
 DAY = 86400.0
 
 

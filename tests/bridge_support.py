@@ -26,6 +26,10 @@ from voice_companion import __version__  # noqa: E402
 from voice_companion import bridge  # noqa: E402
 from voice_companion import protocol  # noqa: E402
 
+# What the tests built on this module reach other than by an import, for
+# scripts/dev/run_tests.py --changed: `vc bridge`.
+REACHES = ["voice_companion/cli.py"]
+
 
 CLI = os.path.join(ROOT, "voice_companion", "cli.py")
 

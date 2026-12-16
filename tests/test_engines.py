@@ -27,6 +27,10 @@ from voice_companion import engines  # noqa: E402
 from voice_companion.engines import install  # noqa: E402
 from voice_companion.engines import server  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the engines' programs
+# and their page.
+REACHES = ["voice_companion", "docs/engines.md"]
+
 PRELUDE = "import json, os, sys, time; sys.path.insert(0, %r)\nfrom voice_companion import engines, voices\n" % ROOT
 
 

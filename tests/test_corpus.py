@@ -17,6 +17,16 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from voice_companion import defects  # noqa: E402
 import update_corpus  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the scripts
+# and the corpus they read.
+REACHES = [
+    "scripts/preview.py",
+    "scripts/corpus_lint.py",
+    "scripts/update_corpus.py",
+    "scripts/dev/voice_marks.py",
+    "tests/corpus",
+]
+
 CORPUS = os.path.join(ROOT, "tests", "corpus")
 
 

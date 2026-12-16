@@ -20,6 +20,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
 from voice_companion import protocol  # noqa: E402
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the controllers, servers and
+# commands of two copies.
+REACHES = ["voice_companion"]
+
 # argv: kind (controller or engine), name, protocol ("none" for a version that has no number),
 # seconds to leave after `retire`, seconds to answer `ping` after, log file
 OTHER = r'''

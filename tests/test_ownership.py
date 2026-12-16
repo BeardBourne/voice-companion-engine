@@ -8,6 +8,11 @@ import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: nothing but the code it hands to a new
+# Python, whose imports count.
+REACHES = []
+
 PRELUDE = (
     "import json, sys, time\n"
     "sys.path.insert(0, %r)\n"
