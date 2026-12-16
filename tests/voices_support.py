@@ -120,9 +120,10 @@ class VoicesCase(unittest.TestCase):
             [sys.executable, CONTROLLER, "--session", session, "--voice", VOICE, "--rate", "200"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self.env,
             start_new_session=True)
-        path = os.path.join(self.home, "control", session + ".sock")
+        # The pid file comes once the controller listens; its socket file is there a moment before.
+        path = os.path.join(self.home, "control", session + ".pid")
         if not wait_until(lambda: os.path.exists(path)):
-            self.fail("the controller of %s did not create its socket" % session)
+            self.fail("the controller of %s did not listen on its socket" % session)
 
     def tearDown(self):
         overlaps = self.overlaps()

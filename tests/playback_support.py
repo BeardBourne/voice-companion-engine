@@ -157,8 +157,11 @@ class ControllerCase(unittest.TestCase):
             env=self.env,
             start_new_session=True,
         )
-        if not wait_until(lambda: os.path.exists(self.sock_path)):
-            self.fail("controller did not create its socket")
+        # The socket file is there a moment before the controller listens on it; the pid file comes
+        # once it listens. A request sent in that moment is refused.
+        pid_path = os.path.join(self.home_dir, "control", "test.pid")
+        if not wait_until(lambda: os.path.exists(pid_path)):
+            self.fail("controller did not listen on its socket")
 
     def tearDown(self):
         try:
