@@ -60,7 +60,7 @@ KOKORO_MIN_GLIBC = (2, 28)  # the oldest glibc the prebuilt Linux wheels support
 PIPER_FILES = os.path.join(PACKAGE_DIR, "piper-files.json")
 PIPER_REQUIREMENTS = os.path.join(PACKAGE_DIR, "piper-requirements.txt")
 PIPER_REQUIREMENTS_LINUX = os.path.join(PACKAGE_DIR, "piper-requirements-linux.txt")
-PIPER_DISK_BYTES = 700 * 1000 * 1000
+PIPER_DISK_BYTES = 580 * 1000 * 1000
 PIPER_PACKAGES_BYTES = 90 * 1000 * 1000
 KOKORO_MIN_MACOS = 14  # the oldest macOS the prebuilt onnxruntime supports
 KOKORO_DISK_BYTES = 1500 * 1000 * 1000
@@ -530,6 +530,23 @@ def add_piper_voices(say=print, dry_run=False):
     return 0
 
 
+def _keep_voices(kept, home):
+    """Move the voice files the engine had and the new one lacks, such as a voice this copy offers no
+    more, into the new engine: setting Piper up again takes no voice away."""
+    old = os.path.join(kept, "voices")
+    try:
+        names = os.listdir(old)
+    except OSError:
+        return
+    for name in names:
+        target = os.path.join(home, "voices", name)
+        if not os.path.exists(target):
+            try:
+                os.replace(os.path.join(old, name), target)
+            except OSError:
+                pass
+
+
 def install_piper(say=print, dry_run=False):
     """Install the Piper engine. Raises SetupError with a message for the user."""
     name = "piper"
@@ -543,12 +560,12 @@ def install_piper(say=print, dry_run=False):
     say("Piper is an open neural voice that runs on this machine. Setting it up downloads about %s:" % megabytes(total))
     for what, source, size in plan:
         say("  %-32s %7s  from %s" % (what, megabytes(size), source))
-    say("It goes into %s and takes about 0.7 GB of disk." % home)
+    say("It goes into %s and takes about 0.6 GB of disk." % home)
     say("Nothing outside %s changes." % state.VC_HOME)
     if dry_run:
         return 0
     if _free_bytes(engines.ENGINES_DIR) < PIPER_DISK_BYTES:
-        raise SetupError("There is not enough free disk space; about 0.7 GB is needed during setup.")
+        raise SetupError("There is not enough free disk space; about 0.6 GB is needed during setup.")
     engines.stop_all("shutdown")
     began = time.time()
     kept = home + ".before"
@@ -612,6 +629,7 @@ def install_piper(say=print, dry_run=False):
         "python": RUNTIME["version"],
         "installed": int(time.time()),
     })
+    _keep_voices(kept, home)
     _remove_tree(kept)
     shutil.rmtree(downloads, ignore_errors=True)
     say("Piper is installed (%s, %d seconds)." % (result, time.time() - began))

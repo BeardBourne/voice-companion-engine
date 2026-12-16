@@ -17,6 +17,22 @@
 - `vc faster` and `vc slower` step through 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75 and 2: finer below
   the normal speed, and down to half of it.
 
+### Lessac and Claude are offered no more
+
+Lessac's recordings, Lessac Technologies' data for the Blizzard Challenge 2013, are licensed under its Research
+Licence Agreement, which allows research use only and rules out any commercial use. Claude's model card names no
+dataset and no speaker, so the rights in its recordings cannot be traced to their source.
+
+- `vc setup piper` downloads three voices, about 309 MB instead of 435 MB, and Piper takes about 0.6 GB of disk
+  instead of 0.7 GB. `vc voice piper` lists Alba, Cori and Davefx.
+- Alba reads an English text when Piper chooses the voice; it was Lessac. Davefx reads a Spanish text; it was
+  Claude. The voice table gives Davefx as a man's voice; it gave every Piper voice as a woman's.
+- Where the files of Lessac or Claude are already on the machine and a setting names it, it reads on as before,
+  at the level measured for it. Where its files are not there, it is like any voice that cannot speak: the
+  automatic choice reads instead.
+- Nothing deletes their files. Setting Piper up again with `--force` moves every voice file the new copy does not
+  pin into it, so no voice is taken away.
+
 ### What a newcomer meets on Linux
 
 A stranger installed the plugin on a plain Ubuntu, following only the README, and wrote down where they tripped.

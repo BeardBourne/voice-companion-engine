@@ -18,13 +18,13 @@ Three engines are included:
 ## Using an engine
 
 ```text
-vc setup piper                  install it (downloads about 435 MB, takes about 0.7 GB,
-                                5 voices); again later, add the voices a newer copy
+vc setup piper                  install it (downloads about 309 MB, takes about 0.6 GB,
+                                3 voices); again later, add the voices a newer copy
                                 offers, and nothing else
 vc setup kokoro                 install it (downloads about 510 MB, takes about 1 GB)
 vc setup espeak                 use the espeak-ng program already installed
 vc voice piper                  list its voices
-vc voice piper:en_US-lessac-medium   choose one
+vc voice piper:en_GB-cori-medium  choose one
 vc config voice.es piper:NAME   or one for a single language
 vc voice auto                   the best installed engine again (the Mac's voices on macOS)
 vc setup piper --remove         delete it
@@ -173,6 +173,17 @@ downloads them to your machine at your request.
   than English: GPL-3.0, with the phonemizer-fork wrapper under GPL-3.0.
 - python-build-standalone: the CPython license, with bundled libraries under
   their own licenses.
+- Piper, the program (the `piper-tts` package): GPL-3.0-or-later. It
+  embeds espeak-ng.
+- The Piper voices: Alba, made from the
+  [Alba corpus](https://datashare.ed.ac.uk/handle/10283/3270) of the
+  University of Edinburgh, CC BY 4.0; Cori, made from the
+  [Hi-Fi TTS](https://www.openslr.org/109/) recordings of Cori Samuel,
+  CC BY 4.0; Davefx, made from the Open Home Foundation's
+  [voice datasets](https://github.com/OHF-Voice/voice-datasets), CC0.
+
+If you pass Voice Companion on together with Piper or espeak-ng, the
+GPL's terms cover that combination.
 
 Recordings made with Kokoro's voices may be published. That is why a demo
 of Voice Companion uses one: Apple's license does not allow publishing
@@ -180,15 +191,20 @@ recordings of the voices that come with macOS.
 
 ## Languages
 
-Piper offers five voices in this copy: Lessac (American), Alba (a
-Scottish speaker) and Cori (an English one), a pair of British voices that
-differ a little, for the voice of all and the voice of other sessions, and two
-Spanish voices, Claude (es-MX and high quality, the voice a Spanish text gets)
-and Davefx (es-ES). Each
+Piper offers three voices in this copy: Alba (a Scottish speaker, the voice
+an English text gets) and Cori (an English one), a pair of British voices that
+differ a little, for the voice of all and the voice of other sessions, and
+Davefx (es-ES, a man's voice), the voice a Spanish text gets. Each
 has its own license, named in its MODEL_CARD: Alba's recordings are the Alba
 speech corpus of the University of Edinburgh, and Cori's are those of Cori
 Samuel, a LibriVox reader, in NVIDIA's Hi-Fi TTS dataset, both CC BY 4.0;
-Davefx is CC0 and Claude Apache-2.0. Its
+Davefx is CC0. Two voices of earlier copies are offered no more. Lessac
+(American English): its recordings, Lessac Technologies' data for the Blizzard
+Challenge 2013, are licensed for research only. Claude (Mexican Spanish): its
+model card names no dataset and no speaker, so the rights in its recordings
+cannot be traced to their source. Where the files of either are still on the
+machine and a setting names it, it reads on, at the level measured for it;
+setting Piper up again neither downloads it nor takes it away. Piper's
 own catalogue has many more voices. One is added to `piper-files.json`, the
 voice table and the gains of `piper_engine.py`, measured with
 `scripts/dev/piper_level.py`; an engine installed before then gets it with

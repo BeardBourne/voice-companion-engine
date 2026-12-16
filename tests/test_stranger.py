@@ -378,7 +378,7 @@ client.enqueue = lambda *args, **keywords: {"ok": True}
 def command(session, name, **keywords):
     if name == "history":
         return {"history": [{"status": "failed", "created": 1}]}
-    return {"ok": True, "error": {"at": 5, "voice": "piper:en_US-lessac-medium", "code": 4,
+    return {"ok": True, "error": {"at": 5, "voice": "piper:en_GB-alba-medium", "code": 4,
                                   "message": "Piper: no sound output (PortAudioError: Error querying device -1)"}}
 client.command = command
 print(json.dumps(cli.run(["test"])))
