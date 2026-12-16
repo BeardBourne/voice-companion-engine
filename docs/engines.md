@@ -35,8 +35,11 @@ vc setup piper --remove         remove it: its files, its server, and the settin
 ends it, stops that engine's server and no other, deletes its folder (its Python
 runtime, packages, model and voices) with its log and what a failed setup left in
 `engines/downloads`, and sets back to auto every setting that names one of its
-voices: `voice`, `voice.LANG` and `others_voice`. It says what it deleted and how
-much disk that freed, and exits with 1 and a sentence when something could not be
+voices: `voice`, `voice.LANG` and `others_voice`. It deletes through a link only
+the engine's own folder, moved to another disk: one that holds the engine's record
+or the Python runtime setup unpacks. Any other link, and `downloads`, `NAME.before`
+or the log when it is a link, is taken away alone; what it leads to stays, and its
+path is said. It says what it deleted and how much disk that freed, and exits with 1 and a sentence when something could not be
 deleted. Setting the engine up again works as the first time.
 
 An engine voice is written `engine:name`. It is used for its own language

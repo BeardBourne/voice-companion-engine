@@ -377,7 +377,7 @@ def voice_choices():
     parentheses), and its `id` is what `vc config voice.LANG ID` takes; `installed` is true when it can read now.
     An engine voice has its `license` (null where its source does not state one) and its `source`, its page. A
     voice the engine offers no more is listed where a setting still reads with it. `engines` says of each engine
-    whether it is installed and the disk it takes (`disk_bytes`), or can be on this machine and how much it
+    whether it is installed and the disk that removing it frees (`disk_bytes`), or can be on this machine and how much it
     downloads, or why not; `downloads` is what its setup downloads, from where and under which licence (see
     engines.terms), with `line` the sentence that says it, and `licenses` the address of the full list.
     `others` is the voice of the other sessions: its `voice` is the id of the voice's row where a language lists
@@ -402,7 +402,7 @@ def voice_choices():
         found.append({"name": name, "title": engine["title"], "about": engine["about"],
                       "installed": installed, "supported": why is None, "why": why,
                       "download_bytes": sum(size for _what, _source, size in plan),
-                      "disk_bytes": install.disk_bytes(engines.home(name)) if installed else 0,
+                      "disk_bytes": install.removal_bytes(name) if installed else 0,
                       "downloads": engines.terms(name), "licenses": engines.LICENSES_URL})
     offered = [engine["name"] for engine in found if engine["installed"] or engine["supported"]]
     others = (config.get(OTHERS_VOICE) or voices.AUTO).strip()

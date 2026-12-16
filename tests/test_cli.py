@@ -1116,7 +1116,7 @@ class VoiceChoicesTest(unittest.TestCase):
                    mock.patch.object(voices, "say_voices", return_value={}),
                    mock.patch.object(voices, "STUBBED", False),
                    mock.patch.object(engines, "installed", side_effect=lambda name: name in engines_installed),
-                   mock.patch.object(install, "disk_bytes", return_value=1_100_000_000)]
+                   mock.patch.object(install, "removal_bytes", return_value=1_100_000_000)]
         for name in ("kokoro", "piper", "espeak"):
             patches.append(mock.patch.object(install, name + "_supported", checked(name)))
             patches.append(mock.patch.object(install, name + "_plan", return_value=[("all", "here", 1000)]))

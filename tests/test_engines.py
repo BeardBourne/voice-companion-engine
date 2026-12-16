@@ -551,6 +551,8 @@ class InstallerTest(unittest.TestCase):
             os.makedirs(elsewhere)
             with open(os.path.join(elsewhere, "model.onnx"), "w") as handle:
                 handle.write("big")
+            with open(os.path.join(elsewhere, "installed.json"), "w") as handle:
+                handle.write('{"engine": "kokoro"}')  # recognisably the engine's own: followed
             os.makedirs(os.path.join(tmp, "engines"))
             home = os.path.join(tmp, "engines", "kokoro")
             os.symlink(elsewhere, home)
@@ -731,6 +733,115 @@ class RemoveTest(unittest.TestCase):
         self.assertEqual(install.disk_bytes(os.path.join(self.home, "nothing")), 0)
         self.assertEqual((install.space(1_234_000_000), install.space(431_218_227), install.space(4096)),
                          ("1.2 GB", "431 MB", "less than 1 MB"))
+
+
+class RemoveLinkTest(unittest.TestCase):
+    """A removal deletes through a link only the engine's own folder; any other link goes alone, and what it leads to
+    stays. Temporary folders only; the server, the controllers and the settings are stand-ins."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = os.path.realpath(tmp.name)  # the paths a link leads to are said in full
+        self.engines_dir = os.path.join(self.root, "engines")
+        os.makedirs(self.engines_dir)
+        self.home = os.path.join(self.engines_dir, "kokoro")
+        self.lines, self.saved = [], []
+        for patch in (mock.patch.object(engines, "ENGINES_DIR", self.engines_dir),
+                      mock.patch.object(engines, "stop", return_value=None),
+                      mock.patch.object(install, "_end_its_reading", return_value=0),
+                      mock.patch.object(install.state, "load_config", return_value={"voice": "auto", "voices": {}}),
+                      mock.patch.object(install.state, "save_config", side_effect=self.saved.append)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def folder(self, name, files):
+        path = os.path.join(self.root, name)
+        os.makedirs(path, exist_ok=True)
+        for relative, content in files.items():
+            os.makedirs(os.path.dirname(os.path.join(path, relative)), exist_ok=True)
+            with open(os.path.join(path, relative), "w") as handle:
+                handle.write(content)
+        return path
+
+    def test_a_link_to_the_engines_own_folder_goes_with_it_even_where_only_its_record_said_so(self):
+        # An engine moved to another disk, with nothing but its record to show it (as eSpeak's folder has): judged
+        # before the record is deleted.
+        target = self.folder("other-disk/kokoro", {"installed.json": '{"engine": "kokoro"}',
+                                                   "model/model.onnx": "x" * 2_000_000})
+        os.symlink(target, self.home)
+        self.assertGreaterEqual(install.removal_bytes("kokoro"), 2_000_000)
+        self.assertEqual(install.remove("kokoro", say=self.lines.append), 0)
+        self.assertFalse(os.path.lexists(self.home))
+        self.assertFalse(os.path.exists(target))
+        self.assertIn("deleted %s and the folder it led to, %s." % (self.home, target), self.lines[-1])
+
+    def test_a_link_to_a_folder_with_the_installers_runtime_goes_with_it(self):
+        target = self.folder("elsewhere/kokoro", {"python/bin/python3": "", "model/model.onnx": "x"})
+        os.symlink(target, self.home)
+        self.assertEqual(install.remove("kokoro", say=self.lines.append), 0)
+        self.assertFalse(os.path.exists(target))
+
+    def test_a_link_to_any_other_folder_goes_alone_and_the_folder_and_its_files_stay(self):
+        cases = ({"keep.txt": "mine"},                                         # a folder of the user's
+                 {"keep.txt": "mine", "installed.json": '{"engine": "piper"}'},  # another engine's
+                 {"keep.txt": "mine", "venv/bin/python3": ""})                   # a project with an environment
+        for number, files in enumerate(cases):
+            with self.subTest(files=sorted(files)):
+                target = self.folder("mine-%d" % number, files)
+                os.symlink(target, self.home)
+                self.assertEqual(install.removal_bytes("kokoro"), 0)  # what stays is not counted as freed
+                self.lines.clear()
+                self.assertEqual(install.remove("kokoro", say=self.lines.append), 0)
+                self.assertFalse(os.path.lexists(self.home))
+                self.assertEqual(support.read(os.path.join(target, "keep.txt")), "mine")
+                if "installed.json" in files:
+                    self.assertTrue(os.path.exists(os.path.join(target, "installed.json")))  # nor is its record deleted
+                self.assertEqual(self.lines[0], "Removed Kokoro.")
+                self.assertIn("Took away the link %s. The folder it led to, %s, is not recognisably Kokoro's own, so "
+                              "it stays: delete it yourself if you no longer need it." % (self.home, target), self.lines)
+
+    def test_a_link_in_place_of_downloads_the_engine_set_aside_or_the_log_goes_alone(self):
+        self.folder("engines/kokoro", {"installed.json": '{"engine": "kokoro"}', "model/model.onnx": "x"})
+        downloads = self.folder("Downloads", {"keep.txt": "mine"})
+        before = self.folder("old", {"installed.json": '{"engine": "kokoro"}', "keep.txt": "mine"})  # even an engine's
+        log = os.path.join(self.root, "my.log")
+        with open(log, "w") as handle:
+            handle.write("mine")
+        links = {os.path.join(self.engines_dir, "downloads"): downloads, self.home + ".before": before,
+                 os.path.join(self.engines_dir, "kokoro.log"): log}
+        for link, target in links.items():
+            os.symlink(target, link)
+        self.assertLess(install.removal_bytes("kokoro"), 1_000_000)  # nothing behind the links is counted
+        self.assertEqual(install.remove("kokoro", say=self.lines.append), 0)
+        self.assertFalse(os.path.exists(self.home))
+        for link, target in links.items():
+            self.assertFalse(os.path.lexists(link), link)
+            self.assertIn("Took away the link %s; what it led to, %s, stays." % (link, target), self.lines)
+        for kept in (os.path.join(downloads, "keep.txt"), os.path.join(before, "keep.txt"), log):
+            self.assertEqual(support.read(kept), "mine")
+        self.assertTrue(os.path.exists(os.path.join(before, "installed.json")))
+
+    def test_a_dry_run_names_the_link_it_would_take_away_and_counts_nothing_behind_it(self):
+        target = self.folder("mine", {"keep.txt": "x" * 3_000_000})
+        os.symlink(target, self.home)
+        self.assertEqual(install.remove("kokoro", say=self.lines.append, dry_run=True), 0)
+        self.assertEqual(self.lines, ["Would stop the Kokoro server and set back to auto the settings that name its voices.",
+                                      "Would take away the link %s, and keep what it leads to, %s." % (self.home, target)])
+        self.assertTrue(os.path.islink(self.home))
+
+    def test_disk_follows_a_link_only_when_asked_and_the_installer_deletes_through_one_only_an_engines_folder(self):
+        target = self.folder("mine", {"keep.txt": "x" * 2_000_000})
+        link = os.path.join(self.root, "link")
+        os.symlink(target, link)
+        self.assertEqual(install.disk_bytes(link), 0)
+        self.assertGreaterEqual(install.disk_bytes(link, follow=True), 2_000_000)
+        self.assertTrue(install._remove_tree(link))  # as the installer calls it: judged now
+        self.assertTrue(os.path.exists(os.path.join(target, "keep.txt")))
+        engine = self.folder("engine", {"python/bin/python3": ""})
+        os.symlink(engine, link)
+        self.assertTrue(install._remove_tree(link))
+        self.assertFalse(os.path.exists(engine))
 
 
 class EndItsReadingTest(unittest.TestCase):

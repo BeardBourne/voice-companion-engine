@@ -706,20 +706,41 @@ def install_espeak(say=print, dry_run=False):
     return 0
 
 
-def _remove_tree(path):
-    """Delete a folder, also when it is a link to a folder on another disk."""
+def _engine_folder(folder, name=None):
+    """True when `folder` is recognisably an engine's own: it holds the record that an engine (`name`, when given) is
+    installed there, or the Python runtime the installer unpacks into it. Only such a folder is deleted through a link."""
+    if not os.path.isdir(folder):
+        return False
+    engine = state.read_json(os.path.join(folder, "installed.json")).get("engine")
+    if engine and (name is None or engine == name):
+        return True
+    return os.path.lexists(os.path.join(folder, "python", "bin", "python3"))
+
+
+def _remove_tree(path, follow=None):
+    """Delete a folder, or a file. A link is taken away itself; the folder it leads to goes too only when it is an
+    engine's own, as an engine moved to another disk is: with `follow` None as _engine_folder judges it now, else as
+    `follow` says, judged before the record that is the sign was deleted. Whatever else a link leads to stays. True
+    when the path is gone; a link to a folder that was to go and could not stays, so that what is left can be found."""
     if os.path.islink(path):
         target = os.path.realpath(path)
-        shutil.rmtree(target, ignore_errors=True)
+        if _engine_folder(target) if follow is None else follow:
+            shutil.rmtree(target, ignore_errors=True)
+            if os.path.lexists(target):
+                return False
         _unlink(path)
-    else:
+    elif os.path.isdir(path):
         shutil.rmtree(path, ignore_errors=True)
+    else:
+        _unlink(path)
     return not os.path.lexists(path)
 
 
-def disk_bytes(path):
-    """The disk space the files under `path` take, a link to a folder on another disk followed; 0 when it is not
-    there. A file with two names (a hard link) counts once."""
+def disk_bytes(path, follow=False):
+    """The disk space the files under `path` take, 0 when it is not there; a file with two names (a hard link) counts
+    once. A link counts as the folder it leads to only with `follow`; else as nothing, since the link alone would go."""
+    if os.path.islink(path) and not follow:
+        return 0
     target = os.path.realpath(path)
     if not os.path.isdir(target):
         try:
@@ -756,12 +777,27 @@ def space(count):
 
 
 def _what_goes(name):
-    """The paths that removing an engine deletes and that are there: its folder (its Python runtime, its packages,
-    its model and voices, the record that it is installed), the engine a reinstall had set aside, what a failed setup
-    left downloaded, and its log."""
+    """What removing an engine deletes, judged before anything goes: [(path, follow, bytes)] for each path that is there.
+
+    The paths are its folder (its Python runtime, its packages, its model and voices, the record that it is installed)
+    and, where a setup left them, the engine a reinstall had set aside (NAME.before), what a failed setup downloaded
+    (the shared `downloads`) and its log. `follow` is true only for the engine's folder when it is a link to a folder
+    that is recognisably this engine's own (_engine_folder), as when the engine was moved to another disk: that folder
+    goes too. Any other link is taken away alone and what it leads to stays, counted as no disk freed. Nothing here
+    knows whether a setup of another engine is using `downloads` right now: no setup leaves a record that it runs.
+    """
     home = engines.home(name)
-    paths = [home, home + ".before", os.path.join(engines.ENGINES_DIR, "downloads"), engines.log_path(name)]
-    return [path for path in paths if os.path.lexists(path)]
+    found = []
+    for path in (home, home + ".before", os.path.join(engines.ENGINES_DIR, "downloads"), engines.log_path(name)):
+        if os.path.lexists(path):
+            follow = path == home and os.path.islink(path) and _engine_folder(os.path.realpath(path), name)
+            found.append((path, follow, disk_bytes(path, follow)))
+    return found
+
+
+def removal_bytes(name):
+    """The disk that removing an engine frees (see _what_goes): what a menu's question says."""
+    return sum(size for _path, _follow, size in _what_goes(name))
 
 
 def _end_its_reading(name):
@@ -813,28 +849,38 @@ def _forget_voices(name):
 def remove(name, say=print, dry_run=False):
     """Remove an engine: what it is made of, its server, and the settings that name its voices (`vc setup NAME --remove`).
 
-    In this order, so that nothing starts it again while it goes and no reading fails on the way:
+    What goes is judged first (_what_goes): a link is followed only to the engine's own folder. Then, in this order,
+    so that nothing starts it again while it goes and no reading fails on the way:
     1. the record that it is installed goes, so a sentence read from now on gets the voice that `auto` gives;
     2. the reading that sounds in one of its voices ends, as a reading of a front end ends (_end_its_reading);
     3. its server is stopped, that one only (engines.stop);
-    4. its folders go (_what_goes), and with them the disk they took;
+    4. its folders go, and with them the disk they took; a link that is not followed is taken away alone, and the
+       path of what it leads to is said, for the user to delete if they wish;
     5. `voice`, `voices.LANG` and `others_voice` that name one of its voices are set back to auto.
     It says what it did and how much disk it freed. 0 when it is gone, or was never there; 1, with a sentence that
     says what to do, when something of it could not be deleted.
     """
     title = engines.ENGINES[name]["title"]
-    paths = _what_goes(name)
-    freed = sum(disk_bytes(path) for path in paths)
+    home = engines.home(name)
+    found = _what_goes(name)
+    freed = sum(size for _path, _follow, size in found)
+    links = [(path, os.path.realpath(path)) for path, follow, _size in found if os.path.islink(path) and not follow]
+    deleted = ["%s and the folder it led to, %s" % (path, os.path.realpath(path)) if follow else path
+               for path, follow, _size in found if follow or not os.path.islink(path)]
     if dry_run:
-        if paths:
+        if found:
             say("Would stop the %s server, delete %s (%s) and set back to auto the settings that name its voices."
-                % (title, ", ".join(paths), space(freed)))
+                % (title, _listed(deleted), space(freed)) if deleted else
+                "Would stop the %s server and set back to auto the settings that name its voices." % title)
+            for link, target in links:
+                say("Would take away the link %s, and keep what it leads to, %s." % (link, target))
         else:
             say("%s is not installed." % title)
         return 0
-    installed = os.path.lexists(engines.home(name))
+    installed = os.path.lexists(home)
     if installed:
-        _unlink(engines.manifest_path(name))
+        if not os.path.islink(home) or any(follow for path, follow, _size in found if path == home):
+            _unlink(engines.manifest_path(name))  # never in a folder that is not the engine's own
         if _end_its_reading(name):
             say("The reading in a %s voice ended." % title)
         stopped = engines.stop(name)
@@ -842,20 +888,28 @@ def remove(name, say=print, dry_run=False):
             say("Stopped the %s server." % title)
         elif stopped is False:
             say("The %s server did not stop; the disk it takes is freed when it ends." % title)
-    for path in paths:
-        _remove_tree(path) if os.path.isdir(path) else _unlink(path)
-    left = [path for path in paths if os.path.lexists(path)]
+    left = []
+    for path, follow, _size in found:
+        if not _remove_tree(path, follow=follow):
+            left.append(os.path.realpath(path) if follow and os.path.islink(path) else path)
     named = _forget_voices(name)
     if left:
         say("%s could not be removed completely: %s is still there. Delete it by hand, then run `vc setup %s "
             "--remove` again." % (title, left[0], name))
         return 1
     if installed:
-        say("Removed %s and freed %s: deleted %s." % (title, space(freed), _listed(paths)))
+        say("Removed %s and freed %s: deleted %s." % (title, space(freed), _listed(deleted)) if deleted else
+            "Removed %s." % title)
     else:
         say("%s is not installed." % title)
-        if paths:
-            say("Deleted what a setup of it had left, %s: %s." % (space(freed), _listed(paths)))
+        if deleted:
+            say("Deleted what a setup of it had left, %s: %s." % (space(freed), _listed(deleted)))
+    for link, target in links:
+        if link == home:
+            say("Took away the link %s. The folder it led to, %s, is not recognisably %s's own, so it stays: delete "
+                "it yourself if you no longer need it." % (link, target, title))
+        else:
+            say("Took away the link %s; what it led to, %s, stays." % (link, target))
     if named:
         say("These settings named its voices and are auto again: %s." % ", ".join(named))
     return 0

@@ -22,8 +22,10 @@
   own socket, and by the process id it gives if it does not leave. Its folder goes (its Python runtime, packages,
   model and voices), with its log and what a failed setup left. `voice`, `voice.LANG` and `others_voice` that
   name one of its voices go back to auto (`others_voice` stayed before). It says what it deleted and how much disk
-  that freed, and exits with 1 and a sentence when something could not be deleted. `vc voice --json` gives the
-  disk an installed engine takes (`disk_bytes`). Before, it stopped the servers of every engine, left
+  that freed, and exits with 1 and a sentence when something could not be deleted. It deletes through a link only the engine's own
+  folder (one that holds its record or the Python runtime setup unpacks); any other link, and `downloads`,
+  `NAME.before` or the log when it is a link, goes alone, and the path of what it led to is said. `vc voice --json`
+  gives the disk that removing an installed engine frees (`disk_bytes`), which counts nothing behind such a link. Before, it stopped the servers of every engine, left
   `others_voice` naming a voice that was gone, and did not say what it freed.
 
 ### A voice menu, slower speeds that are slower, and new voices found at once
