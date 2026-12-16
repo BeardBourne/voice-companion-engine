@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### The main session and the other sessions, the licences before a download, and an engine removed cleanly
+
+- The session the voice is with is the main session; every other one is one of the other sessions. `vc voice
+  others`, `vc voice` and `vc help` say "the main session's voice" where they said "the same voice".
+- `vc voice --json` also gives `others`, the voice of the other sessions: the id of its row, or null when they
+  have the main session's voice, and its line, so that a menu reads no prose. A voice is `installed` only when it
+  can read now: a Piper voice whose files are not here yet is not. A Piper voice offered no more is listed where
+  a setting still reads with it.
+- Voice Companion ships neither Kokoro nor Piper. `vc setup kokoro` and `vc setup piper` say, before they
+  download anything, that the engine is not part of Voice Companion and that you use it under its own licences,
+  then what is downloaded, from where and under which licence, and the address of the full list in
+  `docs/engines.md`. A licence its source does not state is not named: the line gives the page to read it.
+  The facts are one table, which `vc voice --json` gives as each engine's `downloads` and `licenses` and each
+  engine voice's `license` and `source`.
+- `vc setup kokoro --remove` and `vc setup piper --remove` remove that engine and nothing else. A reading in one
+  of its voices ends as a skip ends it, and what waits goes on in the voice `auto` gives; the record that it is
+  installed goes first, so no sentence starts it again on the way. Its server stops, that one alone, through its
+  own socket, and by the process id it gives if it does not leave. Its folder goes (its Python runtime, packages,
+  model and voices), with its log and what a failed setup left. `voice`, `voice.LANG` and `others_voice` that
+  name one of its voices go back to auto (`others_voice` stayed before). It says what it deleted and how much disk
+  that freed, and exits with 1 and a sentence when something could not be deleted. It deletes through a link only the engine's own
+  folder (one that holds its record or the Python runtime setup unpacks); any other link, and `downloads`,
+  `NAME.before` or the log when it is a link, goes alone, and the path of what it led to is said. `vc voice --json`
+  gives the disk that removing an installed engine frees (`disk_bytes`), which counts nothing behind such a link. Before, it stopped the servers of every engine, left
+  `others_voice` naming a voice that was gone, and did not say what it freed.
+
 ### A voice menu, slower speeds that are slower, and new voices found at once
 
 - A voice downloaded while a playback controller runs is used from the next reading. The controller asked
@@ -16,6 +42,22 @@
   about half the normal speed, the slowest these voices go.
 - `vc faster` and `vc slower` step through 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75 and 2: finer below
   the normal speed, and down to half of it.
+
+### Lessac and Claude are offered no more
+
+Lessac's recordings, Lessac Technologies' data for the Blizzard Challenge 2013, are licensed under its Research
+Licence Agreement, which allows research use only and rules out any commercial use. Claude's model card names no
+dataset and no speaker, so the rights in its recordings cannot be traced to their source.
+
+- `vc setup piper` downloads three voices, about 309 MB instead of 435 MB, and Piper takes about 0.6 GB of disk
+  instead of 0.7 GB. `vc voice piper` lists Alba, Cori and Davefx.
+- Alba reads an English text when Piper chooses the voice; it was Lessac. Davefx reads a Spanish text; it was
+  Claude. The voice table gives Davefx as a man's voice; it gave every Piper voice as a woman's.
+- Where the files of Lessac or Claude are already on the machine and a setting names it, it reads on as before,
+  at the level measured for it. Where its files are not there, it is like any voice that cannot speak: the
+  automatic choice reads instead.
+- Nothing deletes their files. Setting Piper up again with `--force` moves every voice file the new copy does not
+  pin into it, so no voice is taken away.
 
 ### What a newcomer meets on Linux
 

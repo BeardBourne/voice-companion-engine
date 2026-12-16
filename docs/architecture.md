@@ -784,7 +784,9 @@ client.enqueue(owner, line, reading_id, voice, rate, kind="ping",
 
 The lines of other sessions may have a voice of their own, so that the user hears
 at once that a line comes from elsewhere: the setting `others_voice`, which
-`vc voice others NAME` sets. At `auto`, its default, every line has the one voice.
+`vc voice others NAME` sets. The session that has the voice is the main session,
+and every other one is one of the other sessions. At `auto`, its default, their
+lines have the main session's voice.
 
 - **A line names the session it speaks for in `sender`.** A ping always did, for
   `_replace_ping`; the line of what waits in another session does too, and so does
