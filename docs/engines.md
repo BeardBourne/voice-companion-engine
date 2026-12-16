@@ -18,15 +18,19 @@ Three engines are included:
 ## Using an engine
 
 ```text
-vc setup piper                  install it (downloads about 309 MB, takes about 0.6 GB,
-                                3 voices); again later, add the voices a newer copy
-                                offers, and nothing else
-vc setup kokoro                 install it (downloads about 510 MB, takes about 1 GB)
+vc setup piper                  install it with one voice, Alba (downloads about 183 MB,
+                                takes about 0.5 GB)
+vc setup kokoro                 install it with one voice, Emma (downloads about 481 MB,
+                                takes about 1 GB)
 vc setup espeak                 use the espeak-ng program already installed
-vc voice piper                  list its voices
+vc voice catalogue piper en     the voices you can add: size, page, terms, which are here
+vc voice add piper:en_GB-cori-medium   download that voice alone (its engine first
+                                where it is not installed)
+vc voice piper                  list your voices of it
 vc voice piper:en_GB-cori-medium  choose one
 vc config voice.es piper:NAME   or one for a single language
 vc voice auto                   the best installed engine again (the Mac's voices on macOS)
+vc voice remove piper:en_GB-cori-medium   delete one voice; the engine stays
 vc setup piper --remove         remove it: its files, its server, and the settings
                                 that name its voices go back to auto
 ```
@@ -41,6 +45,48 @@ or the Python runtime setup unpacks. Any other link, and `downloads`, `NAME.befo
 or the log when it is a link, is taken away alone; what it leads to stays, and its
 path is said. It says what it deleted and how much disk that freed, and exits with 1 and a sentence when something could not be
 deleted. Setting the engine up again works as the first time.
+
+## One voice at a time
+
+Voice Companion ships no engine and no voice. A setup downloads the engine and one
+voice: the one you picked with `vc voice add ID`, or else Piper's Alba or Kokoro's
+Emma. Every other voice of both engines can be added, one at a time; hear them first
+on [Piper's samples page](https://rhasspy.github.io/piper-samples/) and
+[Kokoro's demo](https://huggingface.co/spaces/hexgrad/Kokoro-TTS).
+
+- `vc voice catalogue [ENGINE] [LANGUAGE] [--json]` lists what can be added: each
+  voice's id, name, language, quality and size, its page (where its terms are), the
+  words of its licence where they are known, and whether it is here; and each engine's
+  sample page, and what setting it up takes before its first voice. Piper's list is
+  its catalogue, `voices.json` in its voice repository on Hugging Face, fetched when it
+  is asked for, at most once an hour, and kept in `engines/piper-voices.json` with the
+  time it was fetched and the revision it came from; when the network is away the copy
+  is used, however old, and the list says how old. Kokoro's list is the engine's own
+  (`KOKORO_VOICES`, the voices it can speak), pinned with its files.
+- `vc voice add ID` downloads that one voice: for Piper the model and its settings,
+  for Kokoro the voice's file. Where the engine is not installed, its setup runs
+  first, with that voice, and says what it downloads, from where and under which
+  licence, as `vc setup` does. Its progress lines are setup's ("      Cori, High: 45%
+  of 114 MB"), and a signal to end (the app's Cancel) ends it and deletes what was
+  half-downloaded. A voice this copy pins (Alba, Cori, Davefx, every Kokoro voice)
+  comes from its pinned revision and is checked by SHA-256; any other Piper voice comes
+  from the revision the catalogue came from and is checked by its size and MD5, as the
+  catalogue gives them.
+- `vc voice remove ID` deletes one voice's files and sets back to auto every setting
+  that named it. Removing an engine's last voice leaves the engine in place: `vc setup
+  NAME --remove` removes the engine.
+
+`vc voice`, `vc voice --json` and the voice menus list, of an engine, only the voices
+you have: for Piper, the voices whose files are in its folder; for Kokoro, whose voice
+files are small, the voices in its record (the `voices` of its `installed.json`, which
+setup writes with the voice it brought, and `vc voice add` and `remove` keep) and any a
+setting names. An engine installed before voices were added one at a time loses nothing
+it uses: Piper's voices are the files it has, and a Kokoro without the record keeps
+listing the voices a setting names and each language's default, which `auto` reads
+with; the record is written from them the first time a voice is added or removed.
+`auto` reads a language with the engine's default voice for it where you have that
+voice, else with your first voice of the language. Setting an engine up again keeps the
+voices you have.
 
 An engine voice is written `engine:name`. It is used for its own language
 only; texts in other languages keep the voice they had. If the engine
@@ -150,14 +196,14 @@ is stopped, what was not yet started for it is not made at all.
 ## What `vc setup kokoro` installs
 
 Everything goes into `~/.voice-companion/engines/kokoro`. The table below
-lists the 4 parts, about 500 MB of downloads and 1 GB on disk.
+lists the 4 parts, about 480 MB of downloads and 1 GB on disk.
 
 | Part | From | Pinned by |
 |---|---|---|
 | CPython 3.12, self-contained | python-build-standalone on GitHub | SHA-256 |
 | 77 Python packages, prebuilt | PyPI | exact version and SHA-256 |
 | English language data for spaCy | spaCy models on GitHub | SHA-256 |
-| Kokoro model and 54 voices | onnx-community on Hugging Face | revision and SHA-256 per file |
+| Kokoro model and one voice (Emma, or the one picked) | onnx-community on Hugging Face | revision and SHA-256 per file |
 
 Every file is checked against a SHA-256 written in this repository before it
 is used; pip runs with `--require-hashes` and ignores your own pip settings.
@@ -180,15 +226,23 @@ Linux one.
 ## Licenses of what is installed
 
 Voice Companion is MIT-licensed and contains none of the following. It ships
-neither Kokoro nor Piper: setup downloads them to your machine at your request,
-and you use them under their own licenses. `vc setup kokoro` and `vc setup piper`
-say what they download, from where and under which license before they download
-anything, and the Mac app's question to install one says the same; the facts are
-kept in one place, `ENGINE_TERMS` and `PIPER_VOICE_TERMS` in
-`voice_companion/engines/__init__.py`, and `vc voice --json` gives them as each
-engine's `downloads`. Each was read at its source on 2026-12-15 and 2026-12-16:
-the model cards on Hugging Face, the packages' metadata on PyPI, the projects on
-GitHub.
+no engine and no voice: setup and `vc voice add` download them to your machine at
+your request, and you use them under their own licenses. `vc setup kokoro`,
+`vc setup piper` and `vc voice add` say what they download, from where and under
+which license before they download anything, and the Mac app says the same; the
+facts are kept in one place, `ENGINE_TERMS` and `PIPER_VOICE_TERMS` in
+`voice_companion/engines/__init__.py`, and `vc voice --json` and `vc voice catalogue
+--json` give them as each engine's `downloads` and each voice's `license`, `terms`
+and `page`. Each was read at its source on 2026-12-15 and 2026-12-16: the model
+cards on Hugging Face, the packages' metadata on PyPI, the projects on GitHub.
+
+Each Piper voice has terms of its own, in the MODEL_CARD beside its files in Piper's
+voice repository: that is its page, which `vc voice catalogue` names and the app's
+Licence button opens. The ones read at their source are below. For every other voice
+the line says "see its page", with the address, and its terms count as not known. A
+voice whose terms are restricted or not known is downloaded only after you said yes
+to them, once: `vc voice add` asks at a terminal and wants `--yes` where no one can be
+asked, and the app asks in a dialog; both name the page.
 
 - Kokoro-82M, the model: Apache-2.0, by hexgrad. The ONNX files setup downloads
   are onnx-community's, Apache-2.0 as well.
@@ -209,10 +263,15 @@ GitHub.
   embeds espeak-ng.
 - The Piper voices, from Piper's voice repository on Hugging Face: Alba, made
   from the [Alba corpus](https://datashare.ed.ac.uk/handle/10283/3270) of the
-  University of Edinburgh, CC BY 4.0; Cori, made from the
+  University of Edinburgh, CC BY 4.0; Cori (medium), made from the
   [Hi-Fi TTS](https://www.openslr.org/109/) recordings of Cori Samuel,
   CC BY 4.0; Davefx, made from the Open Home Foundation's
-  [voice datasets](https://github.com/OHF-Voice/voice-datasets), CC0.
+  [voice datasets](https://github.com/OHF-Voice/voice-datasets), CC0. Lessac, in
+  each quality, made from Lessac Technologies' recordings for the Blizzard
+  Challenge 2013: for research use only (Blizzard 2013 licence). Claude (es-MX):
+  its model card names no dataset and no speaker, so its origin and terms are
+  unclear: read its page. Every other voice: see its page.
+- Kokoro's voices are part of the Kokoro-82M model: Apache-2.0.
 
 If you pass Voice Companion on together with Piper or espeak-ng, the
 GPL's terms cover that combination.
@@ -223,25 +282,24 @@ recordings of the voices that come with macOS.
 
 ## Languages
 
-Piper offers three voices in this copy: Alba (a Scottish speaker, the voice
-an English text gets) and Cori (an English one), a pair of British voices that
-differ a little, for the main session and the other sessions, and
-Davefx (es-ES, a man's voice), the voice a Spanish text gets. Each
-has its own license, named in its MODEL_CARD: Alba's recordings are the Alba
-speech corpus of the University of Edinburgh, and Cori's are those of Cori
-Samuel, a LibriVox reader, in NVIDIA's Hi-Fi TTS dataset, both CC BY 4.0;
-Davefx is CC0. Two voices of earlier copies are offered no more. Lessac
-(American English): its recordings, Lessac Technologies' data for the Blizzard
-Challenge 2013, are licensed for research only. Claude (Mexican Spanish): its
-model card names no dataset and no speaker, so the rights in its recordings
-cannot be traced to their source. Where the files of either are still on the
-machine and a setting names it, it reads on, at the level measured for it;
-setting Piper up again neither downloads it nor takes it away. Piper's
-own catalogue has many more voices. One is added to `piper-files.json`, the
-voice table and the gains of `piper_engine.py`, measured with
-`scripts/dev/piper_level.py`; an engine installed before then gets it with
-`vc setup piper`, which downloads that voice alone. eSpeak NG reads every language in `ESPEAK_VOICES`, in its own robotic
-voice; it is the fallback when no neural engine is installed.
+Piper's catalogue has about 190 voices in some 60 languages, every one of which
+can be added. This copy pins three of them: Alba (a Scottish speaker, the voice a
+setup brings and an English text gets) and Cori (an English one), a pair of British
+voices that differ a little, for the main session and the other sessions, and Davefx
+(es-ES, a man's voice), the voice a Spanish text gets where you added it. Each has its
+own license, named in its MODEL_CARD: Alba's recordings are the Alba speech corpus of
+the University of Edinburgh, and Cori's are those of Cori Samuel, a LibriVox reader, in
+NVIDIA's Hi-Fi TTS dataset, both CC BY 4.0; Davefx is CC0. Lessac (American English):
+its recordings, Lessac Technologies' data for the Blizzard Challenge 2013, are licensed
+for research only. Claude (Mexican Spanish): its model card names no dataset and no
+speaker, so the rights in its recordings cannot be traced to their source. Both can be
+added, after you said yes to their terms. The voices of the catalogue come in four
+qualities: medium and high speak at 22050 Hz, the rate the server plays; a low or
+extra-low voice speaks at 16000 Hz, and its sound is brought to 22050 Hz. The five
+voices above play at the level measured for each with `scripts/dev/piper_level.py`
+(the gains of `piper_engine.py`); any other plays at the level it is made at. eSpeak
+NG reads every language in `ESPEAK_VOICES`, in its own robotic voice; it is the
+fallback when no neural engine is installed.
 
 Kokoro reads English (American and British), Spanish, French, Italian,
 Brazilian Portuguese and Hindi here. Its Japanese and Chinese voices need

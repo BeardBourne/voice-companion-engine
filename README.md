@@ -110,36 +110,59 @@ with the other system voices.
 ### Speech engines (needed on Linux, optional on a Mac)
 
 ```sh
-vc setup piper        # neural, fast; 3 voices; downloads about 309 MB
-vc setup kokoro       # neural, larger; 54 voices; downloads about 510 MB
+vc setup piper        # neural, fast; with one voice, Alba; downloads about 183 MB
+vc setup kokoro       # neural, larger; with one voice, Emma; downloads about 481 MB
 vc setup espeak       # robotic; no download; needs the espeak-ng program
 ```
 
-Each setup says what it downloads, from where and how big it is, before it starts;
-the figures above are the ones it prints, and they differ by a few MB with the
-machine. Piper takes about 0.6 GB of disk and Kokoro about 1 GB; eSpeak NG takes only
-the few MB its package needs. Everything goes into `~/.voice-companion`, and
-`vc setup <engine> --remove` removes it again, sets every voice that was one of its back to
-automatic, and says how much disk that freed. A setup that fails keeps what it had
-downloaded, so the next try does not fetch it again.
+Voice Companion ships no engine and no voice: each setup downloads the engine and
+one voice, and says what it downloads, from where, under which licence and how big
+it is, before it starts; the figures above are the ones it prints, and they differ by
+a few MB with the machine. Piper takes about 0.5 GB of disk and Kokoro about 1 GB;
+eSpeak NG takes only the few MB its package needs. Everything goes into
+`~/.voice-companion`, and `vc setup <engine> --remove` removes it again, sets every
+voice that was one of its back to automatic, and says how much disk that freed. A
+setup that fails keeps what it had downloaded, so the next try does not fetch it again.
 
 [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) is an open neural voice.
 It puts about 1 GB on disk in `~/.voice-companion/engines/kokoro`: a Python
-runtime of its own, the speech packages and the model with 54 voices. English
-text is then read by Emma. `vc voice kokoro` lists the others and
-`vc voice kokoro:af_heart` picks one; `vc voice auto` goes back to the best
-installed engine (the Mac's voices on macOS).
+runtime of its own, the speech packages, the model and one voice. English
+text is then read by Emma. `vc voice add kokoro:af_heart` adds another;
+`vc voice auto` goes back to the best installed engine (the Mac's voices on macOS).
 
 Kokoro needs a Mac with Apple silicon and macOS 14 or newer, or Linux on
 x86_64 or arm64 with glibc 2.28 or newer. While it speaks it holds about
 750 MB of memory, and it leaves after 15 idle minutes. It reads English,
 Spanish, French, Italian, Portuguese and Hindi here.
 
-[Piper](https://github.com/OHF-Voice/piper1-gpl) is the lighter neural voice: three
-voices (Alba, Scottish; Cori, English; Davefx, Spanish), fast enough to keep up with the reading on a modest machine. It is the
-first engine `auto` picks on Linux. eSpeak NG is the smallest of all and needs only
-its program; it speaks every language, robotically.
+[Piper](https://github.com/OHF-Voice/piper1-gpl) is the lighter neural voice, fast
+enough to keep up with the reading on a modest machine; its setup brings Alba, a
+Scottish voice. It is the first engine `auto` picks on Linux. eSpeak NG is the
+smallest of all and needs only its program; it speaks every language, robotically.
 [docs/engines.md](docs/engines.md) says what is installed and how it works.
+
+### More voices, one at a time
+
+Kokoro and Piper have many more voices: Piper's catalogue has about 190, in some 60
+languages. Hear them first, on [Piper's samples page](https://rhasspy.github.io/piper-samples/)
+and [Kokoro's demo](https://huggingface.co/spaces/hexgrad/Kokoro-TTS), then add the
+ones you like:
+
+```sh
+vc voice catalogue piper en            # what you can add: size, page, terms, and which are here
+vc voice add piper:en_GB-cori-medium   # that voice alone; its engine first where it is not installed
+vc voice remove piper:en_GB-cori-medium
+```
+
+Voices are not part of Voice Companion: you download them and use them under their
+own licences. Each voice's terms are on its page (for Piper, the MODEL_CARD beside its
+files). A voice whose terms are not known to be open, such as Lessac (research use
+only) or Claude (its origin and terms are unclear), is downloaded only after you say
+yes; where no one can be asked, `--yes` says it. `vc voice remove` deletes one voice
+and sets back to automatic every setting that named it; the engine stays, also with
+no voice left. `vc voice` and the voice menus list only the voices you have. Piper's
+list of voices is fetched from huggingface.co when it is asked for, at most once an
+hour, and the copy kept of it is used when the network is away.
 
 ## Read selected text
 
@@ -229,8 +252,11 @@ These work from any terminal.
 | `vc play`, `vc pause`, `vc stop` | Control the current reading; `stop` ends it and drops what waits, as a double press of the play/pause key does |
 | `vc previous`, `vc next` | What the keys below do, for a key of your own; `vc next` with nothing newer says where things stand |
 | `vc keys [--session NAME]` | Which session the media keys act on. They follow the last reading; `vc keys --session NAME` pins them to a session: they act on it whenever nothing else is being read or paused, and the pin is dropped when that session's controller has ended (it ends after an hour with nothing to read). `vc keys --last` lets them follow the last reading again, and `vc keys` alone says which |
-| `vc voice [NAME]` | Use a voice; without a name, the voice each language gets. `vc voice --json` gives the same for a program, such as a voice menu: per language the voice in use, the setting that chose it and the voices that could read it; per engine whether it is installed or can be, the disk it takes, and what its setup downloads, from where and under which license; and the voice of other sessions |
+| `vc voice [NAME]` | Use a voice; without a name, the voice each language gets. `vc voice --json` gives the same for a program, such as a voice menu: per language the voice in use, the setting that chose it and the voices that could read it (of an engine, only the voices you have); per engine whether it is installed or can be, the disk it takes, and what its setup downloads, from where and under which license; and the voice of other sessions |
 | `vc voice others [NAME]` | A voice of their own for the lines of other sessions; `auto` gives them the main session's voice |
+| `vc voice catalogue [ENGINE] [LANGUAGE]` | The voices of Kokoro and Piper you can add: size, page, terms, and whether each is here, with the page where an engine's voices can be heard. `--json` gives the same for a program, such as the app's Add a Voice window |
+| `vc voice add ID` | Download one voice (for Piper its files only), and its engine first where it is not installed, with the progress setup prints. A voice whose terms are not known to be open asks first; `--yes` answers for a program. `--dry-run` says what it would download |
+| `vc voice remove ID` | Delete one voice; every setting that named it goes back to auto. The engine stays: `vc setup NAME --remove` removes it |
 | `vc speed [NUMBER]` | How fast it speaks. `vc speed` alone says both numbers, as in "1.25× (255 words a minute; normal speed 204)". `vc speed 204` sets the normal speed, in words a minute (90 to 400), and leaves the multiple alone; `vc speed 1.5x` (also `1.5×` and `x1.5`) sets a multiple of the normal speed, from 0.5× to 4×; a number from 0.5 to 4 alone, as `vc speed 1.5`, is a multiple too, and a comma may be the decimal mark (`1,5x`) |
 | `vc faster`, `vc slower` | Step the multiple through 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75 and 2, and stop at the ends (`vc speed Nx` goes further, up to 4×). A reading that is going on is not touched: what is read next takes the new speed, as with `vc speed 204` |
 | `vc say TEXT` | Read any text aloud |

@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### Voices one at a time: the catalogue, `vc voice add` and `vc voice remove`
+
+- Voice Companion ships no engine and no voice. `vc setup piper` downloads the engine with one voice, Alba (about
+  183 MB, was 309 MB with three voices); `vc setup kokoro` the engine, its model and one voice, Emma (about 481 MB,
+  was 510 MB with all 54). What setup and its dry run print, and the licences they name, follow from that one voice.
+- `vc voice catalogue [ENGINE] [LANGUAGE] [--json]` lists every voice of Kokoro and Piper that can be added: its id,
+  name, language, quality and size, its page (for Piper the MODEL_CARD beside its files, for Kokoro the model's card),
+  the words of its licence where they are known, the kind of its terms (`open`, `restricted`, `unknown`), and whether
+  it is here; and of each engine the page where its voices can be heard first (`samples`), what setting it up takes
+  before its first voice, and its licences. Piper's list is its catalogue, `voices.json` in its voice repository,
+  fetched when it is asked for, at most once an hour, and kept in `engines/piper-voices.json` with its age and
+  revision; when the network is away the copy is used, and the list says how old it is.
+- `vc voice add ID` downloads that one voice (for Piper its two files only), with setup's progress lines, and installs
+  its engine first, with that voice, where it is not installed. A voice whose terms are restricted or not known asks
+  once before it downloads and names its page: yes at a terminal, `--yes` elsewhere. Lessac and Claude are no longer
+  retired: like every voice of the catalogue they can be added, after their terms ("for research use only (Blizzard
+  2013 licence)"; "its origin and terms are unclear: read its page"); every other voice not read at its source says
+  "see its page". A pinned voice is checked by SHA-256, any other by the size and MD5 the catalogue gives. A signal to
+  end deletes what was half-downloaded.
+- `vc voice remove ID` deletes one voice and sets back to auto every setting that named it; the engine stays, also with
+  no voice left (`vc setup NAME --remove` removes it).
+- `vc voice`, `vc voice --json` and the voice menus list of an engine only the voices you have, not its catalogue:
+  Piper's whose files are here; Kokoro's in its record (`voices` in its `installed.json`) or named by a setting. An
+  engine installed before keeps everything it uses: Piper's files are its voices, and a Kokoro without the record
+  keeps the voices a setting names and each language's default. `auto` reads with a voice you have. `vc voice --json`
+  gives each engine's `samples`; a voice's `label` names its quality when it is not medium ("Piper Cori, High, en-GB").
+- `vc setup piper` on an installed Piper no longer adds the voices of this copy's table; `vc voice add` adds a voice.
+  A low or extra-low Piper voice (16000 Hz) is brought to the rate the server plays. The setup's first test, and the
+  server's first voice, are the voice that is here.
+
 ### The main session and the other sessions, the licences before a download, and an engine removed cleanly
 
 - The session the voice is with is the main session; every other one is one of the other sessions. `vc voice
