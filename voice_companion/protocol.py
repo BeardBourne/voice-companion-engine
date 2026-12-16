@@ -45,7 +45,7 @@ not know the field ignores it.
 CONTROL is 5 since the lines of other sessions may have a voice of their own. `sender`
 in an `enqueue` was a ping's alone; now any line may name the session it speaks for,
 and a controller of another session reads it in the voice of the setting
-`others_voice`, as it reads the reply its ping announces. A controller of number 4
+`others_voices`, as it reads the reply its ping announces. A controller of number 4
 takes the field without a word and reads every line in the one voice, the case that
 raised the number to 2; with number 5 it is asked to retire at the next reading. The
 `handed` lines of an `interrupt` keep their `sender` too, so that the controller the

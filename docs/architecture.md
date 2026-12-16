@@ -783,10 +783,18 @@ client.enqueue(owner, line, reading_id, voice, rate, kind="ping",
 ### The voice of other sessions
 
 The lines of other sessions may have a voice of their own, so that the user hears
-at once that a line comes from elsewhere: the setting `others_voice`, which
-`vc voice others NAME` sets. The session that has the voice is the main session,
-and every other one is one of the other sessions. At `auto`, its default, their
-lines have the main session's voice.
+at once that a line comes from elsewhere: one per language, as the main session
+has (`voice.LANG`), kept in the setting `others_voices` (language to voice), which
+`vc voice others NAME` sets for the language of the voice named and
+`vc config others_voice.LANG NAME` for the language named. The session that has
+the voice is the main session, and every other one is one of the other sessions.
+A language with no entry, the default, has the main session's voice; `vc voice
+others auto` clears every entry and `vc voice others LANG auto` one. An older copy
+kept one voice, `others_voice`, which read the lines of its own language only and
+left the others in the main session's voice without a word; the first reading of
+the settings carries it over to the entry of its voice's language and deletes the
+old key (`state._carried_over`). Removing a voice or an engine clears the entries
+that name it, as it clears `voice.LANG`.
 
 - **A line names the session it speaks for in `sender`.** A ping always did, for
   `_replace_ping`; the line of what waits in another session does too, and so does
@@ -795,11 +803,12 @@ lines have the main session's voice.
   not the controller's own session. A line that names none, such as `vc say`, a
   reply of the session itself, or a ping of the session itself at the rung of Ping,
   keeps the voice of all.
-- **That voice reads the lines of its own language** (`voices.for_others`). It is
-  put among the reading's voices per language, for the line's language, where it
-  wins over a voice chosen for that language with `voice.LANG`. A line of another
-  language keeps the voice it would have had, since a voice cannot read a language
-  it was not made for.
+- **A line takes its language's entry** (`voices.for_others`): the entry of the
+  line's language, or of that language without its region. It is put among the
+  reading's voices per language, for the line's language, where it wins over a
+  voice chosen for that language with `voice.LANG`. A language with no entry, or
+  whose entry cannot read it now, keeps the voice it would have had: the main
+  session's.
 - **Any voice will do**: a `say` voice, a Siri voice, or an engine voice (Piper,
   Kokoro, eSpeak). Each reading starts its own speech process, or asks the engine
   server for its own voice, so two voices simply take turns. A server keeps every

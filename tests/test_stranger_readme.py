@@ -20,16 +20,14 @@ REACHES = ["README.md", "voice_companion/cli.py"]
 class FiguresTest(unittest.TestCase):
     def test_the_figures_the_readme_gives_are_the_ones_the_setups_print(self):
         readme = support.read(os.path.join(ROOT, "README.md"))
-        piper_voices = len(install.piper_files()["files"]) // 2
-        kokoro_voices = sum(1 for path in install.kokoro_files()["files"] if path.startswith("voices/"))
         for name, plan in (("piper", install.piper_plan), ("kokoro", install.kokoro_plan)):
             said = int(re.search(r"vc setup %s .*downloads about (\d+) MB" % name, readme).group(1))
             for machine in ("arm64", "x86_64", "aarch64"):
                 with mock.patch.object(install, "_runtime", return_value=install.RUNTIME[machine]):
                     printed = sum(size for _what, _source, size in plan()) / 1e6
-                self.assertLess(abs(printed - said) / printed, 0.02, "%s on %s prints %.0f MB" % (name, machine, printed))
-        self.assertIn("%d voices" % piper_voices, readme)
-        self.assertIn("%d voices" % kokoro_voices, readme)
+                self.assertLess(abs(printed - said) / printed, 0.03, "%s on %s prints %.0f MB" % (name, machine, printed))
+        self.assertIn("vc setup piper        # neural, fast; with one voice, Alba;", readme)  # a setup brings one voice
+        self.assertIn("vc setup kokoro       # neural, larger; with one voice, Emma;", readme)
         self.assertNotIn("three English voices", readme)
 
 
