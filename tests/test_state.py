@@ -22,7 +22,7 @@ CLI = os.path.join(ROOT, "voice_companion", "cli.py")
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
-from test_one_voice import VoicesCase, wait_until  # noqa: E402
+from voices_support import VoicesCase, wait_until  # noqa: E402
 from voice_companion import sounding  # noqa: E402
 
 

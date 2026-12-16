@@ -20,7 +20,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_playback import ControllerCase, MicCase, read, wait_for, wait_until, write_executable  # noqa: E402
+from playback_support import ControllerCase, MicCase, read, wait_for, wait_until, write_executable  # noqa: E402
 from voice_companion import controller as vc_controller  # noqa: E402
 
 # What the short sound is started with, on the platform the controller runs.

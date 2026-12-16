@@ -3,15 +3,20 @@
 
 Each test isolates itself (a temporary home, its own socket), so modules do not
 see each other and can run at once. A pool of processes takes the modules one
-after another, the longest first, so that a long module does not start last. The
-output is merged into one summary; a failing module is shown whole.
+after another, the longest first by the times saved in test_durations.json (a
+new module by its size), so that a long module does not start last. The output
+is merged into one summary; a failing module is shown whole.
 
   scripts/dev/run_tests.py                  every test module, parallel
   scripts/dev/run_tests.py tests.test_cues  only these modules (during work)
   scripts/dev/run_tests.py --jobs 4         fewer processes
   scripts/dev/run_tests.py --durations      how long each module took, the slowest first
   scripts/dev/run_tests.py tests.test_cues --slowest 10   the slowest tests of a module
+  scripts/dev/run_tests.py --save-durations keep the module times, the order of the next runs
   scripts/dev/run_tests.py --serial         the old way, one process, for a flaky day
+
+A module that takes much longer than the others sets the time of the whole run:
+split it, and save the times again after a full run.
 
 During work, run the modules a change touches; before a pin or a release, run
 everything.
@@ -30,13 +35,47 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# The seconds each module took when last measured: the order the modules start in, the longest first.
+DURATIONS = os.path.join(ROOT, "scripts", "dev", "test_durations.json")
 
 
 def modules():
-    """Every test module, the biggest first."""
-    paths = sorted(glob.glob(os.path.join(ROOT, "tests", "test_*.py")),
-                   key=lambda path: os.path.getsize(path), reverse=True)
-    return ["tests." + os.path.basename(path)[:-3] for path in paths]
+    """Every test module, the longest first."""
+    return longest_first(["tests." + os.path.basename(path)[:-3]
+                          for path in glob.glob(os.path.join(ROOT, "tests", "test_*.py"))])
+
+
+def known_durations():
+    """The seconds each module took when they were last saved (--save-durations)."""
+    try:
+        with open(DURATIONS, encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return {}
+
+
+def longest_first(names):
+    """The modules by their saved times, the longest first. A module with no time yet is guessed from its
+    size, at the seconds a byte the others take."""
+    known = known_durations()
+    size = {name: os.path.getsize(os.path.join(ROOT, name.replace(".", os.sep) + ".py")) for name in names}
+    timed = [name for name in names if name in known]
+    rate = sum(known[name] for name in timed) / max(1, sum(size[name] for name in timed)) if timed else 1.0
+    return sorted(names, key=lambda name: (-known.get(name, size[name] * rate), name))
+
+
+def save_durations(results):
+    """Keep the times of the modules that passed in this run, with the saved times of the others."""
+    known = known_durations()
+    for name, returncode, _out, seconds, _times in results:
+        if returncode == 0:
+            known[name] = round(seconds, 1)
+    there = {"tests." + os.path.basename(path)[:-3] for path in glob.glob(os.path.join(ROOT, "tests", "test_*.py"))}
+    with open(DURATIONS, "w", encoding="utf-8") as handle:
+        json.dump({name: seconds for name, seconds in known.items() if name in there}, handle, indent=0,
+                  sort_keys=True)
+        handle.write("\n")
+    print("Saved the times of the modules that passed in %s" % os.path.relpath(DURATIONS, ROOT))
 
 
 def command(names, record):
@@ -121,9 +160,12 @@ def main():
     parser.add_argument("--serial", action="store_true", help="one process, the plain way")
     parser.add_argument("--durations", action="store_true", help="how long each module took, the slowest first")
     parser.add_argument("--slowest", type=int, default=0, metavar="N", help="the N slowest tests")
+    parser.add_argument("--save-durations", action="store_true",
+                        help="keep the module times of this run in %s, the order of the next runs"
+                        % os.path.relpath(DURATIONS, ROOT))
     args = parser.parse_args()
 
-    names = args.only or modules()
+    names = longest_first(args.only) if args.only else modules()
     env = dict(os.environ, PYTHONNOUSERSITE="1")
     started = time.time()
     if args.serial:
@@ -144,6 +186,8 @@ def main():
         print_durations(results, seconds, jobs)
     if args.slowest:
         print_slowest(results, args.slowest)
+    if args.save_durations:
+        save_durations(results)
     failed = [result[0] for result in results if result[1]]
     print("Ran %d tests in %d modules, %d processes at once, %.1f s%s"
           % (sum(ran(result[2]) for result in results), len(results), jobs, seconds,

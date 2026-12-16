@@ -22,8 +22,8 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
-from test_playback import wait_for, wait_until  # noqa: E402
-from test_priorities import PriorityCase  # noqa: E402
+from playback_support import wait_for, wait_until  # noqa: E402
+from priorities_support import PriorityCase  # noqa: E402
 from voice_companion import controller as vc_controller  # noqa: E402
 from voice_companion import prepare  # noqa: E402
 
