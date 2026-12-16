@@ -131,6 +131,74 @@ if os.environ.get("VC_FAKE_ENGINE"):
     ENGINES["fake"] = {"title": "Fake", "about": "a silent engine for tests"}
 
 
+# --- what a setup downloads, from where, under which licence --------------------
+# Voice Companion ships neither Kokoro nor Piper: `vc setup NAME` downloads it at
+# the user's request, and the user uses it under its own licences. Each part is
+# (what, where it comes from, its licence, its page), read at the sources: the
+# model cards on Hugging Face, the packages' metadata on PyPI, the projects on
+# GitHub. A licence that the source does not state is None, and the line sends
+# the reader to its page instead. docs/engines.md lists them all (LICENSES_URL).
+LICENSES_URL = ("https://github.com/BeardBourne/voice-companion-engine/blob/main/docs/engines.md"
+                "#licenses-of-what-is-installed")
+_PYTHON_RUNTIME = ("A Python runtime (python-build-standalone)", "GitHub", None,
+                   "https://github.com/astral-sh/python-build-standalone")
+_PACKAGES = ("The other packages these need", "PyPI", None, "https://pypi.org")
+ENGINE_TERMS = {
+    "kokoro": (
+        ("The Kokoro-82M model and its voices", "Hugging Face", "Apache-2.0",
+         "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX"),
+        ("misaki, which turns words into sounds", "PyPI", "Apache-2.0", "https://pypi.org/project/misaki/"),
+        ("phonemizer-fork, for the words misaki does not know", "PyPI", "GPL-3.0-or-later",
+         "https://pypi.org/project/phonemizer-fork/"),
+        ("espeakng-loader, which brings eSpeak NG", "PyPI", None, "https://pypi.org/project/espeakng-loader/"),
+        ("ONNX Runtime, spaCy and its English data, and sounddevice", "PyPI and GitHub", "MIT", None),
+        ("NumPy", "PyPI", "BSD-3-Clause, with parts under other open licences", "https://pypi.org/project/numpy/"),
+        _PACKAGES,
+        _PYTHON_RUNTIME,
+    ),
+    "piper": (
+        ("Piper, the program piper-tts, with eSpeak NG inside", "PyPI", "GPL-3.0-or-later",
+         "https://pypi.org/project/piper-tts/"),
+        ("ONNX Runtime and sounddevice", "PyPI", "MIT", None),
+        ("NumPy", "PyPI", "BSD-3-Clause, with parts under other open licences", "https://pypi.org/project/numpy/"),
+        _PACKAGES,
+        _PYTHON_RUNTIME,
+    ),
+}
+# Each Piper voice has a licence of its own, in the MODEL_CARD beside it.
+_PIPER_PAGE = "https://huggingface.co/rhasspy/piper-voices/tree/main/"
+PIPER_VOICE_TERMS = {
+    "en_GB-alba-medium": ("CC BY 4.0", _PIPER_PAGE + "en/en_GB/alba/medium"),
+    "en_GB-cori-medium": ("CC BY 4.0", _PIPER_PAGE + "en/en_GB/cori/medium"),
+    "es_ES-davefx-medium": ("CC0", _PIPER_PAGE + "es/es_ES/davefx/medium"),
+}
+
+
+def terms(name):
+    """What setting up an engine downloads, from where and under which licence, as parts:
+    {"what", "from", "license" (None: see the page), "page", "line"}; `line` is the sentence that says it."""
+    parts = list(ENGINE_TERMS.get(name, ()))
+    if name == "piper":
+        parts[1:1] = [("The voice " + PIPER_NAMES[voice_id], "Hugging Face") + PIPER_VOICE_TERMS[voice_id]
+                      for voice_id in PIPER_VOICES]
+    found = []
+    for what, source, license, page in parts:
+        line = "%s, from %s: %s." % (what, source, license or "see " + page)
+        found.append({"what": what, "from": source, "license": license, "page": page, "line": line})
+    return found
+
+
+def voice_terms(voice):
+    """(licence, page) of an engine voice: what it is used under and where it comes from; (None, None) for any
+    other voice. A voice whose licence is not known has None and its page."""
+    name, voice_id = split(voice)
+    if name == "kokoro":
+        return ENGINE_TERMS["kokoro"][0][2], ENGINE_TERMS["kokoro"][0][3]
+    if name == "piper":
+        return PIPER_VOICE_TERMS.get(voice_id, (None, _PIPER_PAGE))
+    return None, None
+
+
 def _base(language):
     return (language or "en").split("-")[0].lower()
 

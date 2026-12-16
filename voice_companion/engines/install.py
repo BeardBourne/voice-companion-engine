@@ -147,6 +147,16 @@ def _kept(error, name, downloads, had):
     return text
 
 
+def _say_terms(name, say):
+    """Say, before anything is downloaded, that the engine is not part of Voice Companion, and what its setup
+    downloads, from where and under which licence (engines.terms), with the address of the full list."""
+    say("%s is not part of Voice Companion: you download it and use it under its own licences."
+        % engines.ENGINES[name]["title"])
+    for part in engines.terms(name):
+        say("  " + part["line"])
+    say("All the licences: %s" % engines.LICENSES_URL)
+
+
 def _sound_ready(portaudio=True):
     """Refuse, before anything is downloaded, when this machine cannot play sound."""
     ok, what, fix = sound.check(portaudio)
@@ -337,6 +347,7 @@ def install_kokoro(say=print, dry_run=False):
         say("  %-32s %7s  from %s" % (what, megabytes(size), source))
     say("It goes into %s and takes about 1 GB of disk." % home)
     say("Nothing outside %s changes." % state.VC_HOME)
+    _say_terms(name, say)
     if dry_run:
         return 0
     if _free_bytes(engines.ENGINES_DIR) < KOKORO_DISK_BYTES:
@@ -562,6 +573,7 @@ def install_piper(say=print, dry_run=False):
         say("  %-32s %7s  from %s" % (what, megabytes(size), source))
     say("It goes into %s and takes about 0.6 GB of disk." % home)
     say("Nothing outside %s changes." % state.VC_HOME)
+    _say_terms(name, say)
     if dry_run:
         return 0
     if _free_bytes(engines.ENGINES_DIR) < PIPER_DISK_BYTES:

@@ -636,6 +636,210 @@ class InstallerTest(unittest.TestCase):
             install.kokoro_supported()
 
 
+class RemoveTest(unittest.TestCase):
+    """`vc setup NAME --remove`: the engine's files, its server alone, a reading in its voice and the settings that
+    name its voices. Everything is in a temporary folder; the server, the controllers and the settings file are
+    stand-ins, so nothing that runs is stopped and no real setting is written."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.engines_dir = os.path.join(tmp.name, "engines")
+        self.home = os.path.join(self.engines_dir, "kokoro")
+        for path, size in (("installed.json", 2), ("venv/bin/python3", 10), ("model/model.onnx", 3_000_000),
+                           ("python/lib/libpython.dylib", 1000)):
+            os.makedirs(os.path.dirname(os.path.join(self.home, path)), exist_ok=True)
+            with open(os.path.join(self.home, path), "wb") as handle:
+                handle.write(b"x" * size)
+        os.makedirs(self.home + ".before")
+        os.makedirs(os.path.join(self.engines_dir, "downloads"))
+        os.makedirs(os.path.join(self.engines_dir, "piper", "voices"))  # the other engine, which stays
+        with open(os.path.join(self.engines_dir, "kokoro.log"), "w") as handle:
+            handle.write("ENGINE kokoro started")
+        self.config = {"voice": "kokoro:bf_emma", "others_voice": "kokoro:am_adam", "rate": 204,
+                       "voices": {"es": "kokoro:ef_dora", "en": "Samantha", "fr": "piper:x"}}
+        self.saved = []
+        self.lines = []
+        self.events = []
+        manifest = os.path.join(self.home, "installed.json")
+
+        def stop(name, wait=engines.STOP_PATIENCE):
+            self.events.append(("stop", name, os.path.exists(manifest)))
+            return True
+
+        def end(name):
+            self.events.append(("end", name, os.path.exists(manifest)))
+            return 1
+
+        for patch in (mock.patch.object(engines, "ENGINES_DIR", self.engines_dir),
+                      mock.patch.object(engines, "stop", side_effect=stop),
+                      mock.patch.object(engines, "stop_all"),
+                      mock.patch.object(install, "_end_its_reading", side_effect=end),
+                      mock.patch.object(install.state, "load_config", side_effect=lambda: dict(self.config)),
+                      mock.patch.object(install.state, "save_config", side_effect=self.saved.append)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_it_removes_that_engine_alone_and_says_what_it_freed(self):
+        self.assertEqual(install.remove("kokoro", say=self.lines.append), 0)
+        for gone in (self.home, self.home + ".before", os.path.join(self.engines_dir, "downloads"),
+                     os.path.join(self.engines_dir, "kokoro.log")):
+            self.assertFalse(os.path.lexists(gone), gone)
+        self.assertTrue(os.path.isdir(os.path.join(self.engines_dir, "piper", "voices")))
+        engines.stop_all.assert_not_called()  # the server of every other engine goes on
+        # The record that it is installed went first: no sentence starts it again while the rest goes.
+        self.assertEqual(self.events, [("end", "kokoro", False), ("stop", "kokoro", False)])
+        text = "\n".join(self.lines)
+        self.assertIn("The reading in a Kokoro voice ended.", text)
+        self.assertIn("Stopped the Kokoro server.", text)
+        self.assertRegex(text, r"Removed Kokoro and freed \d MB: deleted .*kokoro, .*kokoro\.before, .*downloads "
+                               r"and .*kokoro\.log\.")
+
+    def test_every_setting_that_names_one_of_its_voices_goes_back_to_auto(self):
+        install.remove("kokoro", say=self.lines.append)
+        self.assertEqual(self.saved, [{"voice": "auto", "others_voice": "auto",
+                                       "voices": {"en": "Samantha", "fr": "piper:x"}}])
+        self.assertEqual(self.lines[-1], "These settings named its voices and are auto again: voice, voice.es, "
+                                         "others_voice.")
+
+    def test_what_cannot_be_deleted_is_said_with_what_to_do(self):
+        with mock.patch.object(install, "_remove_tree", return_value=False):
+            self.assertEqual(install.remove("kokoro", say=self.lines.append), 1)
+        self.assertIn("Kokoro could not be removed completely: %s is still there. Delete it by hand, then run "
+                      "`vc setup kokoro --remove` again." % self.home, self.lines)
+
+    def test_an_engine_that_is_not_there_still_takes_its_voices_out_of_the_settings(self):
+        install._remove_tree(self.home)
+        self.assertEqual(install.remove("kokoro", say=self.lines.append), 0)
+        self.assertEqual(self.events, [])  # nothing to stop
+        self.assertEqual(self.lines[0], "Kokoro is not installed.")
+        self.assertIn("Deleted what a setup of it had left", self.lines[1])
+        self.assertEqual(self.saved[0]["voice"], "auto")
+
+    def test_a_dry_run_changes_nothing(self):
+        self.assertEqual(install.remove("kokoro", say=self.lines.append, dry_run=True), 0)
+        self.assertTrue(os.path.exists(os.path.join(self.home, "installed.json")))
+        self.assertEqual((self.events, self.saved), ([], []))
+        self.assertTrue(self.lines[0].startswith("Would stop the Kokoro server, delete %s" % self.home), self.lines)
+
+    def test_disk_is_counted_once_for_a_file_with_two_names(self):
+        model = os.path.join(self.home, "model", "model.onnx")
+        os.link(model, os.path.join(self.home, "model", "again.onnx"))
+        alone = install.disk_bytes(model)
+        self.assertGreaterEqual(alone, 3_000_000)
+        self.assertLess(install.disk_bytes(self.home), 2 * alone)
+        self.assertEqual(install.disk_bytes(os.path.join(self.home, "nothing")), 0)
+        self.assertEqual((install.space(1_234_000_000), install.space(431_218_227), install.space(4096)),
+                         ("1.2 GB", "431 MB", "less than 1 MB"))
+
+
+class EndItsReadingTest(unittest.TestCase):
+    """A reading that sounds in the engine being removed ends as a front end ends its own (controller.end)."""
+
+    def test_the_controller_that_plays_ends_that_reading_and_no_other(self):
+        from voice_companion import client
+        sent = []
+
+        def command(key, cmd, **kwargs):
+            sent.append((key, cmd, kwargs))
+            if cmd == "status":
+                return {"ok": True, "playing": key == "a", "current": {"id": "r-" + key}}
+            return {"ok": True}
+
+        with mock.patch.object(engines, "request", return_value={"ok": True, "speaking": True}), \
+                mock.patch.object(client, "live_sessions", return_value=["a", "b"]), \
+                mock.patch.object(client, "command", side_effect=command):
+            self.assertEqual(install._end_its_reading("kokoro"), 1)
+        self.assertIn(("a", "end", {"readings": ["r-a"]}), sent)
+        self.assertNotIn("end", [cmd for key, cmd, _kwargs in sent if key == "b"])
+
+    def test_an_engine_that_is_not_speaking_ends_nothing(self):
+        from voice_companion import client
+        with mock.patch.object(engines, "request", return_value={"ok": True, "speaking": False}), \
+                mock.patch.object(client, "live_sessions") as asked:
+            self.assertEqual(install._end_its_reading("kokoro"), 0)
+        asked.assert_not_called()
+        with mock.patch.object(engines, "request", side_effect=OSError("no server")):
+            self.assertEqual(install._end_its_reading("kokoro"), 0)
+
+
+class TermsTest(unittest.TestCase):
+    """What a setup downloads, from where and under which licence: one table, said before a download."""
+
+    def test_each_part_names_its_source_and_a_licence_or_the_page_to_read_it(self):
+        for name in ("kokoro", "piper"):
+            parts = engines.terms(name)
+            self.assertGreaterEqual(len(parts), 4)
+            for part in parts:
+                self.assertTrue(part["license"] or part["page"], part)
+                self.assertTrue(part["line"].endswith("."), part)
+                self.assertIn(", from %s: " % part["from"], part["line"])
+                if not part["license"]:
+                    self.assertIn("see " + part["page"], part["line"])
+        lines = [part["line"] for part in engines.terms("piper")]
+        self.assertEqual(lines[:4], ["Piper, the program piper-tts, with eSpeak NG inside, from PyPI: GPL-3.0-or-later.",
+                                     "The voice Alba, from Hugging Face: CC BY 4.0.",
+                                     "The voice Cori, from Hugging Face: CC BY 4.0.",
+                                     "The voice Davefx, from Hugging Face: CC0."])
+        self.assertEqual(engines.terms("kokoro")[0]["line"],
+                         "The Kokoro-82M model and its voices, from Hugging Face: Apache-2.0.")
+        self.assertEqual(engines.terms("espeak"), [])
+
+    def test_each_engine_voice_has_its_licence_and_page(self):
+        self.assertEqual(engines.voice_terms("kokoro:bf_emma"),
+                         ("Apache-2.0", "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX"))
+        self.assertEqual(engines.voice_terms("piper:es_ES-davefx-medium")[0], "CC0")
+        self.assertTrue(engines.voice_terms("piper:en_GB-cori-medium")[1].endswith("/en/en_GB/cori/medium"))
+        self.assertEqual(engines.voice_terms("piper:en_US-lessac-medium")[0], None)  # retired: no licence named
+        self.assertEqual(engines.voice_terms("Samantha"), (None, None))
+
+    def test_the_address_of_the_full_list_is_a_heading_of_the_docs(self):
+        with open(os.path.join(ROOT, "docs", "engines.md"), encoding="utf-8") as handle:
+            self.assertIn("\n## Licenses of what is installed\n", handle.read())
+        self.assertTrue(engines.LICENSES_URL.endswith("/docs/engines.md#licenses-of-what-is-installed"))
+
+    def test_setup_says_them_before_it_downloads_anything(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            said = []
+
+            def offline(*_args, **_kwargs):
+                said.append("DOWNLOAD")
+                raise install.SetupError("Could not download: no network")
+
+            with mock.patch.object(engines, "ENGINES_DIR", os.path.join(tmp, "engines")), \
+                    mock.patch.object(engines, "stop_all"), mock.patch.object(install, "piper_supported"), \
+                    mock.patch.object(install, "_sound_ready"), \
+                    mock.patch.object(install, "_free_bytes", return_value=10 ** 12), \
+                    mock.patch.object(install, "fetch", side_effect=offline):
+                with self.assertRaises(install.SetupError):
+                    install.install_piper(say=said.append)
+        self.assertIn("Piper is not part of Voice Companion: you download it and use it under its own licences.", said)
+        self.assertLess(said.index("  The voice Davefx, from Hugging Face: CC0."), said.index("DOWNLOAD"))
+        self.assertLess(said.index("All the licences: " + engines.LICENSES_URL), said.index("DOWNLOAD"))
+
+
+class StopOneServerTest(unittest.TestCase):
+    """engines.stop: one engine's server, through its own socket, and no other process."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.env = support.env_for(self.tmp.name)
+        self.env.update({"VC_FAKE_ENGINE": "1", "VC_ENGINE_IDLE": "30"})
+
+    def py(self, code):
+        done = subprocess.run([sys.executable, "-c", PRELUDE + code], capture_output=True, text=True,
+                              env=self.env, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip()
+
+    def test_it_stops_the_server_that_runs_and_says_none_ran_after(self):
+        self.addCleanup(self.py, "engines.stop_all('shutdown')")
+        self.assertEqual(self.py("print(engines.start_server('fake'))"), "True")
+        self.assertEqual(self.py("print(engines.stop('fake'), engines.running('fake'))"), "True False")
+        self.assertEqual(self.py("print(engines.stop('fake'))"), "None")
+
+
 class LongPathTest(unittest.TestCase):
     def test_a_long_home_folder_still_gets_a_socket_path(self):
         from voice_companion import state

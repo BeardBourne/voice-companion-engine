@@ -27,8 +27,17 @@ vc voice piper                  list its voices
 vc voice piper:en_GB-cori-medium  choose one
 vc config voice.es piper:NAME   or one for a single language
 vc voice auto                   the best installed engine again (the Mac's voices on macOS)
-vc setup piper --remove         delete it
+vc setup piper --remove         remove it: its files, its server, and the settings
+                                that name its voices go back to auto
 ```
+
+`vc setup NAME --remove` ends a reading in one of the engine's voices, as a skip
+ends it, stops that engine's server and no other, deletes its folder (its Python
+runtime, packages, model and voices) with its log and what a failed setup left in
+`engines/downloads`, and sets back to auto every setting that names one of its
+voices: `voice`, `voice.LANG` and `others_voice`. It says what it deleted and how
+much disk that freed, and exits with 1 and a sentence when something could not be
+deleted. Setting the engine up again works as the first time.
 
 An engine voice is written `engine:name`. It is used for its own language
 only; texts in other languages keep the voice they had. If the engine
@@ -163,20 +172,36 @@ Linux one.
 
 ## Licenses of what is installed
 
-Voice Companion is MIT-licensed and contains none of the following; setup
-downloads them to your machine at your request.
+Voice Companion is MIT-licensed and contains none of the following. It ships
+neither Kokoro nor Piper: setup downloads them to your machine at your request,
+and you use them under their own licenses. `vc setup kokoro` and `vc setup piper`
+say what they download, from where and under which license before they download
+anything, and the Mac app's question to install one says the same; the facts are
+kept in one place, `ENGINE_TERMS` and `PIPER_VOICE_TERMS` in
+`voice_companion/engines/__init__.py`, and `vc voice --json` gives them as each
+engine's `downloads`. Each was read at its source on 2026-12-15 and 2026-12-16:
+the model cards on Hugging Face, the packages' metadata on PyPI, the projects on
+GitHub.
 
-- Kokoro-82M, the model: Apache-2.0, by hexgrad. ONNX files by onnx-community.
+- Kokoro-82M, the model: Apache-2.0, by hexgrad. The ONNX files setup downloads
+  are onnx-community's, Apache-2.0 as well.
 - misaki, the pronunciation library: Apache-2.0.
-- ONNX Runtime: MIT. spaCy and its English data: MIT. NumPy: BSD.
-- espeak-ng, used for words misaki does not know and for languages other
-  than English: GPL-3.0, with the phonemizer-fork wrapper under GPL-3.0.
-- python-build-standalone: the CPython license, with bundled libraries under
-  their own licenses.
+- phonemizer-fork, the wrapper around espeak-ng that misaki uses for words it
+  does not know and for languages other than English: GPL-3.0-or-later.
+- espeakng-loader, which brings espeak-ng (GPL-3.0-or-later) into Kokoro's
+  environment: its PyPI page names no license, so setup says "see its page"
+  (https://pypi.org/project/espeakng-loader/).
+- ONNX Runtime, spaCy, spaCy's English data (from GitHub) and sounddevice: MIT.
+  NumPy: BSD-3-Clause, with parts under 0BSD, MIT, Zlib and CC0-1.0.
+- The other packages these need: each under the license on its PyPI page.
+- python-build-standalone, the Python runtime both engines run on: Python and
+  the libraries it bundles are under several licenses, which its documentation
+  lists, so setup says "see its page"
+  (https://github.com/astral-sh/python-build-standalone).
 - Piper, the program (the `piper-tts` package): GPL-3.0-or-later. It
   embeds espeak-ng.
-- The Piper voices: Alba, made from the
-  [Alba corpus](https://datashare.ed.ac.uk/handle/10283/3270) of the
+- The Piper voices, from Piper's voice repository on Hugging Face: Alba, made
+  from the [Alba corpus](https://datashare.ed.ac.uk/handle/10283/3270) of the
   University of Edinburgh, CC BY 4.0; Cori, made from the
   [Hi-Fi TTS](https://www.openslr.org/109/) recordings of Cori Samuel,
   CC BY 4.0; Davefx, made from the Open Home Foundation's
@@ -193,7 +218,7 @@ recordings of the voices that come with macOS.
 
 Piper offers three voices in this copy: Alba (a Scottish speaker, the voice
 an English text gets) and Cori (an English one), a pair of British voices that
-differ a little, for the voice of all and the voice of other sessions, and
+differ a little, for the main session and the other sessions, and
 Davefx (es-ES, a man's voice), the voice a Spanish text gets. Each
 has its own license, named in its MODEL_CARD: Alba's recordings are the Alba
 speech corpus of the University of Edinburgh, and Cori's are those of Cori

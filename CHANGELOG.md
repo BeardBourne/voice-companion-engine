@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### The main session and the other sessions, the licences before a download, and an engine removed cleanly
+
+- The session the voice is with is the main session; every other one is one of the other sessions. `vc voice
+  others`, `vc voice` and `vc help` say "the main session's voice" where they said "the same voice".
+- `vc voice --json` also gives `others`, the voice of the other sessions: the id of its row, or null when they
+  have the main session's voice, and its line, so that a menu reads no prose. A voice is `installed` only when it
+  can read now: a Piper voice whose files are not here yet is not. A Piper voice offered no more is listed where
+  a setting still reads with it.
+- Voice Companion ships neither Kokoro nor Piper. `vc setup kokoro` and `vc setup piper` say, before they
+  download anything, that the engine is not part of Voice Companion and that you use it under its own licences,
+  then what is downloaded, from where and under which licence, and the address of the full list in
+  `docs/engines.md`. A licence its source does not state is not named: the line gives the page to read it.
+  The facts are one table, which `vc voice --json` gives as each engine's `downloads` and `licenses` and each
+  engine voice's `license` and `source`.
+- `vc setup kokoro --remove` and `vc setup piper --remove` remove that engine and nothing else. A reading in one
+  of its voices ends as a skip ends it, and what waits goes on in the voice `auto` gives; the record that it is
+  installed goes first, so no sentence starts it again on the way. Its server stops, that one alone, through its
+  own socket, and by the process id it gives if it does not leave. Its folder goes (its Python runtime, packages,
+  model and voices), with its log and what a failed setup left. `voice`, `voice.LANG` and `others_voice` that
+  name one of its voices go back to auto (`others_voice` stayed before). It says what it deleted and how much disk
+  that freed, and exits with 1 and a sentence when something could not be deleted. `vc voice --json` gives the
+  disk an installed engine takes (`disk_bytes`). Before, it stopped the servers of every engine, left
+  `others_voice` naming a voice that was gone, and did not say what it freed.
+
 ### A voice menu, slower speeds that are slower, and new voices found at once
 
 - A voice downloaded while a playback controller runs is used from the next reading. The controller asked

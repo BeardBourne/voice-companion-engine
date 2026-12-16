@@ -119,7 +119,8 @@ Each setup says what it downloads, from where and how big it is, before it start
 the figures above are the ones it prints, and they differ by a few MB with the
 machine. Piper takes about 0.6 GB of disk and Kokoro about 1 GB; eSpeak NG takes only
 the few MB its package needs. Everything goes into `~/.voice-companion`, and
-`vc setup <engine> --remove` deletes it again. A setup that fails keeps what it had
+`vc setup <engine> --remove` removes it again, sets every voice that was one of its back to
+automatic, and says how much disk that freed. A setup that fails keeps what it had
 downloaded, so the next try does not fetch it again.
 
 [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) is an open neural voice.
@@ -228,8 +229,8 @@ These work from any terminal.
 | `vc play`, `vc pause`, `vc stop` | Control the current reading; `stop` ends it and drops what waits, as a double press of the play/pause key does |
 | `vc previous`, `vc next` | What the keys below do, for a key of your own; `vc next` with nothing newer says where things stand |
 | `vc keys [--session NAME]` | Which session the media keys act on. They follow the last reading; `vc keys --session NAME` pins them to a session: they act on it whenever nothing else is being read or paused, and the pin is dropped when that session's controller has ended (it ends after an hour with nothing to read). `vc keys --last` lets them follow the last reading again, and `vc keys` alone says which |
-| `vc voice [NAME]` | Use a voice; without a name, the voice each language gets. `vc voice --json` gives the same for a program, such as a voice menu: per language the voice in use, the setting that chose it and the voices that could read it, and per engine whether it is installed or can be |
-| `vc voice others [NAME]` | A voice of their own for the lines of other sessions; `auto` gives them the same voice |
+| `vc voice [NAME]` | Use a voice; without a name, the voice each language gets. `vc voice --json` gives the same for a program, such as a voice menu: per language the voice in use, the setting that chose it and the voices that could read it; per engine whether it is installed or can be, the disk it takes, and what its setup downloads, from where and under which license; and the voice of other sessions |
+| `vc voice others [NAME]` | A voice of their own for the lines of other sessions; `auto` gives them the main session's voice |
 | `vc speed [NUMBER]` | How fast it speaks. `vc speed` alone says both numbers, as in "1.25× (255 words a minute; normal speed 204)". `vc speed 204` sets the normal speed, in words a minute (90 to 400), and leaves the multiple alone; `vc speed 1.5x` (also `1.5×` and `x1.5`) sets a multiple of the normal speed, from 0.5× to 4×; a number from 0.5 to 4 alone, as `vc speed 1.5`, is a multiple too, and a comma may be the decimal mark (`1,5x`) |
 | `vc faster`, `vc slower` | Step the multiple through 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75 and 2, and stop at the ends (`vc speed Nx` goes further, up to 4×). A reading that is going on is not touched: what is read next takes the new speed, as with `vc speed 204` |
 | `vc say TEXT` | Read any text aloud |
@@ -373,7 +374,7 @@ such as turning the media keys off.
 |---|---|---|
 | `voice` | auto | A voice name, an identifier or an engine voice such as `kokoro:bf_emma`, or `auto` |
 | `voice.LANG` | auto | A voice for one language, for example `voice.ja` |
-| `others-voice` | auto | The voice of the lines of other sessions, as `vc voice others` sets it; `auto` is the same voice |
+| `others-voice` | auto | The voice of the lines of other sessions, as `vc voice others` sets it; `auto` is the main session's voice |
 | `rate` | 204 | The normal speed, in words per minute, 90 to 400 |
 | `speed` | 1 | A multiple of the normal speed, 0.5 to 4: `1.5` or `1.5x` is one and a half times. The speed a voice is given is `rate` times `speed`, held to 90 to 400 words a minute |
 | `rate.LANG` | — | A normal speed for one language, for example `rate.es` 140; setting it to `rate`'s own speed removes the line. `speed` applies to it too |
