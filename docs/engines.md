@@ -61,8 +61,11 @@ on [Piper's samples page](https://rhasspy.github.io/piper-samples/) and
   its catalogue, `voices.json` in its voice repository on Hugging Face, fetched when it
   is asked for, at most once an hour, and kept in `engines/piper-voices.json` with the
   time it was fetched and the revision it came from; when the network is away the copy
-  is used, however old, and the list says how old. Kokoro's list is the engine's own
-  (`KOKORO_VOICES`, the voices it can speak), pinned with its files.
+  is used, however old, and the list says how old. An entry whose name or files are not
+  plain letters, digits, `_`, `.` and `-` is left out, as an engine voice's id is written
+  in those alone: in December 2026 that is one voice, Portuguese `pt_PT-tugão-medium`.
+  Kokoro's list is the engine's own (`KOKORO_VOICES`, the voices it can speak), pinned
+  with its files.
 - `vc voice add ID` downloads that one voice: for Piper the model and its settings,
   for Kokoro the voice's file. Where the engine is not installed, its setup runs
   first, with that voice, and says what it downloads, from where and under which
