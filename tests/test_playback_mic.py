@@ -341,23 +341,11 @@ class MicFirstLookTest(ControllerCase):
             held = wait_until(self.held, timeout=2)
         self.assertTrue(held, "speech was not held when the microphone was in use again after it had stopped")
 
-
-
-class DictationFirstLookTest(ControllerCase):
-    """The built-in dictation, in use when the controller first looks, is background too."""
-
-    # The dictation is told only after two readings of its CPU, half a second apart, and a busy machine can
-    # stretch those past the first two seconds of looking: then it was taken for a person. The first look
-    # lasts 4 s here, and the test looks at the hold for 6 s, 2 s past it, as it looked for 4 s past 2 s.
-    EXTRA_ENV = dict(MicFirstLookTest.EXTRA_ENV, VC_MIC_FIRST_LOOK="4")
-    mic = MicFirstLookTest.mic
-    held = MicFirstLookTest.held
-
     def test_the_built_in_dictation_busy_from_the_first_look_and_never_idle_is_ignored(self):
         self.mic("dictation flag", "dictation busy")
         self.enqueue("a", "A long reading. It has a second sentence.")
         wait_pids(self.pid_log, 1)
-        for _ in range(24):
+        for _ in range(16):
             time.sleep(0.25)
             self.assertFalse(self.held())
 

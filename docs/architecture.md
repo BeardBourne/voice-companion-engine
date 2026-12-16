@@ -1068,8 +1068,11 @@ trap.
   `~/.voice-companion/voice-companion.log` (never spoken), which lets daily use
   produce the evidence.
 - A program that already uses the microphone when the controller first looks, in
-  its first two seconds, is taken for background listening and ignored until it
-  has stopped once. A Mac that keeps `corespeechd` busy all the time, for a spoken
+  its first two seconds of looking, is taken for background listening and ignored
+  until it has stopped once. Time in which the controller stood still while looks
+  were wanted, as it does while it prepares its first reading, counts as 0.4 s at
+  most: on a busy machine that took three seconds, used the first look up, and a
+  dictation in use from the start was found only after it and taken for a person. A Mac that keeps `corespeechd` busy all the time, for a spoken
   wake word, loses the dictation detector in the same way. A dictation that is
   already running at that first look is not held either.
 - No hold lasts longer than ten minutes with nothing about it changed. After that

@@ -31,6 +31,10 @@
 - A key typed as a command (`vc play`, `pause`, `stop`, `previous`, `next`) whose controller does not answer in time
   says `Playback did not answer in time. Try again in a moment.` instead of a traceback, and `vc` alone leaves out
   what plays when the controller does not answer.
+- The microphone's first look, in which what is already in use is taken for background listening, lasts two
+  seconds of looking: time in which the controller stood still while looks were wanted counts as 0.4 s at most. A
+  controller that prepared its first reading for three seconds on a busy machine used the first look up without
+  looking, and a dictation in use from the start was found after it and held the reading as if a person dictated.
 - `vc next`, and the bridge's `key` Play or Next, that start a controller because none runs wait for its first answer
   as `vc on` does: before it answers it says where things stand or reads a reply, and the first time it loads what it
   reads with, seconds on a busy machine. `vc next` ended with a traceback then, and the bridge said that the playback

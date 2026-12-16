@@ -240,6 +240,18 @@ class WatchTest(unittest.TestCase):
         events = self.feed(plan, ceiling=5.0)
         self.assertEqual([event for _at, event in events], ["hold"])
 
+    def test_a_controller_that_stood_still_in_the_first_look_has_not_used_it_up(self):
+        # It prepared its first reading for three seconds on a busy machine, with nothing looked at meanwhile: that
+        # time used the first look up, and a dictation in use from the first look was found only after it.
+        watch = microphone.Watch(ceiling=600.0)
+        self.assertIsNone(watch.update(set(), 1000.0))
+        for number in range(15):  # in use since the first look, and never stopped: background
+            self.assertIsNone(watch.update({DEVICE}, 1003.0 + number * 0.2, stood_still=True))
+        # A pause with nothing to look at is no standing still: it counts whole, as before.
+        idle = microphone.Watch(ceiling=600.0)
+        self.assertIsNone(idle.update(set(), 1000.0))
+        self.assertEqual(idle.update({DEVICE}, 1003.0), "hold")
+
     def test_after_a_gap_nothing_seen_before_counts(self):
         watch = microphone.Watch(ceiling=600.0)
         for number in range(12):
