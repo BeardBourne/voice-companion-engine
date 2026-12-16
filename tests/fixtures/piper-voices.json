@@ -1,0 +1,312 @@
+{
+ "en_GB-alba-medium": {
+  "key": "en_GB-alba-medium",
+  "name": "alba",
+  "language": {
+   "code": "en_GB",
+   "family": "en",
+   "region": "GB",
+   "name_native": "English",
+   "name_english": "English",
+   "country_english": "Great Britain"
+  },
+  "quality": "medium",
+  "num_speakers": 1,
+  "speaker_id_map": {},
+  "files": {
+   "en/en_GB/alba/medium/en_GB-alba-medium.onnx": {
+    "size_bytes": 63221984,
+    "md5_digest": "b802b4229cf62bb98d53a617dfd8fd4c"
+   },
+   "en/en_GB/alba/medium/en_GB-alba-medium.onnx.json": {
+    "size_bytes": 6295,
+    "md5_digest": "10d5edf2d4fea5090f54f6822f6d3087"
+   },
+   "en/en_GB/alba/medium/MODEL_CARD": {
+    "size_bytes": 501,
+    "md5_digest": "9046b7ee381d2919323332838c01136c"
+   }
+  },
+  "aliases": []
+ },
+ "en_GB-cori-medium": {
+  "key": "en_GB-cori-medium",
+  "name": "cori",
+  "language": {
+   "code": "en_GB",
+   "family": "en",
+   "region": "GB",
+   "name_native": "English",
+   "name_english": "English",
+   "country_english": "Great Britain"
+  },
+  "quality": "medium",
+  "num_speakers": 1,
+  "speaker_id_map": {},
+  "files": {
+   "en/en_GB/cori/medium/en_GB-cori-medium.onnx": {
+    "size_bytes": 63221984,
+    "md5_digest": "82937b3877db782440eecfe0b8cb204c"
+   },
+   "en/en_GB/cori/medium/en_GB-cori-medium.onnx.json": {
+    "size_bytes": 6354,
+    "md5_digest": "01fe92fbeb956e4dec8c996e213cb085"
+   },
+   "en/en_GB/cori/medium/MODEL_CARD": {
+    "size_bytes": 1171,
+    "md5_digest": "f9bf47c715cd1c3ec6e6adb89ea8526d"
+   }
+  },
+  "aliases": []
+ },
+ "en_GB-cori-high": {
+  "key": "en_GB-cori-high",
+  "name": "cori",
+  "language": {
+   "code": "en_GB",
+   "family": "en",
+   "region": "GB",
+   "name_native": "English",
+   "name_english": "English",
+   "country_english": "Great Britain"
+  },
+  "quality": "high",
+  "num_speakers": 1,
+  "speaker_id_map": {},
+  "files": {
+   "en/en_GB/cori/high/en_GB-cori-high.onnx": {
+    "size_bytes": 114219352,
+    "md5_digest": "3474a80133d9a03e6870d2ac42c18806"
+   },
+   "en/en_GB/cori/high/en_GB-cori-high.onnx.json": {
+    "size_bytes": 4963,
+    "md5_digest": "0f7d42e77a99193006aa34a34442f5e0"
+   },
+   "en/en_GB/cori/high/MODEL_CARD": {
+    "size_bytes": 468,
+    "md5_digest": "12db31ecedf1d6458a215d3012339a20"
+   }
+  },
+  "aliases": []
+ },
+ "es_ES-davefx-medium": {
+  "key": "es_ES-davefx-medium",
+  "name": "davefx",
+  "language": {
+   "code": "es_ES",
+   "family": "es",
+   "region": "ES",
+   "name_native": "Español",
+   "name_english": "Spanish",
+   "country_english": "Spain"
+  },
+  "quality": "medium",
+  "num_speakers": 1,
+  "speaker_id_map": {},
+  "files": {
+   "es/es_ES/davefx/medium/es_ES-davefx-medium.onnx": {
+    "size_bytes": 63221984,
+    "md5_digest": "0e0aa6d60c4cf692f86c27ee31801e01"
+   },
+   "es/es_ES/davefx/medium/es_ES-davefx-medium.onnx.json": {
+    "size_bytes": 6175,
+    "md5_digest": "8e9cb5395dc87dea98b87406b407c963"
+   },
+   "es/es_ES/davefx/medium/MODEL_CARD": {
+    "size_bytes": 418,
+    "md5_digest": "77d758f38c638617a6c3609ba2357956"
+   }
+  },
+  "aliases": []
+ },
+ "en_US-lessac-medium": {
+  "key": "en_US-lessac-medium",
+  "name": "lessac",
+  "language": {
+   "code": "en_US",
+   "family": "en",
+   "region": "US",
+   "name_native": "English",
+   "name_english": "English",
+   "country_english": "United States"
+  },
+  "quality": "medium",
+  "num_speakers": 1,
+  "speaker_id_map": {},
+  "files": {
+   "en/en_US/lessac/medium/en_US-lessac-medium.onnx": {
+    "size_bytes": 63201294,
+    "md5_digest": "2fc642b535197b6305c7c8f92dc8b24f"
+   },
+   "en/en_US/lessac/medium/en_US-lessac-medium.onnx.json": {
+    "size_bytes": 4885,
+    "md5_digest": "c1f2b7bddefe113f3255ff9ef234cfd3"
+   },
+   "en/en_US/lessac/medium/MODEL_CARD": {
+    "size_bytes": 351,
+    "md5_digest": "42f2dd4a98149e12fc70b301d9579dfd"
+   }
+  },
+  "aliases": [
+   "en-us-lessac-medium"
+  ]
+ },
+ "es_MX-claude-high": {
+  "key": "es_MX-claude-high",
+  "name": "claude",
+  "language": {
+   "code": "es_MX",
+   "family": "es",
+   "region": "MX",
+   "name_native": "Español",
+   "name_english": "Spanish",
+   "country_english": "Mexico"
+  },
+  "quality": "high",
+  "num_speakers": 1,
+  "speaker_id_map": {},
+  "files": {
+   "es/es_MX/claude/high/es_MX-claude-high.onnx": {
+    "size_bytes": 63122309,
+    "md5_digest": "cb1966e0ff20ca3aa010f6c9a0ce296a"
+   },
+   "es/es_MX/claude/high/es_MX-claude-high.onnx.json": {
+    "size_bytes": 4963,
+    "md5_digest": "36882201922fabb409f18d284af3eddd"
+   },
+   "es/es_MX/claude/high/MODEL_CARD": {
+    "size_bytes": 247,
+    "md5_digest": "bca99dc9b9a6c8f2f8563d73d52c4a3b"
+   }
+  },
+  "aliases": []
+ },
+ "en_US-amy-low": {
+  "key": "en_US-amy-low",
+  "name": "amy",
+  "language": {
+   "code": "en_US",
+   "family": "en",
+   "region": "US",
+   "name_native": "English",
+   "name_english": "English",
+   "country_english": "United States"
+  },
+  "quality": "low",
+  "num_speakers": 1,
+  "speaker_id_map": {},
+  "files": {
+   "en/en_US/amy/low/en_US-amy-low.onnx": {
+    "size_bytes": 63104526,
+    "md5_digest": "3c3f6a6ec605f3a59763256d3b2db012"
+   },
+   "en/en_US/amy/low/en_US-amy-low.onnx.json": {
+    "size_bytes": 4164,
+    "md5_digest": "85a339b51379b13bbbb0784382ca75bc"
+   },
+   "en/en_US/amy/low/MODEL_CARD": {
+    "size_bytes": 273,
+    "md5_digest": "e1cdd84aa7493b8fbe1e6471f6f93cea"
+   }
+  },
+  "aliases": [
+   "en-us-amy-low"
+  ]
+ },
+ "de_DE-thorsten-medium": {
+  "key": "de_DE-thorsten-medium",
+  "name": "thorsten",
+  "language": {
+   "code": "de_DE",
+   "family": "de",
+   "region": "DE",
+   "name_native": "Deutsch",
+   "name_english": "German",
+   "country_english": "Germany"
+  },
+  "quality": "medium",
+  "num_speakers": 1,
+  "speaker_id_map": {},
+  "files": {
+   "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx": {
+    "size_bytes": 63221984,
+    "md5_digest": "e2fe077168bfe802e951e717dfa85873"
+   },
+   "de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx.json": {
+    "size_bytes": 6455,
+    "md5_digest": "dac4f7530c978753aeb40f214245659f"
+   },
+   "de/de_DE/thorsten/medium/MODEL_CARD": {
+    "size_bytes": 427,
+    "md5_digest": "77302e0f4569b902d16e49db4a43492d"
+   }
+  },
+  "aliases": []
+ },
+ "es_ES-carlfm-x_low": {
+  "key": "es_ES-carlfm-x_low",
+  "name": "carlfm",
+  "language": {
+   "code": "es_ES",
+   "family": "es",
+   "region": "ES",
+   "name_native": "Español",
+   "name_english": "Spanish",
+   "country_english": "Spain"
+  },
+  "quality": "x_low",
+  "num_speakers": 1,
+  "speaker_id_map": {},
+  "files": {
+   "es/es_ES/carlfm/x_low/es_ES-carlfm-x_low.onnx": {
+    "size_bytes": 28130791,
+    "md5_digest": "4137b5aee01ea6241080fc4dbe59a8ee"
+   },
+   "es/es_ES/carlfm/x_low/es_ES-carlfm-x_low.onnx.json": {
+    "size_bytes": 4159,
+    "md5_digest": "f4ab058cc8b5d024f1b123d06049df22"
+   },
+   "es/es_ES/carlfm/x_low/MODEL_CARD": {
+    "size_bytes": 250,
+    "md5_digest": "19cb47bbe9e07e8d7937cfd39027d3a9"
+   }
+  },
+  "aliases": [
+   "es-carlfm-x-low"
+  ]
+ },
+ "en_GB-vctk-medium": {
+  "key": "en_GB-vctk-medium",
+  "name": "vctk",
+  "language": {
+   "code": "en_GB",
+   "family": "en",
+   "region": "GB",
+   "name_native": "English",
+   "name_english": "English",
+   "country_english": "Great Britain"
+  },
+  "quality": "medium",
+  "num_speakers": 109,
+  "speaker_id_map": {
+   "p239": 0,
+   "p236": 1,
+   "p264": 2
+  },
+  "files": {
+   "en/en_GB/vctk/medium/en_GB-vctk-medium.onnx": {
+    "size_bytes": 76972979,
+    "md5_digest": "f447bdf9d7a1fb1775ea41cbeedf6b3e"
+   },
+   "en/en_GB/vctk/medium/en_GB-vctk-medium.onnx.json": {
+    "size_bytes": 8061,
+    "md5_digest": "afef1d00a4fd0d32f7133c02a5a5b403"
+   },
+   "en/en_GB/vctk/medium/MODEL_CARD": {
+    "size_bytes": 581,
+    "md5_digest": "6d4a6aea92cfb23485785b21011595a0"
+   }
+  },
+  "aliases": []
+ }
+}

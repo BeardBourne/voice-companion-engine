@@ -229,11 +229,11 @@ import hashlib
 from voice_companion import engines
 from voice_companion.engines import install
 sys.platform = "linux"
-bodies = {"voice-one.onnx": b"model one", "voice-one.onnx.json": b"{}", "runtime.tar.gz": b"runtime"}
+bodies = {"en_GB-alba-medium.onnx": b"model one", "en_GB-alba-medium.onnx.json": b"{}", "runtime.tar.gz": b"runtime"}
 sha = lambda data: hashlib.sha256(data).hexdigest()
 install.piper_files = lambda: {"repository": "r/v", "revision": "abc", "files": {
-    "en/voice-one.onnx": {"size": 9, "sha256": sha(bodies["voice-one.onnx"])},
-    "en/voice-one.onnx.json": {"size": 2, "sha256": sha(bodies["voice-one.onnx.json"])}}}
+    "en/en_GB-alba-medium.onnx": {"size": 9, "sha256": sha(bodies["en_GB-alba-medium.onnx"])},
+    "en/en_GB-alba-medium.onnx.json": {"size": 2, "sha256": sha(bodies["en_GB-alba-medium.onnx.json"])}}}
 install._runtime = lambda: {"file": "runtime.tar.gz", "sha256": sha(b"runtime"), "size": 7}
 served = []
 class Answer:
@@ -290,7 +290,7 @@ print(json.dumps([message, kept, served_first, served, os.path.exists(downloads)
                       message)
         self.assertIn("`vc setup piper --remove`", message)
         self.assertEqual(len(kept), 3, kept)  # the runtime and the two files of the voice
-        self.assertEqual(sorted(first), ["runtime.tar.gz", "voice-one.onnx", "voice-one.onnx.json"])
+        self.assertEqual(sorted(first), ["en_GB-alba-medium.onnx", "en_GB-alba-medium.onnx.json", "runtime.tar.gz"])
         self.assertEqual(served, first, "the second try fetched nothing again")
         self.assertTrue(installed)
         self.assertFalse(downloads_left, "the downloads go once setup has worked")

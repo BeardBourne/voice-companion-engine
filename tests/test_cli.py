@@ -154,7 +154,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stdout)
         self.assertIn("No voice is named en. These voices match it:", out.stdout)
         self.assertIn("Use one of these names with `vc voice NAME`.", out.stdout)
-        self.assertRegex(out.stdout, r"(?m)^\S.* en-[A-Z]{2} ")
+        self.assertNotIn("kokoro:", out.stdout)  # the voices the user has: no engine is installed in this home
         self.assertFalse(os.path.exists(os.path.join(self.home, "config.json")))  # nothing was chosen
         nothing = self.vc("voice", "zzzz")
         self.assertEqual(nothing.returncode, 1)
@@ -1100,9 +1100,13 @@ class VoiceChoicesTest(unittest.TestCase):
     The voices are made up; no test lists the voices of this Mac, runs `say` or asks an engine's installer.
     """
 
-    def choices(self, config, installed, engines_installed=(), supported=("kokoro", "piper")):
+    def choices(self, config, installed, engines_installed=(), supported=("kokoro", "piper"), have=()):
         from voice_companion import cli, engines, state as vc_state, voices
         from voice_companion.engines import install
+
+        def own(name, language=None):  # the engine voices the user has: `have`
+            rows = [engines.find(voice) for voice in have if voice.startswith(name + ":")]
+            return [row for row in rows if not language or row["language"].split("-")[0] == language.split("-")[0]]
 
         def checked(name):
             def check():
@@ -1116,6 +1120,7 @@ class VoiceChoicesTest(unittest.TestCase):
                    mock.patch.object(voices, "say_voices", return_value={}),
                    mock.patch.object(voices, "STUBBED", False),
                    mock.patch.object(engines, "installed", side_effect=lambda name: name in engines_installed),
+                   mock.patch.object(engines, "own", side_effect=own),
                    mock.patch.object(install, "removal_bytes", return_value=1_100_000_000)]
         for name in ("kokoro", "piper", "espeak"):
             patches.append(mock.patch.object(install, name + "_supported", checked(name)))
@@ -1158,14 +1163,15 @@ class VoiceChoicesTest(unittest.TestCase):
         self.assertIsNone(self.language(found, "en")["chosen_by"])  # a Spanish voice of all does not read English
 
     def test_engines_say_whether_they_are_installed_or_can_be_and_only_those_offer_voices(self):
-        found = self.choices({}, self.spanish(), engines_installed=("piper",), supported=("kokoro",))
+        found = self.choices({}, self.spanish(), engines_installed=("piper",), supported=("kokoro",),
+                             have=("piper:es_ES-davefx-medium",))
         engines = {engine["name"]: engine for engine in found["engines"]}
         self.assertEqual({name: (engine["installed"], engine["supported"]) for name, engine in engines.items()},
                          {"espeak": (False, False), "kokoro": (False, True), "piper": (True, False)})
         self.assertEqual(engines["espeak"]["why"], "espeak does not run here.")
         self.assertEqual(engines["kokoro"]["download_bytes"], 1000)
         offered = {row["engine"] for row in self.language(found, "es")["voices"] if row["engine"]}
-        self.assertEqual(offered, {"kokoro", "piper"})  # installed, or could be; eSpeak can be neither here
+        self.assertEqual(offered, {"piper"})  # the voices the user has: of an installed engine only
         self.assertIn("Piper Davefx, es-ES", [row["label"] for row in self.language(found, "es")["voices"]])
         self.assertNotIn("Piper Claude, es-MX", [row["label"] for row in self.language(found, "es")["voices"]])
 
@@ -1184,17 +1190,18 @@ class VoiceChoicesTest(unittest.TestCase):
     def test_an_engine_voice_of_other_sessions_and_one_that_cannot_read_now(self):
         from voice_companion import engines
         with mock.patch.object(engines, "downloaded", return_value=True):
-            found = self.choices({"others_voice": "piper:en_GB-cori-medium"}, self.spanish(), engines_installed=("piper",))
+            found = self.choices({"others_voice": "piper:en_GB-cori-medium"}, self.spanish(), engines_installed=("piper",),
+                                 have=("piper:en_GB-cori-medium",))
         self.assertEqual(found["others"], {"voice": "piper:en_GB-cori-medium", "label": "Piper Cori, en-GB"})
         with mock.patch.object(engines, "downloaded", return_value=False):
             found = self.choices({"others_voice": "piper:en_GB-cori-medium"}, self.spanish(), engines_installed=("piper",))
         self.assertEqual(found["others"], {"voice": "piper:en_GB-cori-medium", "label": "Piper Cori, en-GB"})
-        cori = next(row for row in self.language(found, "en")["voices"] if row["id"] == "piper:en_GB-cori-medium")
-        self.assertFalse(cori["installed"])  # its files are not here: no setting takes it now
+        self.assertNotIn("piper:en_GB-cori-medium", [row["id"] for row in self.language(found, "en")["voices"]])
+        # its files are not here: it is not listed, and no setting takes it now
 
     def test_engines_say_the_disk_they_take_and_what_they_download_under_which_licence(self):
         from voice_companion import engines
-        found = self.choices({}, self.spanish(), engines_installed=("piper",))
+        found = self.choices({}, self.spanish(), engines_installed=("piper",), have=("piper:es_ES-davefx-medium",))
         by_name = {engine["name"]: engine for engine in found["engines"]}
         self.assertEqual((by_name["piper"]["disk_bytes"], by_name["kokoro"]["disk_bytes"]), (1_100_000_000, 0))
         self.assertEqual(by_name["piper"]["downloads"], engines.terms("piper"))
@@ -1208,7 +1215,8 @@ class VoiceChoicesTest(unittest.TestCase):
     def test_a_voice_the_engine_offers_no_more_is_listed_where_a_setting_reads_with_it(self):
         from voice_companion import engines
         with mock.patch.object(engines, "downloaded", return_value=True):
-            found = self.choices({"voices": {"en": "piper:en_US-lessac-medium"}}, self.spanish(), engines_installed=("piper",))
+            found = self.choices({"voices": {"en": "piper:en_US-lessac-medium"}}, self.spanish(), engines_installed=("piper",),
+                                 have=("piper:en_US-lessac-medium",))
         en = self.language(found, "en")
         used = [row for row in en["voices"] if row["used"]]
         self.assertEqual([(row["label"], row["installed"]) for row in used], [("Piper Lessac, en-US", True)])

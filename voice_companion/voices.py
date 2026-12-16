@@ -250,11 +250,11 @@ def _basic_say_voice(language):
 
 
 def _engine_default(language):
-    """The voice of the first installed engine for a language, or None."""
+    """The voice of the first installed engine that has one the user has for a language (engines.auto_voice), or None."""
     from voice_companion import engines
     for name in engines.AUTO_ENGINES:
         if engines.installed(name):
-            chosen = engines.default_voice(name, language)
+            chosen = engines.auto_voice(name, language)
             if chosen:
                 return chosen
     return None

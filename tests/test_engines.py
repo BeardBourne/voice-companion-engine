@@ -420,7 +420,7 @@ class VoiceChoiceTest(EngineCase):
             "print(voices.check_voice('fake:en'))\n"
         ).splitlines()
         self.assertEqual(out[0], "False")
-        self.assertIn("vc setup kokoro", out[1])
+        self.assertIn("vc voice add kokoro:bf_emma", out[1])
         self.assertEqual(out[2], "(True, '')")
 
 
@@ -569,7 +569,7 @@ class InstallerTest(unittest.TestCase):
         lines = []
         self.assertEqual(install.install_kokoro(say=lines.append, dry_run=True), 0)
         text = "\n".join(lines)
-        for word in ("github.com", "pypi.org", "huggingface.co", "Python 3.12", "54 voices"):
+        for word in ("github.com", "pypi.org", "huggingface.co", "Python 3.12", "the voice Emma"):
             self.assertIn(word, text)
         self.assertRegex(text, r"downloads about \d{3} MB")
 
@@ -888,10 +888,8 @@ class TermsTest(unittest.TestCase):
                 if not part["license"]:
                     self.assertIn("see " + part["page"], part["line"])
         lines = [part["line"] for part in engines.terms("piper")]
-        self.assertEqual(lines[:4], ["Piper, the program piper-tts, with eSpeak NG inside, from PyPI: GPL-3.0-or-later.",
-                                     "The voice Alba, from Hugging Face: CC BY 4.0.",
-                                     "The voice Cori, from Hugging Face: CC BY 4.0.",
-                                     "The voice Davefx, from Hugging Face: CC0."])
+        self.assertEqual(lines[:2], ["Piper, the program piper-tts, with eSpeak NG inside, from PyPI: GPL-3.0-or-later.",
+                                     "The voice Alba, from Hugging Face: CC BY 4.0."])  # the one voice a setup brings
         self.assertEqual(engines.terms("kokoro")[0]["line"],
                          "The Kokoro-82M model and its voices, from Hugging Face: Apache-2.0.")
         self.assertEqual(engines.terms("espeak"), [])
@@ -900,8 +898,8 @@ class TermsTest(unittest.TestCase):
         self.assertEqual(engines.voice_terms("kokoro:bf_emma"),
                          ("Apache-2.0", "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX"))
         self.assertEqual(engines.voice_terms("piper:es_ES-davefx-medium")[0], "CC0")
-        self.assertTrue(engines.voice_terms("piper:en_GB-cori-medium")[1].endswith("/en/en_GB/cori/medium"))
-        self.assertEqual(engines.voice_terms("piper:en_US-lessac-medium")[0], None)  # retired: no licence named
+        self.assertTrue(engines.voice_terms("piper:en_GB-cori-medium")[1].endswith("/en/en_GB/cori/medium/MODEL_CARD"))
+        self.assertEqual(engines.voice_terms("piper:en_US-lessac-medium")[0], "for research use only (Blizzard 2013 licence)")
         self.assertEqual(engines.voice_terms("Samantha"), (None, None))
 
     def test_the_address_of_the_full_list_is_a_heading_of_the_docs(self):
@@ -925,7 +923,7 @@ class TermsTest(unittest.TestCase):
                 with self.assertRaises(install.SetupError):
                     install.install_piper(say=said.append)
         self.assertIn("Piper is not part of Voice Companion: you download it and use it under its own licences.", said)
-        self.assertLess(said.index("  The voice Davefx, from Hugging Face: CC0."), said.index("DOWNLOAD"))
+        self.assertLess(said.index("  The voice Alba, from Hugging Face: CC BY 4.0."), said.index("DOWNLOAD"))
         self.assertLess(said.index("All the licences: " + engines.LICENSES_URL), said.index("DOWNLOAD"))
 
 
@@ -1073,12 +1071,12 @@ class PlatformSupportTest(unittest.TestCase):
 
 
 class PiperVoiceOfferedNoMoreTest(unittest.TestCase):
-    """Lessac and Claude left the set: neither is offered, but where one was kept and chosen it reads on."""
+    """Lessac and Claude are not pinned and no default: they are downloaded only when the user adds them, after their
+    terms; where one is kept and chosen it reads on."""
 
-    RETIRED = {"piper:en_US-lessac-medium": "Piper Lessac (en-US)", "piper:es_MX-claude-high": "Piper Claude (es-MX)"}
+    RETIRED = {"piper:en_US-lessac-medium": "Piper Lessac (en-US)", "piper:es_MX-claude-high": "Piper Claude, High (es-MX)"}
 
     def test_it_is_neither_listed_nor_downloaded_nor_a_default(self):
-        self.assertEqual({"piper:" + voice_id for voice_id in engines.PIPER_RETIRED}, set(self.RETIRED))
         listed = [row["id"] for row in engines.voices("piper")]
         pinned = " ".join(install.piper_files()["files"])
         for voice in self.RETIRED:
@@ -1086,6 +1084,7 @@ class PiperVoiceOfferedNoMoreTest(unittest.TestCase):
             self.assertNotIn(voice, listed)
             self.assertNotIn(voice_id, engines.PIPER_DEFAULTS.values())
             self.assertNotIn(voice_id, pinned)
+            self.assertNotEqual(engines.terms_kind(voice), "open")
 
     def test_where_its_files_are_it_reads_on_when_chosen(self):
         for voice, label in self.RETIRED.items():
@@ -1130,18 +1129,18 @@ class PiperFilesTest(unittest.TestCase):
             plan = install.piper_plan()
         self.assertEqual(len(plan), 3)
         self.assertIn("Python", plan[0][0])
-        self.assertIn("3 voices", plan[2][0])
+        self.assertIn("the voice Alba", plan[2][0])
 
     def test_every_voice_has_a_measured_gain(self):
         from voice_companion.engines import piper_engine
-        self.assertEqual(set(piper_engine.VOICE_GAIN_DB), set(engines.PIPER_VOICES) | set(engines.PIPER_RETIRED))
+        self.assertEqual(set(piper_engine.VOICE_GAIN_DB), set(engines.PIPER_VOICES) | {"en_US-lessac-medium", "es_MX-claude-high"})
         self.assertEqual(piper_engine.VOICE_GAIN_DB["en_GB-cori-medium"], 3.5)
         self.assertEqual(piper_engine.VOICE_GAIN_DB["es_ES-davefx-medium"], -3.0)
         self.assertEqual(piper_engine.VOICE_GAIN_DB["es_MX-claude-high"], 0.0)
 
 
 class PiperVoicesAddedTest(unittest.TestCase):
-    """A voice that joins the table after Piper was installed: it is not used until `vc setup piper` adds it."""
+    """A voice whose files are not here is not used until `vc voice add` adds it (tests/test_voice_add.py)."""
 
     CORI = ["en/en_GB/cori/medium/en_GB-cori-medium.onnx", "en/en_GB/cori/medium/en_GB-cori-medium.onnx.json"]
 
@@ -1182,68 +1181,7 @@ class PiperVoicesAddedTest(unittest.TestCase):
         ok, problem = engines.check("piper:en_GB-cori-medium")
         self.assertFalse(ok)
         self.assertIn("Piper Cori (en-GB) is not on this machine yet", problem)
-        self.assertIn("vc setup piper", problem)
-
-    def test_setup_downloads_only_the_files_of_the_voices_it_lacks(self):
-        self.assertEqual([path for path, _entry in install.piper_missing()], self.CORI)
-        said = []
-        with mock.patch.object(install, "fetch", side_effect=self.fetch) as fetch:
-            self.assertEqual(install.add_piper_voices(say=said.append), 0)
-        self.assertEqual([call[0][0] for call in fetch.call_args_list],
-                         ["https://huggingface.co/rhasspy/piper-voices/resolve/%s/%s" % ("a" * 40, path)
-                          for path in self.CORI])
-        self.assertIn("Adding the voices it lacks: Cori", said[0])
-        self.assertEqual(said[-1], "Added Cori.")
-        self.assertEqual(install.piper_missing(), [])
-        self.assertTrue(engines.usable("piper:en_GB-cori-medium"))
-        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "downloads")))  # nothing is left behind
-        with open(os.path.join(self.voices, "en_GB-alba-medium.onnx"), "rb") as handle:
-            self.assertEqual(handle.read(), b"alba!")  # the voices it had are untouched
-        with mock.patch.object(install, "fetch") as fetch:
-            self.assertEqual(install.add_piper_voices(say=said.append), 0)  # nothing more to add
-        fetch.assert_not_called()
-
-    def test_a_download_that_fails_changes_nothing(self):
-        def fetch(url, target, sha256, size=None, say=None):
-            if url.endswith(".json"):
-                raise install.SetupError("Could not download %s: offline" % url)
-            return self.fetch(url, target, sha256, size, say)
-
-        with mock.patch.object(install, "fetch", side_effect=fetch):
-            with self.assertRaises(install.SetupError):
-                install.add_piper_voices(say=lambda line: None)
-        self.assertEqual(sorted(os.listdir(self.voices)), ["en_GB-alba-medium.onnx", "en_GB-alba-medium.onnx.json"])
-        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "downloads")))
-
-    def test_a_download_that_broke_off_counts_as_missing(self):
-        self.write("en_GB-cori-medium.onnx", b"xy")  # 2 bytes of 4
-        self.write("en_GB-cori-medium.onnx.json", b"{}")
-        self.assertEqual([path for path, _entry in install.piper_missing()], self.CORI[:1])
-
-    def test_vc_setup_piper_on_an_installed_engine_adds_the_voices_it_lacks(self):
-        import argparse
-        from voice_companion import cli
-        args = argparse.Namespace(target="piper", remove=False, force=False, dry_run=False)
-        out = io.StringIO()
-        with mock.patch.object(install, "fetch", side_effect=self.fetch), mock.patch("sys.stdout", out):
-            self.assertEqual(cli.setup_engine(args), 0)
-        self.assertIn("Added Cori.", out.getvalue())
-        self.assertIn("vc voice piper", out.getvalue())
-        out = io.StringIO()
-        with mock.patch("sys.stdout", out):
-            self.assertEqual(cli.setup_engine(args), 0)
-        self.assertIn("Piper is already installed.", out.getvalue())
-
-    def test_a_dry_run_says_what_it_would_add_and_downloads_nothing(self):
-        import argparse
-        from voice_companion import cli
-        args = argparse.Namespace(target="piper", remove=False, force=False, dry_run=True)
-        out = io.StringIO()
-        with mock.patch.object(install, "fetch") as fetch, mock.patch("sys.stdout", out):
-            self.assertEqual(cli.setup_engine(args), 0)
-        fetch.assert_not_called()
-        self.assertIn("Adding the voices it lacks: Cori", out.getvalue())
-        self.assertEqual(len(install.piper_missing()), 2)
+        self.assertIn("vc voice add piper:en_GB-cori-medium", problem)
 
 
 class LinuxVoiceTest(unittest.TestCase):
@@ -1258,6 +1196,7 @@ class LinuxVoiceTest(unittest.TestCase):
                 mock.patch.object(voices, "STUBBED", False), \
                 mock.patch.object(voices, "ladder", return_value=[]), \
                 mock.patch.object(engines, "installed", side_effect=lambda name: name in installed_names), \
+                mock.patch.object(engines, "downloaded", return_value=True), \
                 mock.patch.object(engines, "default_voice", side_effect=default_voice):
             return voices.resolve_voice("auto", "en")
 
