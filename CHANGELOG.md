@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### The voice of the other sessions, per language
+
+- The other sessions have a voice per language, as the main session has: the setting `others_voices` (language to
+  voice). A line of another session in a language is read by that language's entry where it is set and can read it,
+  else by the main session's voice for that language. Before, one voice read the lines of its own language, and every
+  other language silently had the main session's voice.
+- `vc voice others NAME` sets the voice for that voice's language; `vc voice others` says, per language that has one,
+  what the other sessions speak in, and that every other language has the main session's voice; `vc voice others
+  auto` gives every language the main session's voice again, `vc voice others LANG auto` one language, as does
+  `vc config others_voice.LANG auto` (`vc config others_voice.LANG NAME` sets one).
+- An `others_voice` of an older copy is carried over once, by the first reading of the settings: it becomes the entry
+  of its voice's language, and the old key goes. Removing a voice or an engine clears the entries that name it
+  (`others_voice.LANG`).
+- `vc voice --json` gives each language's `others` (the voice id or null, and its label); the one `others` at the top
+  is gone.
+
 ### Voices one at a time: the catalogue, `vc voice add` and `vc voice remove`
 
 - Voice Companion ships no engine and no voice. `vc setup piper` downloads the engine with one voice, Alba (about

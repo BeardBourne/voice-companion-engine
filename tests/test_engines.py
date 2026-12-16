@@ -658,7 +658,7 @@ class RemoveTest(unittest.TestCase):
         os.makedirs(os.path.join(self.engines_dir, "piper", "voices"))  # the other engine, which stays
         with open(os.path.join(self.engines_dir, "kokoro.log"), "w") as handle:
             handle.write("ENGINE kokoro started")
-        self.config = {"voice": "kokoro:bf_emma", "others_voice": "kokoro:am_adam", "rate": 204,
+        self.config = {"voice": "kokoro:bf_emma", "others_voices": {"en": "kokoro:am_adam"}, "rate": 204,
                        "voices": {"es": "kokoro:ef_dora", "en": "Samantha", "fr": "piper:x"}}
         self.saved = []
         self.lines = []
@@ -699,10 +699,10 @@ class RemoveTest(unittest.TestCase):
 
     def test_every_setting_that_names_one_of_its_voices_goes_back_to_auto(self):
         install.remove("kokoro", say=self.lines.append)
-        self.assertEqual(self.saved, [{"voice": "auto", "others_voice": "auto",
+        self.assertEqual(self.saved, [{"voice": "auto", "others_voices": {},
                                        "voices": {"en": "Samantha", "fr": "piper:x"}}])
         self.assertEqual(self.lines[-1], "These settings named its voices and are auto again: voice, voice.es, "
-                                         "others_voice.")
+                                         "others_voice.en.")
 
     def test_what_cannot_be_deleted_is_said_with_what_to_do(self):
         with mock.patch.object(install, "_remove_tree", return_value=False):

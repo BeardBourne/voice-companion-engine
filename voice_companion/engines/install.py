@@ -827,22 +827,23 @@ def _end_its_reading(name):
 
 def _forget_voices(name, only=None):
     """Set back to auto the settings that name a voice of this engine (with `only`, that one voice): `voice`,
-    `voices.LANG` and `others_voice`. Return their names, as `vc config` shows them."""
+    `voices.LANG` and `others_voices.LANG`. Return their names, as `vc config` shows them (`voice.es`,
+    `others_voice.en`)."""
     config = state.load_config()
     changes, named = {}, []
 
     def names(voice):
         return engines.split(voice)[0] == name and (only is None or (voice or "").strip() == only)
 
-    for key in ("voice", "others_voice"):
-        if names(config.get(key)):
-            changes[key] = "auto"
-            named.append(key)
-    chosen = dict(config.get("voices") or {})
-    kept = {language: voice for language, voice in chosen.items() if not names(voice)}
-    if kept != chosen:
-        changes["voices"] = kept
-        named[1:1] = ["voice." + language for language in sorted(set(chosen) - set(kept))]
+    if names(config.get("voice")):
+        changes["voice"] = "auto"
+        named.append("voice")
+    for key, word in (("voices", "voice."), ("others_voices", "others_voice.")):
+        chosen = dict(config.get(key) or {})
+        kept = {language: voice for language, voice in chosen.items() if not names(voice)}
+        if kept != chosen:
+            changes[key] = kept
+            named += [word + language for language in sorted(set(chosen) - set(kept))]
     if changes:
         state.save_config(changes)
     return named
@@ -858,7 +859,7 @@ def remove(name, say=print, dry_run=False):
     3. its server is stopped, that one only (engines.stop);
     4. its folders go, and with them the disk they took; a link that is not followed is taken away alone, and the
        path of what it leads to is said, for the user to delete if they wish;
-    5. `voice`, `voices.LANG` and `others_voice` that name one of its voices are set back to auto.
+    5. `voice`, `voices.LANG` and `others_voices.LANG` that name one of its voices are set back to auto.
     It says what it did and how much disk it freed. 0 when it is gone, or was never there; 1, with a sentence that
     says what to do, when something of it could not be deleted.
     """
@@ -1008,7 +1009,7 @@ def add_voice(voice, say=print, dry_run=False):
 
 def remove_voice(voice, say=print, dry_run=False):
     """`vc voice remove ID`: delete one voice's files, take it from Kokoro's record, and set back to auto every setting
-    that names it (`voice`, `voices.LANG`, `others_voice`). The engine stays, also when this was its last voice:
+    that names it (`voice`, `voices.LANG`, `others_voices.LANG`). The engine stays, also when this was its last voice:
     `vc setup NAME --remove` removes the engine. 0 when the voice is gone or was not here; 1 when a file of it could
     not be deleted."""
     name, voice_id = engines.split(voice)

@@ -518,7 +518,7 @@ class PointerTest(PingCase):
 
 
 class OthersVoiceTest(PingCase):
-    """The lines of other sessions in the voice chosen for them, `others_voice` (the owner's request, 2026-12-11).
+    """The lines of other sessions in the voice chosen for them in their language, `others_voices`.
 
     The controller's own session is "test". A line that names another session in `sender` is read in that
     voice: a ping, the reply Play reads after it, and the line of what waits there. A line of this session,
@@ -527,7 +527,7 @@ class OthersVoiceTest(PingCase):
 
     def setUp(self):
         super().setUp()
-        self.configure(others_voice="Other Voice")
+        self.configure(others_voices={"en": "Other Voice"})
 
     def configure(self, **fields):
         with open(os.path.join(self.home_dir, "config.json"), "w", encoding="utf-8") as handle:

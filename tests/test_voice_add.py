@@ -201,7 +201,7 @@ class KokoroVoicesTest(VoiceCase):
     def test_an_engine_installed_before_the_record_keeps_what_it_could_read_with(self):
         # Every voice file is on disk, as an older setup left it; the record is not there yet.
         self.install_engine("kokoro", record=None, files=list(engines.KOKORO_VOICES))
-        self.settings(voice="kokoro:af_heart", others_voice="kokoro:bm_george")
+        self.settings(voice="kokoro:af_heart", others_voices={"en": "kokoro:bm_george"})
         ids = {row["id"].split(":", 1)[1] for row in engines.own("kokoro")}
         self.assertEqual(ids, set(engines.KOKORO_DEFAULTS.values()) | {"af_heart", "bm_george"})
         self.assertIsNone(engines.kokoro_record())
@@ -213,17 +213,17 @@ class KokoroVoicesTest(VoiceCase):
 class RemoveVoiceTest(VoiceCase):
     def test_remove_deletes_its_files_and_sets_back_to_auto_every_setting_that_named_it(self):
         self.install_engine("piper", files=["en_GB-alba-medium", "en_GB-cori-medium"])
-        self.settings(voice="piper:en_GB-cori-medium", others_voice="piper:en_GB-cori-medium",
+        self.settings(voice="piper:en_GB-cori-medium", others_voices={"en": "piper:en_GB-cori-medium"},
                       voices={"en": "piper:en_GB-cori-medium", "es": "piper:es_ES-davefx-medium"})
         said = []
         self.assertEqual(install.remove_voice("piper:en_GB-cori-medium", say=said.append), 0)
         self.assertFalse(os.path.exists(engines.voice_file("piper:en_GB-cori-medium")))
         self.assertFalse(os.path.exists(engines.voice_file("piper:en_GB-cori-medium") + ".json"))
         config = state.load_config()
-        self.assertEqual((config["voice"], config["others_voice"]), ("auto", "auto"))
+        self.assertEqual((config["voice"], config["others_voices"]), ("auto", {}))
         self.assertEqual(config["voices"], {"es": "piper:es_ES-davefx-medium"})  # another voice's setting stays
         self.assertTrue(said[0].startswith("Removed Piper Cori (en-GB) and freed "))
-        self.assertEqual(said[1], "These settings named it and are auto again: voice, voice.en, others_voice.")
+        self.assertEqual(said[1], "These settings named it and are auto again: voice, voice.en, others_voice.en.")
         self.assertEqual([row["id"] for row in engines.own("piper")], ["piper:en_GB-alba-medium"])
 
     def test_the_last_voice_leaves_the_engine_in_place_and_says_so(self):

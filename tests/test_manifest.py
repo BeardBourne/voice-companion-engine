@@ -55,7 +55,7 @@ class StandsAloneTest(unittest.TestCase):
     def test_the_settings_are_the_engines_own(self):
         from voice_companion import state
         self.assertEqual(sorted(state.DEFAULT_CONFIG),
-                         ["languages", "media_keys", "now_playing_title", "others_voice", "rate", "speed", "voice"])
+                         ["languages", "media_keys", "now_playing_title", "rate", "speed", "voice"])
         self.assertEqual(state.EXTRA_SETTINGS, {})
 
 
@@ -202,9 +202,10 @@ class DocsTest(unittest.TestCase):
         from voice_companion import cli
         from voice_companion import state
         readme = read("README.md")
-        for key in list(cli.BOOL_SETTINGS) + ["voice", cli.OTHERS_VOICE, "rate", "speed"]:
+        for key in list(cli.BOOL_SETTINGS) + ["voice", "rate", "speed"]:
             self.assertIn(key, state.DEFAULT_CONFIG, key)
             self.assertIn("| `%s` |" % key.replace("_", "-"), readme, key)
+        self.assertIn("| `%s.LANG` |" % cli.OTHERS_VOICE.replace("_", "-"), readme)  # one voice per language
         self.assertEqual(sorted(cli.BOOL_SETTINGS), sorted(state.BOOL_KEYS))
 
     def test_the_readme_names_the_other_repository_and_the_install_script(self):

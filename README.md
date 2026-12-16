@@ -253,7 +253,7 @@ These work from any terminal.
 | `vc previous`, `vc next` | What the keys below do, for a key of your own; `vc next` with nothing newer says where things stand |
 | `vc keys [--session NAME]` | Which session the media keys act on. They follow the last reading; `vc keys --session NAME` pins them to a session: they act on it whenever nothing else is being read or paused, and the pin is dropped when that session's controller has ended (it ends after an hour with nothing to read). `vc keys --last` lets them follow the last reading again, and `vc keys` alone says which |
 | `vc voice [NAME]` | Use a voice; without a name, the voice each language gets. `vc voice --json` gives the same for a program, such as a voice menu: per language the voice in use, the setting that chose it and the voices that could read it (of an engine, only the voices you have); per engine whether it is installed or can be, the disk it takes, and what its setup downloads, from where and under which license; and the voice of other sessions |
-| `vc voice others [NAME]` | A voice of their own for the lines of other sessions; `auto` gives them the main session's voice |
+| `vc voice others [NAME]` | A voice of their own for the lines of other sessions, in that voice's language; alone, what they speak in each language that has one. `auto` gives them the main session's voice in every language, `vc voice others LANG auto` in one |
 | `vc voice catalogue [ENGINE] [LANGUAGE]` | The voices of Kokoro and Piper you can add: size, page, terms, and whether each is here, with the page where an engine's voices can be heard. `--json` gives the same for a program, such as the app's Add a Voice window |
 | `vc voice add ID` | Download one voice (for Piper its files only), and its engine first where it is not installed, with the progress setup prints. A voice whose terms are not known to be open asks first; `--yes` answers for a program. `--dry-run` says what it would download |
 | `vc voice remove ID` | Delete one voice; every setting that named it goes back to auto. The engine stays: `vc setup NAME --remove` removes it |
@@ -376,13 +376,17 @@ its turn ends and a line when something waits there. Those lines can have a voic
 of their own, so you hear at once that they come from elsewhere:
 
 ```sh
-vc voice others piper:en_GB-cori-medium
-vc voice others auto
+vc voice others piper:en_GB-cori-medium   # their English lines
+vc voice others kokoro:ef_dora            # their Spanish lines
+vc voice others                           # what they speak in, per language
+vc voice others es auto                   # Spanish in the main session's voice again
+vc voice others auto                      # every language in the main session's voice again
 ```
 
 Any voice will do: one of your Mac's, a Siri voice, or a Piper, Kokoro or eSpeak
-voice. It reads the lines of its own language, and the reply that Play reads
-after a ping; a line in another language keeps the voice it would have had.
+voice. Each is set for its own language, the only one it can read, and reads
+their lines in it, and the reply that Play reads after a ping; a language with no
+voice of their own has the main session's voice.
 
 Japanese, Chinese (Simplified and Traditional), Korean, Spanish, French,
 German, Portuguese and Italian have their own phrases for the few things
@@ -400,7 +404,7 @@ such as turning the media keys off.
 |---|---|---|
 | `voice` | auto | A voice name, an identifier or an engine voice such as `kokoro:bf_emma`, or `auto` |
 | `voice.LANG` | auto | A voice for one language, for example `voice.ja` |
-| `others-voice` | auto | The voice of the lines of other sessions, as `vc voice others` sets it; `auto` is the main session's voice |
+| `others-voice.LANG` | auto | The voice of the lines of other sessions in one language, for example `others-voice.es`, as `vc voice others` sets it for its voice's language; `auto` is the main session's voice. One `others-voice` of an older copy becomes the entry of its voice's language |
 | `rate` | 204 | The normal speed, in words per minute, 90 to 400 |
 | `speed` | 1 | A multiple of the normal speed, 0.5 to 4: `1.5` or `1.5x` is one and a half times. The speed a voice is given is `rate` times `speed`, held to 90 to 400 words a minute |
 | `rate.LANG` | — | A normal speed for one language, for example `rate.es` 140; setting it to `rate`'s own speed removes the line. `speed` applies to it too |

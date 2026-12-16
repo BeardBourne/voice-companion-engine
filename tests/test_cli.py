@@ -215,22 +215,23 @@ class CliTest(unittest.TestCase):
             self.skipTest("no English voice is installed")
         good = self.vc("voice", "others", *ENGLISH_VOICE.split())  # typed as several words, too
         self.assertEqual(good.returncode, 0, good.stdout)
-        self.assertIn("Other sessions now speak in ", good.stdout)
-        self.assertEqual(self.config()["others_voice"], ENGLISH_VOICE)
+        self.assertIn("en: other sessions now speak in ", good.stdout)
+        self.assertEqual(self.config()["others_voices"], {"en": ENGLISH_VOICE})  # under its own language
         self.assertEqual(self.config().get("voice", "auto"), "auto")  # the voice of all is left alone
         shown = self.vc("voice", "others").stdout
-        self.assertIn("Other sessions speak in ", shown)
-        self.assertIn("vc voice others auto` gives them the main session's voice again.", shown)
-        self.assertIn("others_voice=" + ENGLISH_VOICE, self.vc("config").stdout)
+        self.assertIn("en: other sessions speak in ", shown)
+        self.assertIn("vc voice others auto` gives them the main session's voice again", shown)
+        self.assertIn("others_voice.en=" + ENGLISH_VOICE, self.vc("config").stdout)
         self.assertIn("vc voice others auto", self.vc("voice").stdout)
         self.assertEqual(self.vc("voice", "others", "auto").stdout.strip(),
                          "Other sessions speak in the main session's voice again.")
         self.assertIn("auto is the main session's voice", self.vc("help").stdout)
         self.assertIn("Other sessions speak in the main session's voice;", self.vc("voice").stdout)
-        self.assertEqual(self.config()["others_voice"], "auto")
+        self.assertEqual(self.config()["others_voices"], {})
         # The settings file takes the same words, as an escape hatch.
         self.assertEqual(self.vc("config", "others-voice", "Samantah").returncode, 1)
-        self.assertEqual(self.vc("config", "others-voice", ENGLISH_VOICE).stdout.strip(), "others_voice=" + ENGLISH_VOICE)
+        self.assertTrue(self.vc("config", "others-voice", ENGLISH_VOICE).stdout.strip().startswith("en: other sessions now"))
+        self.assertEqual(self.vc("config", "others-voice.en").stdout.strip(), "others_voice.en=" + ENGLISH_VOICE)
 
     def test_voice_alone_lists_a_voice_per_language(self):
         out = self.vc("voice").stdout
@@ -1176,26 +1177,28 @@ class VoiceChoicesTest(unittest.TestCase):
         self.assertNotIn("Piper Claude, es-MX", [row["label"] for row in self.language(found, "es")["voices"]])
 
     def test_the_voice_of_other_sessions_is_null_with_the_main_sessions_voice(self):
-        self.assertEqual(self.choices({}, self.spanish())["others"], {"voice": None, "label": None})
+        found = self.choices({}, self.spanish())
+        self.assertNotIn("others", found)  # one per language now
+        self.assertEqual(self.language(found, "es")["others"], {"voice": None, "label": None})
 
     def test_the_voice_of_other_sessions_is_the_id_and_line_of_its_row(self):
-        found = self.choices({"others_voice": "com.apple.voice.enhanced.es-ES.Monica"}, self.spanish())
-        self.assertEqual(found["others"], {"voice": "com.apple.voice.enhanced.es-ES.Monica",
-                                           "label": "Mónica, Enhanced, es-ES"})
+        found = self.choices({"others_voices": {"es": "com.apple.voice.enhanced.es-ES.Monica"}}, self.spanish())
+        self.assertEqual(self.language(found, "es")["others"], {"voice": "com.apple.voice.enhanced.es-ES.Monica",
+                                                                "label": "Mónica, Enhanced, es-ES"})
         # A smaller copy of a listed voice is that row: a menu finds its check mark by the id.
-        found = self.choices({"others_voice": "com.apple.voice.super-compact.es-ES.Monica"}, self.spanish())
+        found = self.choices({"others_voices": {"es": "com.apple.voice.super-compact.es-ES.Monica"}}, self.spanish())
         row = next(row for row in self.language(found, "es")["voices"] if row["label"] == "Mónica, es-ES")
-        self.assertEqual(found["others"], {"voice": row["id"], "label": "Mónica, es-ES"})
+        self.assertEqual(self.language(found, "es")["others"], {"voice": row["id"], "label": "Mónica, es-ES"})
 
     def test_an_engine_voice_of_other_sessions_and_one_that_cannot_read_now(self):
         from voice_companion import engines
         with mock.patch.object(engines, "downloaded", return_value=True):
-            found = self.choices({"others_voice": "piper:en_GB-cori-medium"}, self.spanish(), engines_installed=("piper",),
-                                 have=("piper:en_GB-cori-medium",))
-        self.assertEqual(found["others"], {"voice": "piper:en_GB-cori-medium", "label": "Piper Cori, en-GB"})
+            found = self.choices({"others_voices": {"en": "piper:en_GB-cori-medium"}}, self.spanish(),
+                                 engines_installed=("piper",), have=("piper:en_GB-cori-medium",))
+        self.assertEqual(self.language(found, "en")["others"], {"voice": "piper:en_GB-cori-medium", "label": "Piper Cori, en-GB"})
         with mock.patch.object(engines, "downloaded", return_value=False):
-            found = self.choices({"others_voice": "piper:en_GB-cori-medium"}, self.spanish(), engines_installed=("piper",))
-        self.assertEqual(found["others"], {"voice": "piper:en_GB-cori-medium", "label": "Piper Cori, en-GB"})
+            found = self.choices({"others_voices": {"en": "piper:en_GB-cori-medium"}}, self.spanish(), engines_installed=("piper",))
+        self.assertEqual(self.language(found, "en")["others"], {"voice": "piper:en_GB-cori-medium", "label": "Piper Cori, en-GB"})
         self.assertNotIn("piper:en_GB-cori-medium", [row["id"] for row in self.language(found, "en")["voices"]])
         # its files are not here: it is not listed, and no setting takes it now
 

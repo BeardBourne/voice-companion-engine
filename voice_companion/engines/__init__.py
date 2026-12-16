@@ -465,9 +465,10 @@ def kokoro_record():
 
 
 def _named_by_settings(name):
-    """The voice ids of an engine that a setting names: `voice`, `voices.LANG` and `others_voice`."""
+    """The voice ids of an engine that a setting names: `voice`, `voices.LANG` and `others_voices.LANG`."""
     config = state.load_config()
-    named = [config.get("voice"), config.get("others_voice")] + list((config.get("voices") or {}).values())
+    named = [config.get("voice")] + list((config.get("voices") or {}).values()) + list(
+        (config.get("others_voices") or {}).values())
     return [split(voice)[1] for voice in named if isinstance(voice, str) and split(voice)[0] == name]
 
 
