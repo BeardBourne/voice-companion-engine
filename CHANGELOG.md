@@ -28,6 +28,15 @@
   gives the disk that removing an installed engine frees (`disk_bytes`), which counts nothing behind such a link. Before, it stopped the servers of every engine, left
   `others_voice` naming a voice that was gone, and did not say what it freed.
 
+### A recording of what plays is no microphone
+
+- On Linux a program that records what plays, from the monitor of a sink (a screen recorder that takes the
+  system's sound, or `parec` on `@DEFAULT_MONITOR@`), no longer holds speech back. It counted as a microphone in
+  use, so a reading stopped the moment such a recording began; found on a real Ubuntu 26.04 desktop. A program
+  that records from a microphone or another input source holds speech as before. While something records, the
+  look asks `pactl list short sources` once more to tell a monitor from an input; when that call fails, the look
+  cannot tell, as a failed look could not before.
+
 ### A voice menu, slower speeds that are slower, and new voices found at once
 
 - A voice downloaded while a playback controller runs is used from the next reading. The controller asked

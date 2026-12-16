@@ -75,6 +75,10 @@ fails, the text is read by another voice instead, and `vc` shows the reason.
   title comes from the setting `now-playing-title`.
 - **Microphone hold.** A program recording on the microphone holds speech back,
   asked of PulseAudio or PipeWire through `pactl`, the same rule as on macOS.
+  A program that records what plays, the monitor of a sink (a screen recorder
+  that takes the system's sound), does not: while something records, the look
+  also asks `pactl list short sources`, and a recording from a source whose
+  name ends in `.monitor` holds nothing.
 - **Selected text.** The Quick Action is macOS-only; on Linux bind a shortcut to
   `vc say --selection --now` for the primary selection (`wl-clipboard` on
   Wayland, `xclip` on X11).
