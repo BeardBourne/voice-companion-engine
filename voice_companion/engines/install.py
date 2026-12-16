@@ -687,27 +687,150 @@ def _remove_tree(path):
     return not os.path.lexists(path)
 
 
-def remove(name, say=print):
-    """Remove an engine and stop using its voices."""
+def disk_bytes(path):
+    """The disk space the files under `path` take, a link to a folder on another disk followed; 0 when it is not
+    there. A file with two names (a hard link) counts once."""
+    target = os.path.realpath(path)
+    if not os.path.isdir(target):
+        try:
+            return _taken(os.lstat(target)) if os.path.lexists(path) else 0
+        except OSError:
+            return 0
+    total, seen = 0, set()
+    for folder, _folders, files in os.walk(target):
+        for name in files:
+            try:
+                info = os.lstat(os.path.join(folder, name))
+            except OSError:
+                continue
+            if info.st_nlink > 1:
+                if (info.st_dev, info.st_ino) in seen:
+                    continue
+                seen.add((info.st_dev, info.st_ino))
+            total += _taken(info)
+    return total
+
+
+def _taken(info):
+    blocks = getattr(info, "st_blocks", None)
+    return blocks * 512 if blocks is not None else info.st_size
+
+
+def space(count):
+    """An amount of disk as a person says it: "1.1 GB", "431 MB", "less than 1 MB"."""
+    if count >= 1e9:
+        return "%.1f GB" % (count / 1e9)
+    if count >= 1e6:
+        return megabytes(count)
+    return "less than 1 MB"
+
+
+def _what_goes(name):
+    """The paths that removing an engine deletes and that are there: its folder (its Python runtime, its packages,
+    its model and voices, the record that it is installed), the engine a reinstall had set aside, what a failed setup
+    left downloaded, and its log."""
     home = engines.home(name)
-    if not os.path.isdir(home):
-        say("The %s engine is not installed." % engines.ENGINES[name]["title"])
+    paths = [home, home + ".before", os.path.join(engines.ENGINES_DIR, "downloads"), engines.log_path(name)]
+    return [path for path in paths if os.path.lexists(path)]
+
+
+def _end_its_reading(name):
+    """End the reading that sounds in a voice of this engine now, as a front end ends a reading of its own.
+
+    The engine's server says whether it is speaking. Only one controller has the voice at a time, so the one
+    that plays is the one it speaks for; that reading is sent `end` (controller.end), which stops its sound at once
+    and leaves it as a skip does, and what waits there goes on. Nothing is read in a stand-in voice, and nothing is
+    noted as a failure, as it would be if the server went first. Return how many readings were ended.
+    """
+    try:
+        speaking = engines.request(name, {"cmd": "status"}, timeout=1.0).get("speaking")
+    except (OSError, ValueError):
         return 0
-    engines.stop_all("shutdown")
-    _remove_tree(home + ".before")
-    if not _remove_tree(home):
-        say("Could not remove %s. Delete that folder by hand, then run this again." % home)
-        return 1
-    shutil.rmtree(os.path.join(engines.ENGINES_DIR, "downloads"), ignore_errors=True)
+    if not speaking:
+        return 0
+    from voice_companion import client
+    ended = 0
+    for key in client.live_sessions():
+        try:
+            answer = client.command(key, "status")
+            current = answer.get("current") or {}
+            if answer.get("playing") and current.get("id"):
+                ended += bool(client.command(key, "end", readings=[current["id"]]).get("ok"))
+        except (OSError, ValueError, AttributeError):
+            continue
+    return ended
+
+
+def _forget_voices(name):
+    """Set back to auto the settings that name a voice of this engine: `voice`, `voices.LANG` and `others_voice`.
+    Return their names, as `vc config` shows them."""
     config = state.load_config()
-    changes = {}
-    if engines.split(config.get("voice"))[0] == name:
-        changes["voice"] = "auto"
+    changes, named = {}, []
+    for key in ("voice", "others_voice"):
+        if engines.split(config.get(key))[0] == name:
+            changes[key] = "auto"
+            named.append(key)
     chosen = dict(config.get("voices") or {})
     kept = {language: voice for language, voice in chosen.items() if engines.split(voice)[0] != name}
     if kept != chosen:
         changes["voices"] = kept
+        named[1:1] = ["voice." + language for language in sorted(set(chosen) - set(kept))]
     if changes:
         state.save_config(changes)
-    say("Removed %s. %s" % (home, "The voices you had before are used again." if changes else ""))
+    return named
+
+
+def remove(name, say=print, dry_run=False):
+    """Remove an engine: what it is made of, its server, and the settings that name its voices (`vc setup NAME --remove`).
+
+    In this order, so that nothing starts it again while it goes and no reading fails on the way:
+    1. the record that it is installed goes, so a sentence read from now on gets the voice that `auto` gives;
+    2. the reading that sounds in one of its voices ends, as a reading of a front end ends (_end_its_reading);
+    3. its server is stopped, that one only (engines.stop);
+    4. its folders go (_what_goes), and with them the disk they took;
+    5. `voice`, `voices.LANG` and `others_voice` that name one of its voices are set back to auto.
+    It says what it did and how much disk it freed. 0 when it is gone, or was never there; 1, with a sentence that
+    says what to do, when something of it could not be deleted.
+    """
+    title = engines.ENGINES[name]["title"]
+    paths = _what_goes(name)
+    freed = sum(disk_bytes(path) for path in paths)
+    if dry_run:
+        if paths:
+            say("Would stop the %s server, delete %s (%s) and set back to auto the settings that name its voices."
+                % (title, ", ".join(paths), space(freed)))
+        else:
+            say("%s is not installed." % title)
+        return 0
+    installed = os.path.lexists(engines.home(name))
+    if installed:
+        _unlink(engines.manifest_path(name))
+        if _end_its_reading(name):
+            say("The reading in a %s voice ended." % title)
+        stopped = engines.stop(name)
+        if stopped:
+            say("Stopped the %s server." % title)
+        elif stopped is False:
+            say("The %s server did not stop; the disk it takes is freed when it ends." % title)
+    for path in paths:
+        _remove_tree(path) if os.path.isdir(path) else _unlink(path)
+    left = [path for path in paths if os.path.lexists(path)]
+    named = _forget_voices(name)
+    if left:
+        say("%s could not be removed completely: %s is still there. Delete it by hand, then run `vc setup %s "
+            "--remove` again." % (title, left[0], name))
+        return 1
+    if installed:
+        say("Removed %s and freed %s: deleted %s." % (title, space(freed), _listed(paths)))
+    else:
+        say("%s is not installed." % title)
+        if paths:
+            say("Deleted what a setup of it had left, %s: %s." % (space(freed), _listed(paths)))
+    if named:
+        say("These settings named its voices and are auto again: %s." % ", ".join(named))
     return 0
+
+
+def _listed(words):
+    """The words as "A", "A and B" or "A, B and C"."""
+    return " and ".join(filter(None, [", ".join(words[:-1]), words[-1]])) if words else ""

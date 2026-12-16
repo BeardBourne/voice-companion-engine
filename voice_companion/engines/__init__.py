@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -33,6 +34,8 @@ CLIENT = os.path.join(PACKAGE_DIR, "client.py")
 START_TIMEOUT = 25.0
 # A server of another version reads out what it has before it leaves.
 HANDOVER_TIMEOUT = 30.0
+# How long a server asked to shut down, for its engine to be removed, is given to leave (see stop).
+STOP_PATIENCE = 5.0
 _ID = re.compile(r"^([a-z][a-z0-9]*):([A-Za-z0-9_.-]+)$")
 
 # --- Kokoro ------------------------------------------------------------------
@@ -518,6 +521,45 @@ def start_server(name):
 def live():
     """Names of engines whose server answers right now."""
     return [name for name in ENGINES if running(name)]
+
+
+def stop(name, wait=STOP_PATIENCE):
+    """Stop the server of this one engine, whichever copy of the code runs it; the servers of the others go on.
+
+    It is found through its own socket and asked to shut down, which stops its sound at once. One that still
+    answers after `wait` seconds is ended by the process id it gives in its own status. None when no server of
+    the engine was running, True when it has gone, False when it is still there.
+    """
+    if ping(name) is None:
+        return None
+    try:
+        pid = request(name, {"cmd": "status"}, timeout=1.0).get("pid")
+    except (OSError, ValueError):
+        pid = None
+    try:
+        request(name, {"cmd": "shutdown"}, timeout=1.0)
+    except (OSError, ValueError):
+        pass
+    if _gone(name, wait):
+        return True
+    if isinstance(pid, int) and not isinstance(pid, bool) and pid > 1 and pid != os.getpid():
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+        return _gone(name, wait)
+    return False
+
+
+def _gone(name, wait):
+    """True once no server of the engine answers, waiting up to `wait` seconds."""
+    deadline = time.time() + wait
+    while True:
+        if ping(name, timeout=0.3) is None:
+            return True
+        if time.time() >= deadline:
+            return False
+        time.sleep(0.05)
 
 
 def stop_all(how="retire", only_root=None, wait=0.0):
