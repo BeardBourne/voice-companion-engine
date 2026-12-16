@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### A voice menu, slower speeds that are slower, and new voices found at once
+
+- A voice downloaded while a playback controller runs is used from the next reading. The controller asked
+  macOS for the installed voices once and kept the list for its life, up to an hour with nothing to read, so
+  a new Siri voice went unheard until it was restarted. The lists are asked again once they are 15 seconds old.
+- `vc voice --json` gives a voice menu what it shows: per language the voice in use, whether `voice.LANG` or
+  the voice of all chose it, and the voices that could read it, best first; per engine whether it is
+  installed, or can be on this machine and how much it downloads.
+- A slow speed is as slow as it asks with the Mac's voices. The AVFoundation rate was a straight line, which
+  gave 120 words a minute a third more time where it needs 1.7 times, and 0.5× was barely slower than 0.75×.
+  The rate now follows a table measured without sound on four voices (`scripts/dev/av_rate_table.py`), down to
+  about half the normal speed, the slowest these voices go.
+- `vc faster` and `vc slower` step through 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75 and 2: finer below
+  the normal speed, and down to half of it.
+
 ### What a newcomer meets on Linux
 
 A stranger installed the plugin on a plain Ubuntu, following only the README, and wrote down where they tripped.

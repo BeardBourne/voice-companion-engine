@@ -449,24 +449,25 @@ class CliTest(unittest.TestCase):
 
     def test_faster_and_slower_step_through_the_steps_and_stop_at_the_ends(self):
         # From the normal speed up: each step, with the words a minute a voice is given at it (204 times it, held).
-        for step, said in ((1.25, "1.25\u00d7 (255"), (1.5, "1.5\u00d7 (306"), (1.75, "1.75\u00d7 (357"), (2, "2\u00d7 (400")):
+        for step, said in ((1.1, "1.1\u00d7 (224"), (1.25, "1.25\u00d7 (255"), (1.5, "1.5\u00d7 (306"), (1.75, "1.75\u00d7 (357"),
+                           (2, "2\u00d7 (400")):
             done = self.vc("faster")
             self.assertEqual((done.returncode, self.config()["speed"]), (0, step))
             self.assertEqual(done.stdout.strip(), "The voice now speaks at %s words a minute; normal speed 204)." % said)
         done = self.vc("faster")  # the end: nothing changes, and it says so
         self.assertEqual((done.returncode, self.config()["speed"]), (0, 2))
         self.assertEqual(done.stdout.strip(), "That is already the fastest: 2\u00d7 (400 words a minute; normal speed 204).")
-        for step in (1.75, 1.5, 1.25, 1, 0.75):
+        for step in (1.75, 1.5, 1.25, 1.1, 1, 0.9, 0.8, 0.7, 0.6, 0.5):
             self.assertEqual(self.vc("slower").returncode, 0)
             self.assertEqual(self.config()["speed"], step)
         done = self.vc("slower")
-        self.assertEqual((done.returncode, self.config()["speed"]), (0, 0.75))
+        self.assertEqual((done.returncode, self.config()["speed"]), (0, 0.5))
         self.assertEqual(done.stdout.strip(),
-                         "That is already the slowest: 0.75\u00d7 (153 words a minute; normal speed 204).")
+                         "That is already the slowest: 0.5\u00d7 (102 words a minute; normal speed 204).")
         self.vc("faster")
-        self.assertEqual(self.config()["speed"], 1)
+        self.assertEqual(self.config()["speed"], 0.6)
         # A multiple that is no step goes to the step beside it, and one past the ends to the nearest step.
-        for typed, after_faster, after_slower in (("1.3x", 1.5, 1.25), ("3x", 3, 2), ("0.5x", 0.75, 0.5)):
+        for typed, after_faster, after_slower in (("1.3x", 1.5, 1.25), ("3x", 3, 2), ("0.75x", 0.8, 0.7)):
             self.vc("speed", typed)
             self.vc("faster")
             self.assertEqual(self.config()["speed"], after_faster, typed)
@@ -479,9 +480,7 @@ class CliTest(unittest.TestCase):
         for typed, command, said in (
             ("3x", "faster", "The voice speaks at 3\u00d7 (400 words a minute; normal speed 204). "
                              "`vc faster` stops at 2\u00d7; `vc speed Nx` sets a multiple up to 4\u00d7."),
-            ("0.6x", "slower", "The voice speaks at 0.6\u00d7 (122 words a minute; normal speed 204). "
-                               "`vc slower` stops at 0.75\u00d7; `vc speed Nx` sets a multiple down to 0.5\u00d7."),
-            # The limits themselves are the fastest and the slowest there are.
+            # The limits themselves are the fastest and the slowest there are (the first step is the slowest limit).
             ("4x", "faster", "That is already the fastest: 4\u00d7 (400 words a minute; normal speed 204)."),
             ("0.5x", "slower", "That is already the slowest: 0.5\u00d7 (102 words a minute; normal speed 204)."),
         ):
@@ -1088,6 +1087,88 @@ class VoicesFilterTest(unittest.TestCase):
         self.assertEqual(lines[:2], ["Eddy (English (UK))", "Karen"])
         self.assertEqual(len(lines), 3)  # and the line that says how to get more
         self.assertEqual(self.printed("enhanced", None, say)[0], "Anna (Enhanced)")
+
+
+class VoiceChoicesTest(unittest.TestCase):
+    """`vc voice --json`: per language the voice it gets, who chose it, and what could read it, for a voice menu.
+
+    The voices are made up; no test lists the voices of this Mac, runs `say` or asks an engine's installer.
+    """
+
+    def choices(self, config, installed, engines_installed=(), supported=("kokoro", "piper")):
+        from voice_companion import cli, engines, state as vc_state, voices
+        from voice_companion.engines import install
+
+        def checked(name):
+            def check():
+                if name not in supported:
+                    raise install.SetupError("%s does not run here." % name)
+            return check
+
+        patches = [mock.patch.object(vc_state, "load_config", return_value=dict(vc_state.default_config(), **config)),
+                   mock.patch.object(voices, "installed", return_value=installed),
+                   mock.patch.object(voices, "_system_default", return_value=None),
+                   mock.patch.object(voices, "say_voices", return_value={}),
+                   mock.patch.object(voices, "STUBBED", False),
+                   mock.patch.object(engines, "installed", side_effect=lambda name: name in engines_installed)]
+        for name in ("kokoro", "piper", "espeak"):
+            patches.append(mock.patch.object(install, name + "_supported", checked(name)))
+            patches.append(mock.patch.object(install, name + "_plan", return_value=[("all", "here", 1000)]))
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            return json.loads(json.dumps(cli.voice_choices()))
+
+    def spanish(self):
+        from voice_companion.voices import Voice as V
+        return (
+            V("com.apple.voice.compact.es-ES.Monica", "Mónica", "es-ES", 1, False),
+            V("com.apple.voice.super-compact.es-ES.Monica", "Mónica", "es-ES", 1, False),
+            V("com.apple.voice.enhanced.es-ES.Monica", "Mónica", "es-ES", 2, False),
+            V("com.apple.voice.premium.es-ES.Marisol", "Marisol (Premium)", "es-ES", 3, False),
+            V("com.apple.ttsbundle.gryphon_Carmen_es-MX_premium", "Voice 2", "es-MX", 2, True),
+        )
+
+    def language(self, found, tag):
+        return next(entry for entry in found["languages"] if entry["language"] == tag)
+
+    def test_the_default_voice_is_the_best_installed_and_nobody_chose_it(self):
+        es = self.language(self.choices({}, self.spanish()), "es")
+        self.assertEqual(es["chosen_by"], None)
+        apple = [row for row in es["voices"] if row["engine"] is None]
+        self.assertEqual([row["label"] for row in apple],
+                         ["Siri Voice 2, es-MX", "Marisol, Premium, es-ES", "Mónica, Enhanced, es-ES", "Mónica, es-ES"])
+        self.assertEqual([row["quality"] for row in apple], ["siri", "premium", "enhanced", "basic"])
+        self.assertEqual([row["used"] for row in apple], [True, False, False, False])
+
+    def test_a_voice_chosen_for_a_language_and_the_voice_of_all_are_told_apart(self):
+        found = self.choices({"voice": "com.apple.ttsbundle.gryphon_Carmen_es-MX_premium",
+                              "voices": {"es": "com.apple.voice.enhanced.es-ES.Monica"}}, self.spanish())
+        es = self.language(found, "es")
+        self.assertEqual((es["chosen_by"], es["voice"]), ("voice.es", "com.apple.voice.enhanced.es-ES.Monica"))
+        self.assertEqual([row["label"] for row in es["voices"] if row["used"]], ["Mónica, Enhanced, es-ES"])
+        found = self.choices({"voice": "com.apple.ttsbundle.gryphon_Carmen_es-MX_premium"}, self.spanish())
+        self.assertEqual(self.language(found, "es")["chosen_by"], "voice")
+        self.assertIsNone(self.language(found, "en")["chosen_by"])  # a Spanish voice of all does not read English
+
+    def test_engines_say_whether_they_are_installed_or_can_be_and_only_those_offer_voices(self):
+        found = self.choices({}, self.spanish(), engines_installed=("piper",), supported=("kokoro",))
+        engines = {engine["name"]: engine for engine in found["engines"]}
+        self.assertEqual({name: (engine["installed"], engine["supported"]) for name, engine in engines.items()},
+                         {"espeak": (False, False), "kokoro": (False, True), "piper": (True, False)})
+        self.assertEqual(engines["espeak"]["why"], "espeak does not run here.")
+        self.assertEqual(engines["kokoro"]["download_bytes"], 1000)
+        offered = {row["engine"] for row in self.language(found, "es")["voices"] if row["engine"]}
+        self.assertEqual(offered, {"kokoro", "piper"})  # installed, or could be; eSpeak can be neither here
+        self.assertIn("Piper Claude, es-MX", [row["label"] for row in self.language(found, "es")["voices"]])
+
+    def test_it_is_one_json_object_on_the_command_line(self):
+        from voice_companion import cli
+        out = io.StringIO()
+        with mock.patch.object(cli, "voice_choices", return_value={"languages": [], "engines": []}), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["voice", "--json"]), 0)
+        self.assertEqual(json.loads(out.getvalue()), {"languages": [], "engines": []})
 
 
 class SetupReaderTest(unittest.TestCase):

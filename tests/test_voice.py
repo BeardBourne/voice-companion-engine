@@ -179,16 +179,16 @@ class SpeedTest(unittest.TestCase):
         self.assertEqual(state.held_multiple(1.0), 1)
         self.assertIsInstance(state.held_multiple(1.0), int)
 
-    def test_the_steps_are_six_and_stop_at_the_ends(self):
-        self.assertEqual(state.SPEED_STEPS, (0.75, 1, 1.25, 1.5, 1.75, 2))
+    def test_the_steps_go_from_half_to_twice_and_stop_at_the_ends(self):
+        self.assertEqual(state.SPEED_STEPS, (0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2))
         up = [state.next_speed(step, 1) for step in state.SPEED_STEPS]
         down = [state.next_speed(step, -1) for step in state.SPEED_STEPS]
-        self.assertEqual(up, [1, 1.25, 1.5, 1.75, 2, None])
-        self.assertEqual(down, [None, 0.75, 1, 1.25, 1.5, 1.75])
+        self.assertEqual(up, [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, None])
+        self.assertEqual(down, [None, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75])
         # Between two steps, or past the ends, the step beside it in that direction; nothing beyond the ends.
         self.assertEqual((state.next_speed(1.3, 1), state.next_speed(1.3, -1)), (1.5, 1.25))
         self.assertEqual((state.next_speed(3, 1), state.next_speed(3, -1)), (None, 2))
-        self.assertEqual((state.next_speed(0.5, 1), state.next_speed(0.5, -1)), (0.75, None))
+        self.assertEqual((state.next_speed(0.75, 1), state.next_speed(0.75, -1)), (0.8, 0.7))  # a step of before
 
     def test_a_languages_normal_speed_takes_the_multiple_too(self):
         config = {"rate": 204, "speed": 1.5, "rates": {"es": 120}}
@@ -330,6 +330,35 @@ class SpeakHelperTest(unittest.TestCase):
     def test_say_rate_maps_to_av_rate(self):
         self.assertAlmostEqual(speak.av_rate(204), 0.53)
         self.assertGreater(speak.av_rate(240), speak.av_rate(204))
+
+    def test_a_slower_speed_takes_as_much_longer_as_it_asks_down_to_the_slowest_rate(self):
+        # 102 is half of 204: twice as long, which the table puts near rate 0.03; slower than 0.0 can say is 0.0.
+        self.assertAlmostEqual(speak.av_rate(102), 0.032, places=3)
+        self.assertEqual((speak.av_rate(90), speak.av_rate(1)), (0.0, 0.0))
+        self.assertAlmostEqual(speak.av_rate(120), 0.15, places=2)  # 1.7 times as long
+        rates = [speak.av_rate(wpm) for wpm in range(80, 401)]
+        self.assertEqual(rates, sorted(rates))  # faster is never a lower rate
+        self.assertTrue(all(0.0 <= rate <= 1.0 for rate in rates))
+        longer = [longer for _, longer in speak.SLOWER_AT]
+        self.assertEqual(longer, sorted(longer, reverse=True))
+
+    def test_the_lists_of_voices_are_asked_again_once_they_are_old(self):
+        asked = []
+        clock = [100.0]
+
+        @voices._fresh_for(15)
+        def listed(language):
+            asked.append(language)
+            return len(asked)
+
+        with mock.patch.object(voices.time, "monotonic", lambda: clock[0]):
+            self.assertEqual((listed("es"), listed("es"), listed("en")), (1, 1, 2))
+            clock[0] += 14.9
+            self.assertEqual(listed("es"), 1)  # still fresh
+            clock[0] += 0.2
+            self.assertEqual(listed("es"), 3)  # a voice downloaded meanwhile is found now
+        for name in ("installed", "say_voices", "_system_default"):
+            self.assertTrue(hasattr(getattr(voices, name), "cache_clear"), name)
 
     def test_pause_markers_become_real_pauses(self):
         pieces = list(speak.segments("First. [[slnc 450]] Second."))
