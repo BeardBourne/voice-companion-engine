@@ -458,8 +458,10 @@ def voice_choices():
         chosen = {"voice": None, "label": None}
     elif others_row is not None:
         chosen = {"voice": others_row["id"], "label": others_row["label"]}
-    else:  # a voice no language here lists, or one that cannot be used now
-        chosen = {"voice": others, "label": voices.label(others)}
+    else:  # a voice no language here lists, or one that cannot be used now: its line in a menu's form all the same
+        row = engines.find(others)
+        chosen = {"voice": others, "label": "%s %s, %s" % (engines.ENGINES[engines.split(others)[0]]["title"], row["name"],
+                                                            row["language"]) if row else voices.label(others)}
     return {"languages": languages, "engines": found, "others": chosen}
 
 

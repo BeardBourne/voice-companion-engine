@@ -1188,7 +1188,7 @@ class VoiceChoicesTest(unittest.TestCase):
         self.assertEqual(found["others"], {"voice": "piper:en_GB-cori-medium", "label": "Piper Cori, en-GB"})
         with mock.patch.object(engines, "downloaded", return_value=False):
             found = self.choices({"others_voice": "piper:en_GB-cori-medium"}, self.spanish(), engines_installed=("piper",))
-        self.assertEqual(found["others"], {"voice": "piper:en_GB-cori-medium", "label": "Piper Cori (en-GB)"})
+        self.assertEqual(found["others"], {"voice": "piper:en_GB-cori-medium", "label": "Piper Cori, en-GB"})
         cori = next(row for row in self.language(found, "en")["voices"] if row["id"] == "piper:en_GB-cori-medium")
         self.assertFalse(cori["installed"])  # its files are not here: no setting takes it now
 
