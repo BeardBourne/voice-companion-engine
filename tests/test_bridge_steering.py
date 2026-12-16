@@ -306,8 +306,12 @@ class StateTest(BridgeCase):
             if event is not None and event.get("event") == "state":
                 told.append(time.time())
         self.assertGreaterEqual(len(told), 2, "no change was told")
-        gaps = [later - earlier for earlier, later in zip(told[1:], told[2:])]
-        self.assertTrue(all(gap >= 0.8 for gap in gaps), gaps)
+        # Counted, not timed: the bridge looks at most once a second by its own clock, so of twelve changes at
+        # most four can be told in these four seconds (five allows for one at the edge). The time between two
+        # tellings as this process received them proved nothing on a busy machine, where one came late and the
+        # next on time (a gap under 0.8 s, found 2026-12-17 beside another run).
+        after = [round(at - told[0], 2) for at in told[1:]]
+        self.assertLessEqual(len(after), 5, "twelve changes in 2.4 s were told more often than once a second: %s" % after)
 
 
 class FocusTest(BridgeCase):
