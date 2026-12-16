@@ -5,6 +5,7 @@ The rule must be safe: a change may never pick fewer modules than those whose te
 changed code. These tests build a small checkout of their own and check the picks; one test checks the
 map of the real tests against what importing each module really loads.
 """
+import ast
 import concurrent.futures
 import importlib.util
 import json
@@ -120,6 +121,17 @@ class PickTest(unittest.TestCase):
         self.assertEqual(why["tests.test_b"], ["voice_companion/b.py"])
         self.assertIn("REACHES", why["tests.test_undeclared"][0])
         self.assertIn("not there", why["tests.test_typo"][0])
+
+
+class NamesTheCheckoutTest(unittest.TestCase):
+    """A test that names a path of the checkout reaches a file in a way no import shows, unless it only puts
+    folders on sys.path."""
+
+    def test_folders_put_on_sys_path_are_not_a_file_read(self):
+        for code in ("ROOT = 'x'\nsys.path.insert(0, ROOT)\n", "ROOT = 'x'\nsys.path[:0] = [ROOT, ROOT + '/vendor']\n"):
+            self.assertFalse(runner._names_the_checkout(ast.parse(code)), code)
+        for code in ("ROOT = 'x'\nDOC = ROOT + '/README.md'\n", "HERE = __file__\n"):
+            self.assertTrue(runner._names_the_checkout(ast.parse(code)), code)
 
 
 class ChangedFilesTest(unittest.TestCase):

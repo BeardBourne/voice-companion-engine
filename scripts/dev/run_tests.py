@@ -54,6 +54,17 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 # The seconds each module took when last measured: the order the modules start in, the longest first.
 DURATIONS = os.path.join(ROOT, "scripts", "dev", "test_durations.json")
 
+# --- What this repository's tests need -------------------------------------------------------------
+# The one part of this file that is not the same in the repositories that run their tests with it, the
+# engine's and the agent add-on's: change anything else in both.
+# Where a test finds what it imports: the folders the tests put on sys.path.
+SEARCH = ("tests", "", "scripts", "scripts/dev")
+# The packages: the folder of each, and where the absolute imports of its own modules are found.
+PACKAGES = {"voice_companion/": ("",)}
+# Set for every test process, unless it is set already.
+ENVIRONMENT = {}
+# ---------------------------------------------------------------------------------------------------------
+
 
 def modules():
     """Every test module, the longest first."""
@@ -169,8 +180,6 @@ def print_slowest(results, count):
 
 # --- What a change can affect: --changed --------------------------------------------------------
 
-# Where a test finds what it imports: the tests put these folders on sys.path.
-SEARCH = ("tests", "", "scripts", "scripts/dev")
 RUNNER = "scripts/dev/run_tests.py"
 # Words that mean a test file may reach code other than by importing it.
 REACHING = re.compile(r"\b(subprocess|Popen|os\.system|os\.exec\w*|os\.spawn\w*|os\.posix_spawn\w*|pty|"
@@ -215,23 +224,24 @@ class Map:
         with open(os.path.join(self.root, path), encoding="utf-8") as handle:
             source = handle.read()
         tree = ast.parse(source, path)
-        in_package = path.startswith("voice_companion/")
-        search = ("",) if in_package else SEARCH
-        package = os.path.dirname(path).replace("/", ".")
+        bases = next((bases for folder, bases in PACKAGES.items() if path.startswith(folder)), None)
+        in_package = bases is not None
+        search = bases if in_package else SEARCH
+        package = os.path.dirname(path).replace("/", ".")  # a relative import is found from the file's own folder
         found = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     found |= self.module_files(alias.name, search)
             elif isinstance(node, ast.ImportFrom):
-                base = node.module or ""
+                base, where = node.module or "", search
                 if node.level:
                     above = package.split(".")[:len(package.split(".")) - node.level + 1]
-                    base = ".".join(above + ([node.module] if node.module else []))
+                    base, where = ".".join(above + ([node.module] if node.module else [])), ("",)
                 if base:
-                    found |= self.module_files(base, search)
+                    found |= self.module_files(base, where)
                 for alias in node.names:
-                    found |= self.module_files(base + "." + alias.name if base else alias.name, search)
+                    found |= self.module_files(base + "." + alias.name if base else alias.name, where)
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
                 found |= self._strings(node.value, search, not in_package)
         declared, everything = None, None
@@ -289,7 +299,7 @@ class Map:
 
 def _names_the_checkout(tree):
     """True when a test names a path of the checkout: ROOT or __file__ in anything but the line that
-    defines ROOT and sys.path.insert."""
+    defines ROOT and what puts folders on sys.path."""
     skip = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign) and any(getattr(target, "id", None) == "ROOT" for target in node.targets):
@@ -298,6 +308,10 @@ def _names_the_checkout(tree):
               and node.func.attr in ("insert", "append") and isinstance(node.func.value, ast.Attribute)
               and node.func.value.attr == "path"):
             skip.update(id(inner) for inner in ast.walk(node))
+        elif isinstance(node, ast.Assign) and any(isinstance(target, ast.Subscript)
+                                                  and isinstance(target.value, ast.Attribute)
+                                                  and target.value.attr == "path" for target in node.targets):
+            skip.update(id(inner) for inner in ast.walk(node))  # sys.path[:0] = [ROOT, ...]
     for node in ast.walk(tree):
         if id(node) not in skip and (isinstance(node, ast.Name) and node.id in ("ROOT", "__file__")
                                      or isinstance(node, ast.Attribute) and node.attr == "ROOT"):
@@ -412,6 +426,8 @@ def main():
     else:
         names = longest_first(args.only) if args.only else modules()
     env = dict(os.environ, PYTHONNOUSERSITE="1")
+    for name, value in ENVIRONMENT.items():
+        env.setdefault(name, value)
     # The lists of the Mac's voices are kept for the whole run in one file (voices.kept_path): every test has a home
     # of its own, and the first process of each would ask macOS again, most of a second every time.
     shared = tempfile.mkdtemp(prefix="vc-test-voices-")
