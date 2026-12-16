@@ -155,12 +155,15 @@ class HeartbeatTest(HeartbeatCase):
         self.assertFalse(self.request({"cmd": "status"})["heartbeat"])
 
     def test_a_renewal_keeps_counting_the_same_silence(self):
+        # Renewed every 0.3 s, the silence of the turn still reaches 1.2 s: it is heard while the renewals go on.
+        # A renewal that started the silence again would never let 1.2 s pass. Three renewals and three seconds
+        # to hear it could not tell the two apart, and a busy machine took longer than the three seconds.
         self.arm(after=1.2, turn="t1")
-        for _renewal in range(3):
+        deadline = time.time() + 20
+        while self.count() == 0 and time.time() < deadline:
             time.sleep(0.3)
             self.arm(after=1.2, turn="t1")
-        # Renewed every 0.3 s, the silence of the turn still reached 1.2 s.
-        self.assertTrue(self.heard_within(3))
+        self.assertEqual(self.count(), 1)
 
     def test_a_session_that_does_not_have_the_voice_says_nothing(self):
         with open(os.path.join(self.home_dir, "owner.json"), "w", encoding="utf-8") as handle:

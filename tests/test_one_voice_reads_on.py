@@ -45,18 +45,22 @@ class ReadsOnTest(VoicesCase):
         self.assertGreaterEqual(time.time() - ended, 2.5)
 
     def test_a_reading_that_does_not_read_on_keeps_nothing_and_a_stop_keeps_nothing(self):
+        # A voice kept for nothing lets the other session speak at once; one kept for the moment, 6 s here, only
+        # after it. The cut between the two, 4 s, leaves a busy machine 4 s to start the other voice, and the
+        # moment is 2 s longer still: it took more than the 2 s it had when the moment was 3 s.
+        self.env["VC_VOICE_KEEP"] = "6"
         self.add("one", "f", "A reply.")
         self.wait_said("A reply.")
         self.add("two", "g", "Alpha replied: done.", "ping")
         self.let_go()
-        self.wait_said("A reply.", "Alpha replied: done.", timeout=2.0)
+        self.wait_said("A reply.", "Alpha replied: done.", timeout=4.0)
         os.unlink(os.path.join(self.dir, "open"))
         self.quiet()
         self.add("one", "b1", "Batch one. More of it.", reads_on=True)
         self.wait_said("A reply.", "Alpha replied: done.", "Batch one.")
         self.add("two", "g2", "Beta replied: done.", "ping")
         self.request("one", {"cmd": "interrupt"})  # the listener's Stop: the reading did not end by itself
-        self.wait_said("A reply.", "Alpha replied: done.", "Batch one.", "Beta replied: done.", timeout=2.0)
+        self.wait_said("A reply.", "Alpha replied: done.", "Batch one.", "Beta replied: done.", timeout=4.0)
 
 
 class CommandTest(VoicesCase):

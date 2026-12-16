@@ -214,11 +214,13 @@ def _session(args):
 
 
 def _start_for_next(args):
-    """Next with nothing newer says where things stand, so it gets a controller when none runs yet."""
+    """Next with nothing newer says where things stand, so it gets a controller when none runs yet. True when one
+    was started."""
     session = _session(args)
     if session and not vc_state.is_disabled() and not client.is_available(session):
         config = vc_state.load_config()
-        client.ensure_controller(session, config.get("voice"), vc_state.speech_rate(config))
+        return client.ensure_controller(session, config.get("voice"), vc_state.speech_rate(config))
+    return False
 
 
 def _need_session(args):
@@ -2011,18 +2013,20 @@ def _control(args, cmd):
     if vc_state.is_disabled():
         print(_switched_off())  # nothing plays while the voice is off, and a key would only say "disabled"
         return 1
-    if cmd == "next":
-        _start_for_next(args)  # Next with nothing newer says where things stand, so it needs a controller
+    # Next with nothing newer says where things stand, so it needs a controller. One started now lists the voices
+    # and loads what it reads with before it answers, seconds on a busy machine: it is waited for as `vc on` waits.
+    started = cmd == "next" and _start_for_next(args)
     session = _need_session(args)
     if not session:
         return 1
+    timeout = client.switch_timeout() if started else 2.0
     try:
         if cmd in ("previous", "next"):
             # Bound to a key, this runs once per press; the controller makes a
             # paragraph step of two quick presses, so it needs the moment of each.
-            result = client.command(session, CONTROLS[cmd], at=STARTED)
+            result = client.command(session, CONTROLS[cmd], timeout=timeout, at=STARTED)
         else:
-            result = client.command(session, CONTROLS[cmd])
+            result = client.command(session, CONTROLS[cmd], timeout=timeout)
     except (OSError, ValueError):
         print("Playback did not answer in time. Try again in a moment.")
         return 1

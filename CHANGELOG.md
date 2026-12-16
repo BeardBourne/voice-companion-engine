@@ -31,6 +31,10 @@
 - A key typed as a command (`vc play`, `pause`, `stop`, `previous`, `next`) whose controller does not answer in time
   says `Playback did not answer in time. Try again in a moment.` instead of a traceback, and `vc` alone leaves out
   what plays when the controller does not answer.
+- `vc next`, and the bridge's `key` Play or Next, that start a controller because none runs wait for its first answer
+  as `vc on` does: before it answers it says where things stand or reads a reply, and the first time it loads what it
+  reads with, seconds on a busy machine. `vc next` ended with a traceback then, and the bridge said that the playback
+  controller was not there.
 
 ### The voice of the other sessions, per language
 

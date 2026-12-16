@@ -384,7 +384,7 @@ class UnitTest(unittest.TestCase):
         unit, events = self.make()
         sent = []
 
-        def command(session, name, **fields):
+        def command(session, name, timeout=2.0, **fields):  # how long it waits is not what is sent
             sent.append((session, name, sorted(fields)))
             return {"ok": True}
 

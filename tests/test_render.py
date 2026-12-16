@@ -1403,7 +1403,7 @@ class WhiteSpaceTest(unittest.TestCase):
     stopped if all of them together take more than WAIT seconds.
     """
 
-    LIMIT = 0.5  # seconds one call may take
+    LIMIT = 0.5  # seconds of the processor one call may take: a busy machine lengthens the clock, not the work
     WAIT = 90
     CHILD = (
         "import json, sys, time\n"
@@ -1412,9 +1412,9 @@ class WhiteSpaceTest(unittest.TestCase):
         "functions = {'render': render.render, 'parts': render.render_parts}\n"
         "done = []\n"
         "for name, language, kind, text in json.load(sys.stdin):\n"
-        "    started = time.perf_counter()\n"
+        "    started = time.process_time()\n"
         "    functions[kind](text, language)\n"
-        "    done.append([name, language, kind, round(time.perf_counter() - started, 3)])\n"
+        "    done.append([name, language, kind, round(time.process_time() - started, 3)])\n"
         "json.dump(done, sys.stdout)\n"
     ) % ROOT
 
