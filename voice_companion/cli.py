@@ -76,7 +76,8 @@ COMMAND_HELP = (
     ("keys [--session NAME]", "pin the media keys to a session; --last lets them follow the last reading"),
     ("voice [NAME]", "the voice: with a name, use it; without one, the voice each language gets"),
     ("voice others [NAME]", "the voice of other sessions' pings and lines; auto is the main session's voice"),
-    ("voice catalogue [ENGINE] [LANGUAGE]", "the voices of Kokoro and Piper you can add, with their size, page and terms"),
+    ("voice catalogue [ENGINE]", "the voices of Kokoro and Piper you can add, with their size, page and terms; "
+                                 "a language after it, such as en, keeps that language's"),
     ("voice add ID", "download one voice, and its engine first where it is not installed; --yes to terms not known as open"),
     ("voice remove ID", "delete one voice; the settings that named it go back to auto"),
     ("speed [NUMBER]", "how fast it speaks: NUMBER words a minute, or a multiple of the normal speed such as 1.5x"),
