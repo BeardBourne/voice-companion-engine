@@ -17,6 +17,10 @@
   (`others_voice.LANG`).
 - `vc voice --json` gives each language's `others` (the voice id or null, and its label); the one `others` at the top
   is gone.
+- The protocol number is 11, it was 10: the list of voices a menu reads changed (only the voices you have, the other
+  sessions' voice per language, each engine's `samples`). Nothing a controller takes or answers changed; a controller
+  of number 10 is asked to retire at the next reading. The number is the one the bridge's `hello` gives, so an app
+  can refuse an older engine and say to update it.
 
 ### Voices one at a time: the catalogue, `vc voice add` and `vc voice remove`
 

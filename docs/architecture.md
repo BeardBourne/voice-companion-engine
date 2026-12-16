@@ -128,7 +128,7 @@ A controller lives for hours and keeps the code it started with. Several copies
 of Voice Companion can share one home folder, so a copy cannot assume that what
 answers on a socket speaks its own version.
 
-Every controller answers `ping` and `status` with **protocol 10** today, with its
+Every controller answers `ping` and `status` with **protocol 11** today, with its
 version and with the folder it runs from. The number is in `protocol.py`. It is
 raised when a command, an argument or an answer changes meaning.
 
@@ -367,7 +367,7 @@ Next) and a `cue` get a controller before that.
 
 ```text
 {"cmd":"hello","client":"reader-mac","version":"0.1","keys":["play"]}
-    ->  {"event":"hello","engine":"0.1.0","protocol":10,"commands":[...],"cues":["nothing","end"],
+    ->  {"event":"hello","engine":"0.1.0","protocol":11,"commands":[...],"cues":["nothing","end"],
          "labels":["table","code","diagram","formula"],"paragraphs":true,"rate":204,"speed":1,"rates":[90,400]}
 {"cmd":"read","batch":1,"language":null,"rate":null,"title":"Slack","sentences":[{"id":1,"text":"First."},{"id":2,"text":"Second."}]}
 {"cmd":"append","batch":2,"sentences":[{"id":3,"text":"Third.","paragraph":true},{"id":4,"label":"table"},{"id":5,"text":"After the table."}]}

@@ -43,8 +43,9 @@ class SteeringTest(BridgeCase):
         self.assertEqual(bridge.CUES, ("nothing", "end"))  # the sounds a front end may ask for, listed in the hello
         self.assertEqual(bridge.LABELS, ("table", "code", "diagram", "formula"))  # the blocks it names, listed too
         # the number of the hello: 7 with one voice at a time, 8 with `cue end`, 9 with a label that carries its id,
-        # 10 with a Play that no front end is asked about and the paragraph mark
-        self.assertEqual(protocol.CONTROL, 10)
+        # 10 with a Play that no front end is asked about and the paragraph mark, 11 with the voice list of the menus
+        # (the user's voices only, the other sessions' voice per language, the engines' sample pages)
+        self.assertEqual(protocol.CONTROL, 11)
 
     def test_pause_resume_and_toggle_steer_the_voice_and_come_back_as_events(self):
         front = self.start()
