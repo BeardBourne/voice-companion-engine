@@ -432,7 +432,8 @@ names the program; see [docs/architecture.md](docs/architecture.md).
 - What `~/.voice-companion` holds: the copy of the engine, your settings, what
   is playing now, counts and error lines that never contain the text, one small
   record for each session that a front end runs (its name, whether it works,
-  waits or is done, its last step and the line of what waits, never a reply), and
+  waits or is done, its last step and the line of what waits, never a reply), the
+  list of your Mac's voices, kept so that it is not asked at every start, and
   whatever you chose to download. Files there are readable only by you.
 - To stop while you dictate or talk, Voice Companion looks at whether a
   program is recording. It reads properties of the audio system. It never opens

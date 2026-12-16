@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### The Mac's voices are listed once, not at every start
+
+- The lists of the Mac's voices (`say -v ?` and AVFoundation's) are kept between starts in
+  `~/.voice-companion/system-voices.json`. Every `vc` command, controller and voice menu that needed a voice asked
+  macOS again, about a second each time and seconds on a busy Mac: `vc voice --json` took 1.0 s and takes 0.14 s
+  once the lists are kept, and a new controller begins its first reading 0.6 s sooner. Each list is asked only when
+  a process needs it, and kept on its own.
+- A kept list is used while nothing has changed where macOS keeps its voices: the asset folders under
+  `/System/Library/AssetsV2`, three levels deep (a downloaded voice is a folder there, made when its download begins
+  and removed with the voice), the `Speech/Voices` folders, the Applications folders and the voice settings. Looking
+  takes a few milliseconds. A list asked within two minutes of a change there is kept for 15 seconds only, as a
+  download may still be under way, and no list is kept longer than ten minutes.
+- So a voice downloaded or removed in System Settings is used, or no longer offered, by the next process at once,
+  and by a controller that runs within 15 seconds, as before; a change macOS makes anywhere else within ten minutes.
+- Nothing is kept off macOS, where the voices are the engines' own files and listing them takes no time, and keeping
+  the lists never makes the home folder. `VC_SYSTEM_VOICES` names another file: the test runner points every test of
+  a run at one, so the suite asks macOS once instead of over five hundred times.
+
 ### `vc on` when playback is slow to answer
 
 - `vc on` always says what it did, and never leaves the voice off. It waited two seconds for the controller to take

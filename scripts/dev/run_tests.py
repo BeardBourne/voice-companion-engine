@@ -44,6 +44,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -411,14 +412,21 @@ def main():
     else:
         names = longest_first(args.only) if args.only else modules()
     env = dict(os.environ, PYTHONNOUSERSITE="1")
+    # The lists of the Mac's voices are kept for the whole run in one file (voices.kept_path): every test has a home
+    # of its own, and the first process of each would ask macOS again, most of a second every time.
+    shared = tempfile.mkdtemp(prefix="vc-test-voices-")
+    env.setdefault("VC_SYSTEM_VOICES", os.path.join(shared, "system-voices.json"))
     started = time.time()
-    if args.serial:
-        code = subprocess.run([sys.executable, "-W", "error::ResourceWarning", "-m", "unittest", *names],
-                              cwd=ROOT, env=env).returncode
-        sys.exit(code)
-    jobs = max(1, min(len(names), args.jobs or min(8, (os.cpu_count() or 2) - 1)))
-    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        results = list(pool.map(lambda name: run_one(name, env), names))
+    try:
+        if args.serial:
+            code = subprocess.run([sys.executable, "-W", "error::ResourceWarning", "-m", "unittest", *names],
+                                  cwd=ROOT, env=env).returncode
+            sys.exit(code)
+        jobs = max(1, min(len(names), args.jobs or min(8, (os.cpu_count() or 2) - 1)))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(lambda name: run_one(name, env), names))
+    finally:
+        shutil.rmtree(shared, ignore_errors=True)
     seconds = time.time() - started
     code = 0
     for name, returncode, out, _seconds, _times in results:

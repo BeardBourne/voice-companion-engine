@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Tests for voice selection and the AVFoundation pause conversion."""
 import contextlib
+import json
 import os
 import sys
+import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -13,6 +16,7 @@ from voice_companion import voices  # noqa: E402
 from unittest import mock  # noqa: E402
 
 V = voices.Voice
+REAL_STAMP = voices._stamp  # KeptListsTest stands in for it
 INSTALLED = (
     V("com.apple.ttsbundle.siri_Martha_en-GB_premium", "Martha (Enhanced)", "en-GB", 2, True),
     V("com.apple.siri.natural.en-GB-C", "Voice 3", "en-GB", 2, True),
@@ -366,6 +370,132 @@ class SpeakHelperTest(unittest.TestCase):
             pieces,
             [("text", "First. "), ("pause", 450), ("text", " Second.")],
         )
+
+
+class KeptListsTest(unittest.TestCase):
+    """The lists of the Mac's voices are kept between starts, and asked again when a voice may have come or gone."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = os.path.join(self.tmp.name, "home")
+        os.makedirs(self.home)
+        self.kept = os.path.join(self.home, "system-voices.json")
+        self.asked = []
+        self.places = ("digest-1", 1000.0)  # what _stamp() finds: the places were last changed at 1000
+        self.clock = [5000.0]
+        voices._forget()
+        self.addCleanup(voices._forget)
+        for patch in (mock.patch.dict(os.environ, {"VC_HOME": self.home, "VC_SYSTEM_VOICES": self.kept}),
+                      mock.patch.object(voices.sys, "platform", "darwin"),
+                      mock.patch.object(voices, "_stamp", lambda: self.places),
+                      mock.patch.object(voices, "_has_avfoundation", lambda: True),
+                      mock.patch.object(voices, "_ask_installed", self.ask_installed),
+                      mock.patch.object(voices, "_ask_say", self.ask_say),
+                      mock.patch.object(voices, "_ask_default", lambda language: "default-" + language),
+                      mock.patch.object(voices.time, "time", lambda: self.clock[0])):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def ask_installed(self):
+        self.asked.append("installed")
+        return INSTALLED[:2]
+
+    def ask_say(self):
+        self.asked.append("say")
+        return dict(SAY_TABLE)
+
+    def start(self):
+        """What a process that starts now finds: nothing held in memory, only what is kept."""
+        voices._forget()
+        return voices.installed(), voices.say_voices(), voices._system_default("en")
+
+    def test_a_process_that_starts_takes_the_lists_the_one_before_it_asked(self):
+        first = self.start()
+        self.assertEqual(self.asked, ["installed", "say"])
+        self.clock[0] += 300
+        self.assertEqual(self.start(), first)
+        self.assertEqual(self.asked, ["installed", "say"])  # nothing was asked again
+        self.assertEqual(first[2], "default-en")
+        with open(self.kept, encoding="utf-8") as handle:
+            self.assertEqual({part["stamp"] for part in json.load(handle).values()}, {"digest-1"})
+        self.assertEqual(oct(os.stat(self.kept).st_mode & 0o777), "0o600")
+
+    def test_a_voice_downloaded_or_removed_is_asked_for_by_the_next_process(self):
+        self.start()
+        self.places = ("digest-2", 5010.0)  # an asset folder came or went
+        self.clock[0] += 200
+        self.start()
+        self.assertEqual(self.asked, ["installed", "say"] * 2)
+
+    def test_lists_asked_while_the_places_had_just_changed_are_kept_only_for_a_moment(self):
+        self.places = ("digest-1", self.clock[0] - 30)  # a download may still be under way
+        self.start()
+        self.clock[0] += voices.VOICE_LIST_SECONDS - 1
+        self.start()
+        self.assertEqual(self.asked, ["installed", "say"])
+        self.clock[0] += voices.SETTLE_SECONDS  # the places are still since: what is asked now is kept
+        self.start()
+        self.clock[0] += voices.KEPT_SECONDS - 1
+        self.start()
+        self.assertEqual(self.asked, ["installed", "say"] * 2)
+
+    def test_kept_lists_are_asked_again_once_they_are_old_whatever_the_places_say(self):
+        self.start()
+        self.clock[0] += voices.KEPT_SECONDS
+        self.start()
+        self.assertEqual(self.asked, ["installed", "say"] * 2)
+
+    def test_a_python_that_can_load_avfoundation_does_not_take_the_lists_of_one_that_cannot(self):
+        self.start()
+        with mock.patch.object(voices, "_has_avfoundation", lambda: False):
+            self.start()
+        self.assertEqual(self.asked, ["installed", "say", "installed"])  # `say` lists the same voices for both
+
+    def test_a_list_held_in_memory_is_looked_at_again_after_fifteen_seconds(self):
+        with mock.patch.object(voices.time, "monotonic", lambda: self.clock[0]):
+            voices.say_voices()
+            self.places = ("digest-2", 5000.0)
+            self.clock[0] += voices.VOICE_LIST_SECONDS - 0.1
+            voices.say_voices()
+            self.assertEqual(self.asked, ["say"])  # each list is asked only when it is needed
+            self.clock[0] += 0.2
+            voices.say_voices()  # the voice downloaded meanwhile is found now
+        self.assertEqual(self.asked, ["say", "say"])
+
+    def test_nothing_is_kept_where_there_is_no_home_and_off_macos(self):
+        os.rmdir(self.home)
+        self.start()
+        self.start()
+        self.assertFalse(os.path.exists(self.home))  # keeping the lists never makes the home
+        self.assertEqual(self.asked, ["installed", "say"] * 2)
+        os.makedirs(self.home)
+        with mock.patch.object(voices.sys, "platform", "linux"):
+            self.start()
+        self.assertFalse(os.path.exists(self.kept))
+
+    def test_a_file_that_is_not_whole_is_asked_again(self):
+        with open(self.kept, "w", encoding="utf-8") as handle:
+            handle.write('{"format": 1, "asked": 5000.0, "stamp": "digest-1"')
+        self.start()
+        self.assertEqual(self.asked, ["installed", "say"])
+
+    def test_the_stamp_changes_when_a_voice_folder_comes_or_goes(self):
+        assets = os.path.join(self.tmp.name, "AssetsV2")
+        kind = os.path.join(assets, "com_apple_MobileAsset_Voice")
+        os.makedirs(kind)
+        with mock.patch.object(voices, "_VOICE_PLACES", ((assets, 3), (os.path.join(self.tmp.name, "none"), 1))):
+            os.utime(kind, ns=(1, 1))
+            before = REAL_STAMP()
+            os.makedirs(os.path.join(kind, "1234.asset", "AssetData"))  # a download begins
+            during = REAL_STAMP()
+            os.rmdir(os.path.join(kind, "1234.asset", "AssetData"))
+            os.rmdir(os.path.join(kind, "1234.asset"))  # the voice is removed
+            os.utime(kind, ns=(1, 1))
+            after = REAL_STAMP()
+        self.assertNotEqual(before[0], during[0])
+        self.assertEqual(before, after)  # the same folders as before, down to their times
+        self.assertGreaterEqual(during[1], time.time() - 60)  # the newest change: the folder made just now
 
 
 if __name__ == "__main__":

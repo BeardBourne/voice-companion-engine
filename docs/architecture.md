@@ -41,7 +41,21 @@ request watches for its call, and the engine knows none of its rules.
   reply (brief, answer, update, final) are the front end's own: it composes
   them with `cues.duration` and `cues.join`. See [rulebook.md](rulebook.md).
 - `microphone.py` tells the controller when a microphone is in use. See below.
-- `voices.py` picks the voice for a language.
+- `voices.py` picks the voice for a language. On a Mac it asks the system for the
+  voices it has (`say -v ?` and AVFoundation, most of a second, seconds on a busy
+  Mac) and keeps the lists between starts in `~/.voice-companion/system-voices.json`,
+  so that a `vc` command, a controller or a voice menu that starts does not ask again.
+  A kept list is used while nothing has changed where macOS keeps its voices: the
+  asset folders under `/System/Library/AssetsV2` (a downloaded voice is a folder there,
+  made when its download begins and removed with the voice), the `Speech/Voices`
+  folders, the Applications folders and the voice settings, three levels deep in
+  AssetsV2, a few milliseconds to look. A list asked within two minutes of a change
+  there (a download may still be under way) is kept for 15 seconds only, and no list
+  is kept longer than ten minutes. A process holds what it read for 15 seconds, then
+  looks again: a voice downloaded or removed is found by the next process at once,
+  and by a controller that runs within 15 seconds, as before; a change macOS makes
+  somewhere else is found within ten minutes. Nothing is kept off macOS, where the
+  voices are the engines' own files, and nothing makes the home folder for it.
 - `controller.py` and `client.py` are playback: one controller per session
   that queues readings, speaks them sentence by sentence and takes pause,
   resume, interrupt, previous and next.
@@ -1125,6 +1139,7 @@ recorded folder stops counting once it is gone.
 | `plugin-root` | a plugin | the shared script |
 | `config.json`, `disabled`, `owner.json`, `sessions.json`, `current` | any copy | every copy |
 | `hints.json`, `keys-used` | the controllers | every copy |
+| `system-voices.json` | any copy on a Mac: the lists of its voices, kept between starts | every copy |
 | `voice.lock` | the controller that is sounding | every copy |
 | `voice.taking` | whoever takes the voice for the listener, for the moment of the take | the controllers |
 | `control/` | the controllers | every copy |
