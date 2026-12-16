@@ -25,6 +25,10 @@ from voice_companion.engines import install  # noqa: E402
 
 FIXTURE = os.path.join(ROOT, "tests", "fixtures", "piper-voices.json")
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: Piper's catalogue
+# as the tests keep it.
+REACHES = ["tests/fixtures/piper-voices.json"]
+
 
 class VoiceCase(unittest.TestCase):
     """A private engines folder with a fresh copy of the catalogue, a private settings file, and no network."""

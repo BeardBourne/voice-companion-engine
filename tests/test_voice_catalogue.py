@@ -24,6 +24,11 @@ from voice_companion.engines import catalogue  # noqa: E402
 
 FIXTURE = os.path.join(ROOT, "tests", "fixtures", "piper-voices.json")
 CLI = os.path.join(ROOT, "voice_companion", "cli.py")
+
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the `vc` command,
+# and Piper's catalogue as the tests keep it.
+REACHES = ["voice_companion/cli.py", "tests/fixtures/piper-voices.json"]
+
 REVISION = "c" * 40
 
 

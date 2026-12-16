@@ -21,6 +21,9 @@ from voice_companion import voices  # noqa: E402
 
 CLI = os.path.join(ROOT, "voice_companion", "cli.py")
 
+# What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the `vc` command.
+REACHES = ["voice_companion/cli.py"]
+
 
 class SettingTest(unittest.TestCase):
     def test_it_is_a_voice_per_language_and_auto_is_no_entry(self):
