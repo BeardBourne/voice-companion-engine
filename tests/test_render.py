@@ -1310,6 +1310,18 @@ class ClauseMarkTest(unittest.TestCase):
         for source, expected in cases.items():
             self.assertEqual(self.say(source), expected, source)
 
+    def test_a_parting_dash_pauses(self):
+        # The comma it becomes is only a short breath; a dash means a clearer break, so it also gets a pause of its own.
+        for dash in ("-", "–", "—", "--"):
+            out = render.render("It works %s ship it." % dash)
+            self.assertIn("[[slnc %d]]" % render.PAUSE_DASH, out, dash)
+            self.assertEqual(plain(out), "It works, ship it.", dash)
+        # A dash that parts nothing gets no pause: a range, a hyphen before a figure, an attribution after a stop.
+        for source in ("From 2020 — 2024 it grew.", "It failed - 3 times.", "“Great value.” — Dana."):
+            self.assertNotIn("slnc", render.render(source), source)
+        # "this" and a dash: the comma comes before the one pause "this" already carries; the dash adds none.
+        self.assertEqual(render.render("See `src/x.py` — the fix is there.").count("[[slnc"), 1)
+
     def test_a_dash_between_two_words_is_a_comma_in_another_language_too(self):
         cases = {
             ("Marche - rapide.", "fr"): "Marche, rapide.",
