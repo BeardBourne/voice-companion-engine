@@ -329,15 +329,16 @@ class Bridge:
     def _finish(self, kind, reason=None):
         """Write the end of the reading: `finished`, or `stopped` with a reason.
 
-        Then its readings leave the controller's list: a reading a reader front end starts is one-time
-        and is thrown away when it ends, finished or stopped alike.
+        First its readings leave the controller's list: a reading a reader front end starts is one-time
+        and is thrown away when it ends, finished or stopped alike. So whoever hears of the end finds
+        nothing of the text in the list any more, however slow the machine is.
         """
         self.phase = "finished" if kind == "finished" else "stopped"
         self.gone_since = None
         self.last = None
         self.paused = False
-        self.write({"event": "finished"} if kind == "finished" else {"event": "stopped", "reason": reason})
         self._end_readings()
+        self.write({"event": "finished"} if kind == "finished" else {"event": "stopped", "reason": reason})
 
     # --- what is read ----------------------------------------------------
     def handle(self, raw):
