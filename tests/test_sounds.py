@@ -330,6 +330,9 @@ class EndTest(EndCase):
         front = self.start()
         front.send(read_batch(1, 0, session="vc-say"))
         front.expect(spoke(0))
+        # The controller says a sentence has begun when it starts the voice; the stand-in voice writes its
+        # line a moment later, and on a slow machine the stand-in sound would write its own line first.
+        self.wait_spoken(TEXTS[0])
         self.other_reading("g", "Alpha replied: done.", kind="ping", session="s-one")
         front.send(append(2, 1))
         front.expect(spoke(1), FINISHED)
