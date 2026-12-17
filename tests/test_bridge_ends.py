@@ -125,6 +125,29 @@ class PlaylistTest(BridgeCase):
         self.assertEqual(sorted(self.statuses().values()), ["played"] * 3)
 
 
+class ReaderSessionTest(BridgeCase):
+    """A reading a reader front end starts is one-time, and in a session of its own (the locked policy)."""
+
+    SLEEP = "0.6"
+
+    def test_a_reply_that_arrives_while_a_page_is_read_survives_a_stop_and_previous_reaches_it(self):
+        # The fault of 2026-12-17: the page was read in the session that had the voice, so the newest reply
+        # waited behind it in the same queue, and the stop that ended the page dropped it.
+        self.first_reading_of_another_front_end("s-one", "r1", "The reply before.", owner=True)
+        self.assertTrue(support.wait_until(lambda: self.statuses("s-one").get("r1") == "played", 10))
+        front = self.start()
+        front.send(read(1, 0, 1))  # the page, read in the session that has the voice
+        front.expect(spoke(0))
+        self.other_reading("r2", "The newest reply. It has a second sentence.", session="s-one")
+        self.wait_spoken(TEXTS[0])
+        self.control({"cmd": "interrupt"}, self.holder())  # the listener's Stop: it ends what sounds
+        self.wait_spoken("It has a second sentence.")  # the reply is said once the page has stopped
+        self.assertTrue(support.wait_until(lambda: self.statuses("s-one").get("r2") == "played", 10))
+        self.control({"cmd": "previous", "at": time.time()}, "s-one")
+        self.assertTrue(support.wait_until(lambda: self.spoken().count("The newest reply.") == 2, 8),
+                        self.spoken())
+
+
 class AfterTheEndTest(BridgeCase):
     def test_an_append_after_the_end_is_an_error_and_a_read_right_after_finished_goes_on(self):
         front = self.start()
