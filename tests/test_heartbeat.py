@@ -55,13 +55,6 @@ def next_request_record(variant="]"):
         {"type": "text", "text": "go on, but test it first"}]}]}, separators=(",", ":")) + "\n"
 
 
-import sys as _sys
-import unittest as _unittest
-
-if _sys.platform == "win32":
-    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-
-
 class HeartbeatCase(ControllerCase):
     EXTRA_ENV = {"VC_SAY_SLEEP": "0.2"}
 
@@ -363,3 +356,11 @@ class ChimeMicTest(MicCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+if sys.platform == "win32":  # skipped on Windows, for the reason given
+    import unittest as _win_unittest
+    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+    for _win_name, _win_value in list(globals().items()):
+        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
+                and _win_value is not _win_unittest.TestCase):
+            globals()[_win_name] = _win_skip(_win_value)

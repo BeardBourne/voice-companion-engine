@@ -39,13 +39,6 @@ def wait_calls(log, count, timeout=8.0):
     raise AssertionError(f"fewer than {count} whole calls of say appeared in {log}")
 
 
-import sys as _sys
-import unittest as _unittest
-
-if _sys.platform == "win32":
-    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-
-
 class CueTest(ControllerCase):
     """A cue is a label of our own: quieter than the text, followed by a silence, never obeyed as a command."""
 
@@ -279,3 +272,11 @@ class CueHintTest(ControllerCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+if sys.platform == "win32":  # skipped on Windows, for the reason given
+    import unittest as _win_unittest
+    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+    for _win_name, _win_value in list(globals().items()):
+        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
+                and _win_value is not _win_unittest.TestCase):
+            globals()[_win_name] = _win_skip(_win_value)

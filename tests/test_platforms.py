@@ -42,6 +42,10 @@ if log:
     with open(log, "a", encoding="utf-8") as handle:
         handle.write(text + "\\n")
 time.sleep(float(os.environ.get("VC_SAY_SLEEP") or "0.05"))
+done = os.environ.get("VC_SAY_DONE")
+if done:
+    with open(done, "a", encoding="utf-8") as handle:
+        handle.write(text + "\\n")
 """
 
 
@@ -161,6 +165,7 @@ class LockTest(PlatformCase):
         path = os.path.join(self.dir, "test.lock")
         holder = subprocess.Popen([sys.executable, "-c", self.HOLDER, path], stdout=subprocess.PIPE, text=True)
         self.addCleanup(lambda: holder.poll() is None and (holder.kill(), holder.wait()))
+        self.addCleanup(holder.stdout.close)
         self.assertEqual(holder.stdout.readline().strip(), "locked")
         self.assertEqual(self.check(path), "busy")  # another process is shut out
         holder.kill()
@@ -188,6 +193,7 @@ class OneVoiceRecordTest(PlatformCase):
         holder = subprocess.Popen([sys.executable, "-c", self.HOLDER], env=self.env(), stdout=subprocess.PIPE,
                                   text=True)
         self.addCleanup(lambda: holder.poll() is None and (holder.kill(), holder.wait()))
+        self.addCleanup(holder.stdout.close)
         self.assertEqual(holder.stdout.readline().strip(), "True")
         self.assertEqual(self.ask("print(sounding.holder())"), "holder")
         self.assertEqual(self.ask("print(sounding.OneVoice('other').take())"), "False")  # another controller is shut out
@@ -240,6 +246,7 @@ class ReplaceTest(PlatformCase):
                                    "handle.close()\n", target],
                                   stdout=subprocess.PIPE, text=True)
         self.addCleanup(lambda: reader.poll() is None and (reader.kill(), reader.wait()))
+        self.addCleanup(reader.stdout.close)
         self.assertEqual(reader.stdout.readline().strip(), "open")
         began = time.time()
         state.write_json(target, {"hello": "world"})
@@ -356,8 +363,9 @@ class ControllerTest(PlatformCase):
         self.assertEqual(proc.returncode, 0)  # left cleanly through its socket, not killed
 
     def test_two_controllers_obey_the_one_voice_and_a_killed_holder_frees_it(self):
-        one, _env = self.start_controller("one", sleep="3")
-        two, _env = self.start_controller("two", sleep="0.1")
+        done_log = os.path.join(self.dir, "say.done")
+        one, _env = self.start_controller("one", sleep="1", VC_SAY_DONE=done_log)
+        two, _env = self.start_controller("two", sleep="0.1", VC_SAY_DONE=done_log)
         self.assertTrue(self.enqueue("one", "f1", "The first reading. It goes on.").get("added"))
         self.assertTrue(wait_until(lambda: support.request(self.dir, "one", {"cmd": "status"})["playing"], 15))
         self.assertEqual(self.run_py("from voice_companion import sounding\nprint(sounding.holder())"), "one")
@@ -372,6 +380,9 @@ class ControllerTest(PlatformCase):
                         "%r %r" % (read(self.say_log), support.request(self.dir, "two", {"cmd": "status"})))
         support.request(self.dir, "two", {"cmd": "shutdown"})
         two.wait(timeout=10)
+        # The killed holder's speech stand-in finishes its sentence on its own and lets its files go
+        # (Windows cannot remove a file another process still holds): wait for it before the folder goes.
+        self.assertTrue(wait_until(lambda: "The first reading." in read(done_log), 10), read(done_log))
 
     @unittest.skipUnless(WINDOWS, "the token is on the loopback endpoint of Windows")
     def test_the_windows_endpoint_asks_for_its_token(self):
@@ -438,7 +449,7 @@ class WindowsConsoleTest(PlatformCase):
         plain = subprocess.run([sys.executable, CLI, "state"], env=self.env(), capture_output=True, timeout=30)
         self.assertEqual(plain.returncode, 0, plain.stderr)
         self.assertEqual(plain.stdout.decode("utf-8").strip(), "Reading 日本語のページ.")
-        through_cmd = subprocess.run(["cmd", "/c", "chcp 932 >nul & \"%s\" \"%s\" state" % (sys.executable, CLI)],
+        through_cmd = subprocess.run('chcp 932 >nul & "%s" "%s" state' % (sys.executable, CLI), shell=True,
                                      env=self.env(), capture_output=True, timeout=30)
         self.assertEqual(through_cmd.returncode, 0, through_cmd.stderr)
         self.assertEqual(through_cmd.stdout.decode("utf-8").strip(), "Reading 日本語のページ.")

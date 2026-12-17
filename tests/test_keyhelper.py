@@ -73,13 +73,6 @@ def bundle(folder, version=2):
     os.chmod(program, 0o644)
 
 
-import sys as _sys
-import unittest as _unittest
-
-if _sys.platform == "win32":
-    raise _unittest.SkipTest("tests the Mac and Linux media-key helpers and their shell launchers")
-
-
 class KeyHelperCase(unittest.TestCase):
     """A KeyHelper that can reach nothing: no process, no home folder, no `vc` shim, no setting file."""
 
@@ -565,3 +558,11 @@ class PlayWithoutControllerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+if sys.platform == "win32":  # skipped on Windows, for the reason given
+    import unittest as _win_unittest
+    _win_skip = _win_unittest.skip("tests the Mac and Linux media-key helpers and their shell launchers")
+    for _win_name, _win_value in list(globals().items()):
+        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
+                and _win_value is not _win_unittest.TestCase):
+            globals()[_win_name] = _win_skip(_win_value)

@@ -36,13 +36,6 @@ REACHES = ["voice_companion", "docs/engines.md"]
 PRELUDE = "import json, os, sys, time; sys.path.insert(0, %r)\nfrom voice_companion import engines, voices\n" % ROOT
 
 
-import sys as _sys
-import unittest as _unittest
-
-if _sys.platform == "win32":
-    raise _unittest.SkipTest("starts engine servers with POSIX stand-ins and Unix sockets")
-
-
 class TableTest(unittest.TestCase):
     def test_ids(self):
         self.assertEqual(engines.split("kokoro:bf_emma"), ("kokoro", "bf_emma"))
@@ -1412,3 +1405,11 @@ class RunAsFileTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+if sys.platform == "win32":  # skipped on Windows, for the reason given
+    import unittest as _win_unittest
+    _win_skip = _win_unittest.skip("starts engine servers with POSIX stand-ins and Unix sockets")
+    for _win_name, _win_value in list(globals().items()):
+        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
+                and _win_value is not _win_unittest.TestCase):
+            globals()[_win_name] = _win_skip(_win_value)

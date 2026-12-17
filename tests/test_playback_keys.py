@@ -14,13 +14,6 @@ from playback_support import ControllerCase, read, wait_for, wait_for_count, wai
 from voice_companion import controller as vc_controller  # noqa: E402
 
 
-import sys as _sys
-import unittest as _unittest
-
-if _sys.platform == "win32":
-    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-
-
 class KeysTest(ControllerCase):
     """The previous and next keys: once a sentence, twice quickly a paragraph, wherever in a sentence the listener is."""
 
@@ -456,3 +449,11 @@ class TrailTest(ControllerCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+if sys.platform == "win32":  # skipped on Windows, for the reason given
+    import unittest as _win_unittest
+    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+    for _win_name, _win_value in list(globals().items()):
+        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
+                and _win_value is not _win_unittest.TestCase):
+            globals()[_win_name] = _win_skip(_win_value)

@@ -30,13 +30,6 @@ REACHES = [
 CORPUS = os.path.join(ROOT, "tests", "corpus")
 
 
-import sys as _sys
-import unittest as _unittest
-
-if _sys.platform == "win32":
-    raise _unittest.SkipTest("checks a script's message that names /usr/bin/python3, and the Mac's voice marks tool")
-
-
 class CorpusTest(unittest.TestCase):
     def samples(self):
         paths = sorted(glob.glob(os.path.join(CORPUS, "*.md")))
@@ -161,3 +154,11 @@ class CorpusTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+if sys.platform == "win32":  # skipped on Windows, for the reason given
+    import unittest as _win_unittest
+    _win_skip = _win_unittest.skip("checks a script's message that names /usr/bin/python3, and the Mac's voice marks tool")
+    for _win_name, _win_value in list(globals().items()):
+        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
+                and _win_value is not _win_unittest.TestCase):
+            globals()[_win_name] = _win_skip(_win_value)

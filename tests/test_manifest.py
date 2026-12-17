@@ -42,13 +42,6 @@ def tracked_text():
             yield os.path.join("docs", name), read("docs", name)
 
 
-import sys as _sys
-import unittest as _unittest
-
-if _sys.platform == "win32":
-    raise _unittest.SkipTest("tests the POSIX shell launchers (bin/vc, bin/vc-python, install.sh)")
-
-
 class StandsAloneTest(unittest.TestCase):
     def test_no_agent_is_named_or_imported(self):
         self.assertFalse(os.path.exists(os.path.join(PACKAGE, "claude_code")))
@@ -258,3 +251,11 @@ class DocsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+if sys.platform == "win32":  # skipped on Windows, for the reason given
+    import unittest as _win_unittest
+    _win_skip = _win_unittest.skip("tests the POSIX shell launchers (bin/vc, bin/vc-python, install.sh)")
+    for _win_name, _win_value in list(globals().items()):
+        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
+                and _win_value is not _win_unittest.TestCase):
+            globals()[_win_name] = _win_skip(_win_value)

@@ -8,6 +8,6 @@ if exist "%VC_DIR%\venv\Scripts\python.exe" (
     exit /b %ERRORLEVEL%
 )
 set "PY=python"
-where py >nul 2>nul && set "PY=py -3"
+where python >nul 2>nul || (where py >nul 2>nul && set "PY=py -3")
 %PY% %*
 exit /b %ERRORLEVEL%
