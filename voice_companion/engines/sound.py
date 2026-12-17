@@ -4,8 +4,9 @@
 An engine plays through PortAudio when its library and an output device are there, and
 otherwise through the desktop's player, `paplay` (PulseAudio) or `pw-play` (PipeWire).
 `check` tries the same two ways. Setup asks it before it downloads anything, `vc doctor`
-asks it, and a reading that cannot start says why in these words. Only Linux can be
-without sound: a Mac always has an output.
+asks it, and a reading that cannot start says why in these words. A Mac always has an
+output. On Windows PortAudio comes inside the sounddevice package an engine's own
+environment carries, and the check asks that environment (see _windows_sound).
 
 This module needs nothing but the standard library, and runs before any engine is installed.
 """
@@ -80,6 +81,54 @@ def _fix(tool):
     return "Install paplay (PulseAudio) or pw-play (PipeWire) and start its sound server, then run this again."
 
 
+# Run in the Python of an engine's environment (or ours): 0 an output device, 2 no sounddevice, 4 none.
+WINDOWS_SOUND_CHECK = (
+    "import sys\n"
+    "try:\n"
+    "    import sounddevice\n"
+    "except Exception:\n"
+    "    sys.exit(2)\n"
+    "try:\n"
+    "    device = sounddevice.query_devices(kind='output')\n"
+    "except Exception:\n"
+    "    sys.exit(4)\n"
+    "sys.exit(0 if device else 4)\n"
+)
+
+
+def _windows_sound():
+    """(ok, what, fix) on Windows, asking an engine's Python for sounddevice and an output device.
+
+    PortAudio is not a system library here: it travels inside the sounddevice wheel that an
+    engine's own environment has. eSpeak NG runs on this Python, so that one is asked last.
+    """
+    from voice_companion import engines
+    pythons = []
+    for name in engines.AUTO_ENGINES + ("espeak",):
+        if name == "fake" or not engines.installed(name):
+            continue
+        path = engines.python(name)
+        if path not in pythons:
+            pythons.append(path)
+    if sys.executable not in pythons:
+        pythons.append(sys.executable)
+    missing = True
+    for python in pythons:
+        try:
+            done = subprocess.run([python, "-c", WINDOWS_SOUND_CHECK], capture_output=True, timeout=CHECK_SECONDS)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if done.returncode == 0:
+            return True, "through PortAudio", ""
+        if done.returncode == 4:
+            missing = False
+    if not missing:
+        return (False, "No sound output was found on this machine: PortAudio has no sound output.",
+                "Connect a speaker or headphones, or choose another output device, then run this again.")
+    return (False, "No sound output can be checked yet: sounddevice is not installed in any engine's environment.",
+            "Install an engine first, then run this again.")
+
+
 def check(portaudio=True):
     """(ok, what, fix): whether this machine can play sound now.
 
@@ -87,8 +136,12 @@ def check(portaudio=True):
     `fix` what to do. `portaudio` False asks only about the desktop's player, as an engine that runs
     on the system Python must (the packages of the others bring their own way to PortAudio).
     """
-    if sys.platform != "linux" or os.environ.get("VC_ENGINE_SINK") == "null":
-        return True, "", ""  # a Mac always has an output, and a test's sink plays nowhere
+    if os.environ.get("VC_ENGINE_SINK") == "null":
+        return True, "", ""  # a test's sink plays nowhere
+    if sys.platform == "win32":
+        return _windows_sound()
+    if sys.platform != "linux":
+        return True, "", ""  # a Mac always has an output
     tool = player()
     if tool and _plays(tool):
         return True, "through " + os.path.basename(tool), ""

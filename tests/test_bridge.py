@@ -30,6 +30,10 @@ from voice_companion import bridge  # noqa: E402
 REACHES = ["bin/vc", "bin/vc-python", "voice_companion/cli.py"]
 
 
+if sys.platform == "win32":
+    raise unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class ReadingTest(BridgeCase):
     def test_hello_is_answered_and_no_controller_and_no_voice_is_started(self):
         front = self.start()

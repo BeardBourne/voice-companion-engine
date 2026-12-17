@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from voice_companion import __version__  # noqa: E402
 from voice_companion import client  # noqa: E402
 from voice_companion import ownership  # noqa: E402
+from voice_companion import platforms  # noqa: E402
 from voice_companion import prepare  # noqa: E402
 from voice_companion import protocol  # noqa: E402
 from voice_companion import sounding  # noqa: E402
@@ -1185,6 +1186,9 @@ def _read_command(*commands):
 def _clipboard():
     if sys.platform == "darwin":
         return _read_command(["/usr/bin/pbpaste"])
+    if sys.platform == "win32":
+        return _read_command(["powershell", "-NoProfile", "-Command",
+                              "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Clipboard -Raw"])
     return _read_command(["wl-paste", "--no-newline"], ["xclip", "-o", "-selection", "clipboard"])
 
 
@@ -1204,6 +1208,9 @@ def say_text(args):
     elif args.clipboard:
         source = _clipboard()
     elif args.selection:
+        if sys.platform == "win32":
+            print("Reading the selection is not on Windows yet. Give the text as an argument, with `--clipboard`, or pipe it in.")
+            return 0
         source = _selection()
         if not source.strip():
             print("Nothing is selected, or no selection tool is installed "
@@ -1293,6 +1300,9 @@ def test_voice(args):
 
 def _microphone_notes():
     """Lines for `vc doctor` about the microphone: the rule, whether it can be read, who has it now."""
+    if sys.platform == "win32":
+        print("info     pausing for a microphone in use is not on Windows yet")
+        return
     from voice_companion import microphone
     print("info     speech stops while a microphone is in use")
     watching = microphone.Microphone()
@@ -1349,7 +1359,7 @@ def doctor(args, profile):
         line(bool(have), "a speech engine is installed",
              "Install one with `%s`, `%s` or `%s`." % (
                  as_typed("setup piper"), as_typed("setup kokoro"), as_typed("setup espeak")))
-        if sys.platform == "linux":
+        if sys.platform in ("linux", "win32"):
             from voice_companion.engines import sound
             playable, what, fix = sound.check()
             if playable:
@@ -1414,6 +1424,8 @@ def doctor(args, profile):
     if config.get("media_keys", True) and pyobjc:
         helper = vc_state.media_helper_pid() is not None
         print("info     media-key helper: %s" % ("running" if helper else "starts with the next reading"))
+    elif sys.platform == "win32":
+        print("info     media keys: not on Windows yet")
     elif sys.platform != "darwin" and config.get("media_keys", True):
         helper = vc_state.media_helper_pid() is not None
         print("info     media-key helper (MPRIS): %s" % (
@@ -1518,6 +1530,9 @@ QUICK_ACTION_TARGETS = ("quick-action", "service")
 
 def setup_quick_action(args):
     """Install or remove the Quick Action that reads selected text in any app."""
+    if sys.platform == "win32":
+        print("The Quick Action is not on Windows yet.")
+        return 0
     if sys.platform != "darwin":
         print("The Quick Action uses the macOS Services menu, so it is macOS-only.")
         print("On Linux, bind a key to a command that pipes the selection to `vc say --now`, "
@@ -1620,6 +1635,9 @@ def setup(args):
         return setup_quick_action(args)
     if target:
         return setup_engine(args)
+    if sys.platform == "win32":
+        print("Setting up voices is not on Windows yet: Piper, Kokoro and eSpeak NG have no Windows setup here.")
+        return 0
     if sys.platform != "darwin":
         print("Siri voices and the media keys are macOS-only; here a speech engine reads the text.")
         print("Install one with `%s`, `%s` or `%s`." % (
@@ -2052,6 +2070,7 @@ def _control(args, cmd):
 
 def main(argv=None, profile=None):
     global TERMINAL
+    platforms.utf8_stdio()
     profile = profile or Profile()
     if TYPED == "vc":
         TERMINAL = _terminal_command()
@@ -2059,6 +2078,9 @@ def main(argv=None, profile=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ["media"]:
         # Not for people: the Now Playing app starts its helper this way.
+        if sys.platform == "win32":
+            print("Media keys are not on Windows yet.")
+            return 0
         if sys.platform == "darwin":
             from voice_companion import media
             return media.main(argv[1:])

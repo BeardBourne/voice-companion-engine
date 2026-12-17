@@ -31,6 +31,13 @@ from voice_companion import prepare  # noqa: E402
 REACHES = ["voice_companion/cli.py"]
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class PingCase(PriorityCase):
     def setUp(self):
         super().setUp()

@@ -36,6 +36,13 @@ REACHES = ["voice_companion", "docs/engines.md"]
 PRELUDE = "import json, os, sys, time; sys.path.insert(0, %r)\nfrom voice_companion import engines, voices\n" % ROOT
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("starts engine servers with POSIX stand-ins and Unix sockets")
+
+
 class TableTest(unittest.TestCase):
     def test_ids(self):
         self.assertEqual(engines.split("kokoro:bf_emma"), ("kokoro", "bf_emma"))

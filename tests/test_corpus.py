@@ -30,6 +30,13 @@ REACHES = [
 CORPUS = os.path.join(ROOT, "tests", "corpus")
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("checks a script's message that names /usr/bin/python3, and the Mac's voice marks tool")
+
+
 class CorpusTest(unittest.TestCase):
     def samples(self):
         paths = sorted(glob.glob(os.path.join(CORPUS, "*.md")))

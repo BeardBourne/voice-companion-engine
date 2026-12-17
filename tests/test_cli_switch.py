@@ -17,6 +17,13 @@ from voice_companion import cli as vc_cli  # noqa: E402
 REACHES = ["voice_companion/cli.py"]
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class SwitchTest(cli_support.CliCase):
     """The switch, the keys typed as commands, what `vc` alone shows, doctor and setup."""
 

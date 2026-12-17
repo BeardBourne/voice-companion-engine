@@ -45,3 +45,30 @@ jobs:
         run: python3 --version
       - name: Unit tests
         run: python3 scripts/dev/run_tests.py --jobs 4
+
+  test-windows:
+    # Windows: the commands, the controllers, the one-voice lock, the engines' sound path and the
+    # platform layer, on Python 3.8 (the oldest the engine supports) and the newest.
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.8", "3.14"]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Show the tools
+        run: python --version
+      - name: A temporary folder with Japanese characters and a space in its name
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "vc 日本語 home"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          "TEMP=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TMP=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TMPDIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Unit tests
+        run: python scripts/dev/run_tests.py --jobs 4

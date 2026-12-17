@@ -18,6 +18,13 @@ from cli_support import CLI  # noqa: E402
 REACHES = ["voice_companion/cli.py"]
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class SayCommandTest(cli_support.CliCase):
     """`vc say`: what it reads, in which session, and what it does to what plays or waits."""
 

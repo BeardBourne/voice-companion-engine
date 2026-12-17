@@ -53,6 +53,13 @@ def sounds(path):
     return [line for line in read(path).split("\n") if line]
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class SoundsOfControllers:
     """For a ControllerCase: its controller plays through the stand-in. Mixed in before the case."""
 

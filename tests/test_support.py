@@ -42,6 +42,13 @@ with open(name + ".media.json", "w") as handle:
 '''
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("its stand-in controller listens on a Unix socket")
+
+
 class StopControllersTest(unittest.TestCase):
     def test_it_waits_for_the_process_to_end_and_not_only_for_the_socket_to_go(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -13,6 +13,13 @@ from bridge_support import BridgeCase, FINISHED, HELLO, SESSION, TEXTS, append, 
 import support  # noqa: E402
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class EndsTest(BridgeCase):
     SLEEP = "30"
 

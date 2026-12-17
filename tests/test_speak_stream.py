@@ -19,6 +19,13 @@ sys.path.insert(0, ROOT)
 from voice_companion import speak  # noqa: E402
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("tests the Mac speech helper speak.py")
+
+
 class ParsedTest(unittest.TestCase):
     def test_a_line_with_no_volume_is_at_full_level(self):
         # The controller sent "volume": null once, float(None) crashed the helper,

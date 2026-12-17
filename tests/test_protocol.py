@@ -90,6 +90,13 @@ for leftover in (path, state.pid_path(name)):
 '''
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("its other copy and engine listen on Unix sockets")
+
+
 class OtherCopyCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

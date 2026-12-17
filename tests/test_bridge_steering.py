@@ -24,6 +24,13 @@ from voice_companion import protocol  # noqa: E402
 REACHES = ["voice_companion/cli.py"]
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class SteeringTest(BridgeCase):
     """The controls of a front end of its own: pause, back, forward and speed, sent through the bridge."""
 

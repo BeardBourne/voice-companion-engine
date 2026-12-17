@@ -16,6 +16,13 @@ from bridge_support import (  # noqa: E402
 import support  # noqa: E402
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class ParagraphKeysTest(BridgeCase):
     """Two quick presses in a text a reader front end hands over: by its paragraphs, and never out of it."""
 

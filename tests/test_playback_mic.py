@@ -23,6 +23,13 @@ from unittest import mock  # noqa: E402
 REACHES = ["voice_companion/cli.py"]
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class MicTest(MicCase):
     """A microphone in use ends what plays or is paused, drops what waits, and takes nothing new until it is free.
 

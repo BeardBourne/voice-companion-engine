@@ -328,6 +328,9 @@ def _glibc_version():
 
 def kokoro_supported():
     """Raise SetupError when this machine cannot run the engine."""
+    if sys.platform == "win32":
+        raise SetupError("The Kokoro engine is not set up on Windows yet: its runtime packages are pinned "
+                         "for macOS and Linux only.")
     if sys.platform == "linux":
         if platform.machine().lower() not in ("x86_64", "amd64", "aarch64", "arm64"):
             raise SetupError("The Kokoro engine is packaged for x86_64 and arm64 Linux so far.")
@@ -510,6 +513,9 @@ def piper_plan(voice=None, files=None):
 
 def piper_supported():
     """Raise SetupError when this machine cannot run the engine."""
+    if sys.platform == "win32":
+        raise SetupError("The Piper engine is not set up on Windows yet: its runtime packages are pinned "
+                         "for macOS and Linux only.")
     if sys.platform == "linux":
         if platform.machine().lower() not in ("x86_64", "amd64", "aarch64", "arm64"):
             raise SetupError("The Piper engine is packaged for x86_64 and arm64 Linux so far.")
@@ -655,6 +661,12 @@ def espeak_plan():
 
 def espeak_supported():
     """Raise SetupError when this machine cannot use the engine."""
+    if sys.platform == "win32":
+        if not engines.espeak_binary():
+            raise SetupError(
+                "The eSpeak NG engine needs the espeak-ng program. Install it (for example with "
+                "`winget install espeak-ng` or from the eSpeak NG releases), put it on PATH, then run this again.")
+        return
     if sys.platform != "linux":
         # The server needs a sound output the engine's own Python can reach.
         # Kokoro and Piper bring sounddevice; this engine stays on the system

@@ -13,6 +13,13 @@ import cli_support  # noqa: E402
 REACHES = ["voice_companion/cli.py"]
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class SpeedTest(cli_support.CliCase):
     """The speed: words a minute, a multiple of them, and the steps of faster and slower."""
 

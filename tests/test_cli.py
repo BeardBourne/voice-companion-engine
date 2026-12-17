@@ -28,6 +28,13 @@ REACHES = ["voice_companion/cli.py"]
 ENGLISH_VOICE = installed_english_voice()
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class CliTest(cli_support.CliCase):
     """The commands there are, help, settings that are checked, and the voices."""
 

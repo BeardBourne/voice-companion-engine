@@ -15,6 +15,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from voice_companion import platforms  # noqa: E402
 from voice_companion import protocol  # noqa: E402
 from voice_companion import state  # noqa: E402
 
@@ -28,10 +29,10 @@ def request(session_id, payload, timeout=2.0):
     `enqueue`, which first make sure the controller speaks our version.
     """
     path = state.socket_path(session_id)
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    sock.settimeout(timeout)
+    sock, token = platforms.connect(path, timeout=timeout)
     try:
-        sock.connect(path)
+        if token:
+            payload = dict(payload, token=token)
         sock.sendall((json.dumps(payload) + "\n").encode("utf-8"))
         data = b""
         while not data.endswith(b"\n"):
@@ -89,17 +90,17 @@ def probe(session_id, timeout=PROBE_TIMEOUT):
     path = state.socket_path(session_id)
     if not os.path.exists(path):
         return None
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    sock.settimeout(0.3)
     try:
-        sock.connect(path)
+        sock, token = platforms.connect(path, timeout=0.3)
     except OSError:
-        sock.close()
         return None
     answer = {}
     try:
         sock.settimeout(timeout)
-        sock.sendall(b'{"cmd":"ping"}\n')
+        payload = {"cmd": "ping"}
+        if token:
+            payload["token"] = token
+        sock.sendall((json.dumps(payload) + "\n").encode("utf-8"))
         data = b""
         while not data.endswith(b"\n"):
             chunk = sock.recv(4096)
@@ -169,14 +170,7 @@ def _ensure(session_id, voice=None, rate=None, timeout=None, at_once=False):
     if rate:
         command += ["--rate", str(rate)]
     try:
-        subprocess.Popen(
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-            close_fds=True,
-        )
+        platforms.spawn_detached(command)
     except OSError:
         return False, "controller unavailable"
     deadline = time.time() + timeout
@@ -208,8 +202,7 @@ def start(session_id, voice=None, rate=None):
     if rate:
         command += ["--rate", str(rate)]
     try:
-        subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+        platforms.spawn_detached(command)
     except OSError:
         return False
     return True

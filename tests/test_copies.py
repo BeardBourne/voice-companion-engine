@@ -36,6 +36,13 @@ exec sh "$ROOT/bin/vc" "$@"
 """
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("compares copies and launchers that are POSIX shell scripts")
+
+
 class HomeCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

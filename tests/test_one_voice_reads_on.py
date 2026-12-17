@@ -18,6 +18,13 @@ from bridge_support import FINISHED, TEXTS, append, read as read_batch, spoke, s
 REACHES = []
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class ReadsOnTest(VoicesCase):
     """A reading that reads on keeps the voice for a moment after its last sentence: its next batch may be on its way."""
 

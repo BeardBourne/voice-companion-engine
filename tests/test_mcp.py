@@ -24,6 +24,13 @@ def request(identifier, method, **params):
     return {"jsonrpc": "2.0", "id": identifier, "method": method, "params": params}
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class ProtocolTest(unittest.TestCase):
     def test_handshake_and_tool_list(self):
         answer = mcp_server.handle(request(0, "initialize", protocolVersion="2025-03-26", capabilities={},

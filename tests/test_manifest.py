@@ -42,6 +42,13 @@ def tracked_text():
             yield os.path.join("docs", name), read("docs", name)
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("tests the POSIX shell launchers (bin/vc, bin/vc-python, install.sh)")
+
+
 class StandsAloneTest(unittest.TestCase):
     def test_no_agent_is_named_or_imported(self):
         self.assertFalse(os.path.exists(os.path.join(PACKAGE, "claude_code")))

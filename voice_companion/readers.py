@@ -29,6 +29,7 @@ import os
 import socket
 import time
 
+from voice_companion import platforms
 from voice_companion import state
 
 KEYS = ("play",)  # the keys a front end may take
@@ -55,6 +56,8 @@ class Listener:
     """The socket a bridge listens on for keys, and the entry that tells controllers where it is."""
 
     def __init__(self, keys, client_name=None):
+        if platforms.IS_WINDOWS:
+            raise OSError("Play keys for reader front ends are not on Windows yet")
         self.keys = tuple(keys)
         self.pid = os.getpid()
         self.path = socket_path(self.pid)

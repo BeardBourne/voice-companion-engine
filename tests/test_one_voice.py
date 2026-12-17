@@ -28,6 +28,13 @@ from voice_companion import state  # noqa: E402
 REACHES = ["voice_companion/controller.py", "voice_companion/cli.py"]
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class WaitingTest(VoicesCase):
     """What comes by itself while another controller has the voice waits, and is said when the voice is free."""
 

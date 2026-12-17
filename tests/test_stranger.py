@@ -35,6 +35,13 @@ sys.platform = "linux"
 """
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("installs and runs POSIX shell launchers")
+
+
 class Linux(unittest.TestCase):
     """A child process that pretends to be Linux, with a private home folder."""
 

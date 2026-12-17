@@ -1,0 +1,494 @@
+#!/usr/bin/env python3
+"""The platform layer (`platforms.py`) and the traps of the Windows port.
+
+Locks and the record beside them, whether a process lives (without os.kill on Windows), detached
+children that outlive the hook that started them, endpoints (a Unix socket on macOS and Linux; on
+Windows a loopback socket with a token), replacing a file another program reads, the machine's
+start time, UTF-8 on a console of any code page, and reading a pipe where select does not work.
+
+Everything here runs on macOS, Linux and Windows except what is marked: the byte-lock and token
+checks, the console code page test and the .cmd launchers are Windows's own.
+"""
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import support  # noqa: E402
+from voice_companion import ownership  # noqa: E402
+from voice_companion import platforms  # noqa: E402
+from voice_companion import state  # noqa: E402
+
+# What these tests reach other than by an import: the controller and the `vc` command, started by name.
+REACHES = ["voice_companion/controller.py", "voice_companion/cli.py", "voice_companion/platforms.py"]
+
+WINDOWS = sys.platform == "win32"
+CLI = os.path.join(ROOT, "voice_companion", "cli.py")
+CONTROLLER = os.path.join(ROOT, "voice_companion", "controller.py")
+
+# A stand-in voice in Python, so the tests need no POSIX shell on Windows. It reads the text as
+# UTF-8 from its standard input and writes what it was asked to say into VC_SAY_LOG.
+VOICE_STUB = """import os, sys, time
+text = sys.stdin.buffer.read().decode("utf-8")
+log = os.environ.get("VC_SAY_LOG")
+if log:
+    with open(log, "a", encoding="utf-8") as handle:
+        handle.write(text + "\\n")
+time.sleep(float(os.environ.get("VC_SAY_SLEEP") or "0.05"))
+"""
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def wait_until(predicate, timeout=15.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            if predicate():
+                return True
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.05)
+    return False
+
+
+class PlatformCase(unittest.TestCase):
+    """A private home folder and a Python stand-in voice; nothing touches the user's own state."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = self.tmp.name
+        self.home = os.path.join(self.dir, "home")
+        os.makedirs(self.home)
+        self.voice = os.path.join(self.dir, "say-stub.py")
+        with open(self.voice, "w", encoding="utf-8") as handle:
+            handle.write(VOICE_STUB)
+        self.say_log = os.path.join(self.dir, "say.log")
+        self.procs = []
+
+    def tearDown(self):
+        for proc in self.procs:
+            if proc.poll() is None:
+                proc.kill()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
+
+    def env(self, **more):
+        env = dict(os.environ)
+        for name in ("VC_SAY", "VC_HOME", "VC_MEDIA", "VC_MIC", "VC_SOUND", "VC_VOICE", "VC_RATE", "VC_CONFIG",
+                     "VC_ENGINE_SINK", "PYTHONUTF8", "PYTHONIOENCODING", "PYTHONLEGACYWINDOWSSTDIO"):
+            env.pop(name, None)
+        env.update({"VC_HOME": self.home, "VC_MEDIA": "0", "VC_SAY": self.voice, "VC_SAY_LOG": self.say_log,
+                    "VC_MIC": os.path.join(self.dir, "mic.txt")})
+        env.update(more)
+        return env
+
+    def run_py(self, code, env=None, timeout=30):
+        done = subprocess.run(support.python(*code.split("\n")) if isinstance(code, list) else support.python(code),
+                              env=env or self.env(), capture_output=True, text=True, timeout=timeout)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip()
+
+    def start_controller(self, session, sleep="1.5", **more):
+        env = self.env(VC_SAY_SLEEP=sleep, **more)
+        proc = subprocess.Popen([sys.executable, CONTROLLER, "--session", session, "--voice", "Test Voice",
+                                 "--rate", "200"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, **platforms.child_kwargs())
+        self.procs.append(proc)
+        pid_path = os.path.join(self.home, "control", session + ".pid")
+        self.assertTrue(wait_until(lambda: os.path.exists(pid_path), 20), "the controller did not listen")
+        return proc, env
+
+    def enqueue(self, session, reading_id, text):
+        return support.request(self.dir, session, {"cmd": "enqueue", "text": text, "reading_id": reading_id,
+                                                   "voice": "Test Voice", "rate": 200, "kind": "final"}, timeout=10)
+
+
+class SessionKeyTest(unittest.TestCase):
+    """A session id becomes part of a file name: none that Windows refuses may come out."""
+
+    def test_a_key_has_nothing_windows_refuses(self):
+        for raw in ('a/b\\c:d*e?f"g<h>i|j', "CON", "con.txt", "nul", "COM1", "LPT9", "x.", "x ", "  . ", ""):
+            key = state.session_key(raw)
+            for bad in '\\/:*?"<>|':
+                self.assertNotIn(bad, key, raw)
+            self.assertFalse(key.endswith((".", " ")), raw)
+            self.assertNotIn(key.split(".")[0].upper(), state._RESERVED_NAMES, raw)
+            self.assertTrue(key, raw)
+
+    def test_letters_of_every_language_stay(self):
+        self.assertEqual(state.session_key("日本語 セッション"), "日本語_セッション")
+        self.assertEqual(state.session_key("e4970f10-1234"), "e4970f10-1234")
+
+
+class LockTest(PlatformCase):
+    """A byte lock: one holder at a time, and the system frees it when the holder dies."""
+
+    HOLDER = ("import sys, time\n"
+              "sys.path.insert(0, %r)\n"
+              "from voice_companion import platforms\n"
+              "handle = open(sys.argv[1], 'a+', encoding='utf-8')\n"
+              "print('locked' if platforms.try_lock(handle) else 'busy', flush=True)\n"
+              "time.sleep(60)\n" % ROOT)
+    CHECK = ("import sys\n"
+             "sys.path.insert(0, %r)\n"
+             "from voice_companion import platforms\n"
+             "handle = open(sys.argv[1], 'a+', encoding='utf-8')\n"
+             "print('busy' if not platforms.try_lock(handle) else 'free')\n" % ROOT)
+
+    def check(self, path):
+        done = subprocess.run([sys.executable, "-c", self.CHECK, path], capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip()
+
+    def test_the_lock_is_freed_when_its_holder_is_killed(self):
+        path = os.path.join(self.dir, "test.lock")
+        holder = subprocess.Popen([sys.executable, "-c", self.HOLDER, path], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: holder.poll() is None and (holder.kill(), holder.wait()))
+        self.assertEqual(holder.stdout.readline().strip(), "locked")
+        self.assertEqual(self.check(path), "busy")  # another process is shut out
+        holder.kill()
+        holder.wait(timeout=10)
+        self.assertTrue(wait_until(lambda: self.check(path) == "free", 10))
+
+
+class OneVoiceRecordTest(PlatformCase):
+    """The one voice of the machine: a record beside the lock byte, and a holder that died."""
+
+    HOLDER = ("import sys, time\n"
+              "sys.path.insert(0, %r)\n"
+              "from voice_companion import sounding\n"
+              "voice = sounding.OneVoice('holder')\n"
+              "print(voice.take(), flush=True)\n"
+              "time.sleep(60)\n" % ROOT)
+
+    def ask(self, code):
+        done = subprocess.run(support.python(*("from voice_companion import sounding", *code.split("\n"))),
+                              env=self.env(), capture_output=True, text=True, timeout=20)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip()
+
+    def test_holder_is_read_while_locked_and_a_killed_holder_frees_the_voice(self):
+        holder = subprocess.Popen([sys.executable, "-c", self.HOLDER], env=self.env(), stdout=subprocess.PIPE,
+                                  text=True)
+        self.addCleanup(lambda: holder.poll() is None and (holder.kill(), holder.wait()))
+        self.assertEqual(holder.stdout.readline().strip(), "True")
+        self.assertEqual(self.ask("print(sounding.holder())"), "holder")
+        self.assertEqual(self.ask("print(sounding.OneVoice('other').take())"), "False")  # another controller is shut out
+        holder.kill()
+        holder.wait(timeout=10)
+        self.assertEqual(self.ask("print(sounding.holder())"), "None")
+        self.assertEqual(self.ask("print(sounding.OneVoice('other').take(), sounding.holder())"), "True other")
+
+
+class ProcessTest(PlatformCase):
+    """Whether a process lives, never by `os.kill(pid, 0)` on Windows (which would end it)."""
+
+    def test_asking_whether_a_process_lives_does_not_end_it(self):
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.addCleanup(lambda: child.poll() is None and (child.kill(), child.wait()))
+        self.assertTrue(platforms.pid_alive(child.pid))
+        time.sleep(0.3)
+        self.assertIsNone(child.poll())  # still running: the question did not end it
+        self.assertTrue(platforms.terminate_pid(child.pid))
+        child.wait(timeout=10)
+        self.assertTrue(wait_until(lambda: not platforms.pid_alive(child.pid), 5))
+
+    def test_a_process_that_ended_does_not_live(self):
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        child.wait(timeout=10)
+        self.assertTrue(wait_until(lambda: not platforms.pid_alive(child.pid), 5))
+        self.assertFalse(platforms.pid_alive(0))
+        self.assertFalse(platforms.pid_alive(None))
+
+    def test_the_machine_start_time_is_known(self):
+        started = platforms.machine_start_time()
+        self.assertIsNotNone(started)
+        self.assertLess(started, time.time() - 60)
+        self.assertGreater(started, time.time() - 365 * 86400)
+        self.assertIsNotNone(ownership.boot_time())
+
+
+class ReplaceTest(PlatformCase):
+    """A file another program is reading is replaced: at once on Unix, after a retry on Windows."""
+
+    def test_a_file_is_replaced_while_a_reader_holds_it(self):
+        target = os.path.join(self.dir, "target.json")
+        with open(target, "w", encoding="utf-8") as handle:
+            handle.write("{}")
+        reader = subprocess.Popen([sys.executable, "-c",
+                                   "import sys, time\n"
+                                   "handle = open(sys.argv[1], 'rb')\n"
+                                   "print('open', flush=True)\n"
+                                   "time.sleep(0.6)\n"
+                                   "handle.close()\n", target],
+                                  stdout=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: reader.poll() is None and (reader.kill(), reader.wait()))
+        self.assertEqual(reader.stdout.readline().strip(), "open")
+        began = time.time()
+        state.write_json(target, {"hello": "world"})
+        took = time.time() - began
+        self.assertEqual(state.read_json(target), {"hello": "world"})
+        if WINDOWS:
+            self.assertGreater(took, 0.05)  # it waited for the reader to let go
+        reader.wait(timeout=10)
+
+    @unittest.skipUnless(WINDOWS, "Windows refuses to replace a file that is being read")
+    def test_a_refused_replace_is_tried_again_for_a_moment(self):
+        from unittest import mock
+        target = os.path.join(self.dir, "target")
+        source = os.path.join(self.dir, "source")
+        with open(source, "w", encoding="utf-8") as handle:
+            handle.write("new")
+        real = os.replace
+        calls = []
+
+        def flaky(first, second):
+            calls.append(1)
+            if len(calls) < 3:
+                raise PermissionError(13, "in use", second)
+            return real(first, second)
+
+        with mock.patch.object(os, "replace", side_effect=flaky):
+            platforms.replace_file(source, target)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(read(target), "new")
+
+
+class PipeTest(PlatformCase):
+    """A pipe read where select cannot watch it (Windows): a thread gathers what arrives."""
+
+    def test_a_pipe_is_read_without_select(self):
+        child = subprocess.Popen([sys.executable, "-c",
+                                  "import sys, time\n"
+                                  "sys.stdout.write('one\\n'); sys.stdout.flush()\n"
+                                  "time.sleep(0.2)\n"
+                                  "sys.stdout.write('two\\n'); sys.stdout.flush()\n"],
+                                 stdout=subprocess.PIPE)
+        self.addCleanup(lambda: child.poll() is None and (child.kill(), child.wait()))
+        reader = platforms.PipeReader(child.stdout)
+        self.addCleanup(reader.close)
+        seen = b""
+        deadline = time.time() + 10
+        while time.time() < deadline and b"two" not in seen:
+            seen += reader.read_available(wait=0.5)
+        self.assertIn(b"one", seen)
+        self.assertIn(b"two", seen)
+        child.wait(timeout=10)
+
+    def test_a_pipe_with_nothing_waits_only_as_long_as_asked(self):
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"], stdout=subprocess.PIPE)
+        self.addCleanup(lambda: child.poll() is None and (child.kill(), child.wait()))
+        reader = platforms.PipeReader(child.stdout)
+        self.addCleanup(reader.close)
+        began = time.time()
+        self.assertEqual(reader.read_available(wait=0.15), b"")
+        self.assertGreaterEqual(time.time() - began, 0.1)
+        self.assertLess(time.time() - began, 3.0)
+
+
+class ModuleImportTest(PlatformCase):
+    """Modules that exist only for macOS or Linux import cleanly on Windows (and are never used there)."""
+
+    def test_the_platform_modules_import(self):
+        names = ["speak", "media", "media_linux", "microphone", "keyhelper", "hotkeys", "quick_action", "readers"]
+        out = self.run_py("\n".join("import voice_companion.%s" % name for name in names) + "\nprint('ok')")
+        self.assertEqual(out, "ok")
+
+
+class LineEndingsTest(unittest.TestCase):
+    """Shell launchers stay LF on a Windows checkout; the .cmd launchers are CRLF."""
+
+    def test_line_endings(self):
+        for name in ("vc", "vc-python"):
+            with open(os.path.join(ROOT, "bin", name), "rb") as handle:
+                self.assertNotIn(b"\r", handle.read(), name)
+        for name in ("vc.cmd", "vc-python.cmd"):
+            with open(os.path.join(ROOT, "bin", name), "rb") as handle:
+                data = handle.read()
+            lines = data.split(b"\n")
+            self.assertTrue(all(line.endswith(b"\r") or line == b"" for line in lines), name)
+            self.assertIn(b"\r\n", data)
+
+
+class ControllerTest(PlatformCase):
+    """A controller starts detached, serves its commands, reads a text to its end with a stand-in voice, and leaves."""
+
+    def test_a_controller_started_by_a_captured_command_outlives_it(self):
+        # The hook starts a controller and exits at once while its output is captured: the controller must
+        # not hold the pipes (or the command would wait), and must still be there afterwards.
+        out = self.run_py("from voice_companion import client\n"
+                          "print(client.ensure_controller('detached', 'Test Voice', 200))\n"
+                          "print((client.probe('detached') or {}).get('ok'))", timeout=25)
+        self.assertEqual(out.split(), ["True", "True"])
+        status = support.request(self.dir, "detached", {"cmd": "status"})
+        self.assertTrue(status.get("ok"))
+        support.request(self.dir, "detached", {"cmd": "shutdown"})
+        self.assertTrue(wait_until(lambda: not os.path.exists(os.path.join(self.home, "control", "detached.pid")), 10))
+
+    def test_a_reading_is_said_to_its_end_with_the_stand_in_voice(self):
+        proc, env = self.start_controller("reader", sleep="0.1")
+        answer = self.enqueue("reader", "r1", "Apples are red. Bananas are yellow.")
+        self.assertTrue(answer.get("added"), answer)
+        self.assertTrue(wait_until(lambda: "Apples are red." in read(self.say_log), 15), read(self.say_log))
+        self.assertTrue(wait_until(lambda: "Bananas are yellow." in read(self.say_log), 15), read(self.say_log))
+        self.assertTrue(wait_until(lambda: not support.request(self.dir, "reader", {"cmd": "status"})["playing"], 15))
+        history = support.request(self.dir, "reader", {"cmd": "history"})
+        self.assertEqual([entry["status"] for entry in history["history"]], ["played"])
+        support.request(self.dir, "reader", {"cmd": "shutdown"})
+        proc.wait(timeout=10)
+        self.assertEqual(proc.returncode, 0)  # left cleanly through its socket, not killed
+
+    def test_two_controllers_obey_the_one_voice_and_a_killed_holder_frees_it(self):
+        one, _env = self.start_controller("one", sleep="3")
+        two, _env = self.start_controller("two", sleep="0.1")
+        self.assertTrue(self.enqueue("one", "f1", "The first reading. It goes on.").get("added"))
+        self.assertTrue(wait_until(lambda: support.request(self.dir, "one", {"cmd": "status"})["playing"], 15))
+        self.assertEqual(self.run_py("from voice_companion import sounding\nprint(sounding.holder())"), "one")
+        answer = self.enqueue("two", "f2", "The second reading.")
+        self.assertTrue(answer.get("added"), answer)
+        self.assertEqual(answer.get("voice"), "elsewhere")  # it waits for the controller that has the voice
+        time.sleep(0.3)
+        self.assertNotIn("The second reading.", read(self.say_log))
+        one.kill()  # the holder dies without a word: the system frees its lock
+        one.wait(timeout=10)
+        self.assertTrue(wait_until(lambda: "The second reading." in read(self.say_log), 20),
+                        "%r %r" % (read(self.say_log), support.request(self.dir, "two", {"cmd": "status"})))
+        support.request(self.dir, "two", {"cmd": "shutdown"})
+        two.wait(timeout=10)
+
+    @unittest.skipUnless(WINDOWS, "the token is on the loopback endpoint of Windows")
+    def test_the_windows_endpoint_asks_for_its_token(self):
+        proc, _env = self.start_controller("tokens", sleep="0.1")
+        endpoint = os.path.join(self.home, "control", "tokens.sock")
+        with open(endpoint, encoding="utf-8") as handle:
+            record = json.load(handle)
+        self.assertTrue(record["token"])
+
+        def ask(payload):
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(5)
+            try:
+                sock.connect(("127.0.0.1", record["port"]))
+                sock.sendall((json.dumps(payload) + "\n").encode("utf-8"))
+                data = b""
+                while not data.endswith(b"\n"):
+                    piece = sock.recv(65536)
+                    if not piece:
+                        break
+                    data += piece
+                return json.loads(data.decode("utf-8"))
+            finally:
+                sock.close()
+
+        refused = ask({"cmd": "status"})
+        self.assertEqual((refused.get("ok"), refused.get("error")), (False, "unauthorized"))
+        wrong = ask({"cmd": "status", "token": "not the token"})
+        self.assertEqual(wrong.get("error"), "unauthorized")
+        accepted = ask({"cmd": "status", "token": record["token"]})
+        self.assertTrue(accepted.get("ok"))
+        self.assertEqual(accepted.get("session"), "tokens")
+        support.request(self.dir, "tokens", {"cmd": "shutdown"})
+        proc.wait(timeout=10)
+
+    def test_media_keys_and_the_microphone_are_not_on_windows_yet(self):
+        from voice_companion import keyhelper
+        helper = keyhelper.KeyHelper("s")
+        if WINDOWS:
+            self.assertFalse(helper.start())
+            self.assertIsNone(helper.proc)
+        else:
+            self.assertTrue(hasattr(helper, "start"))
+
+
+@unittest.skipUnless(WINDOWS, "UTF-8 on a Windows console of code page 932, and the .cmd launchers")
+class WindowsConsoleTest(PlatformCase):
+    """Text is UTF-8 by decision: the console's code page (932 on a Japanese machine) does not change it."""
+
+    def write_home(self, label="日本語のページ"):
+        control = os.path.join(self.home, "control")
+        os.makedirs(control, exist_ok=True)
+        with open(os.path.join(control, "vc-say.pid"), "w", encoding="utf-8") as handle:
+            handle.write(str(os.getpid()))
+        with open(os.path.join(control, "vc-say.media.json"), "w", encoding="utf-8") as handle:
+            json.dump({"state": "playing", "title": None, "session": "vc-say", "updated": time.time(),
+                       "paused_since": None, "waiting": 0, "waiting_by": {}, "by": "reader", "label": label,
+                       "sender": None}, handle)
+        with open(os.path.join(self.home, "current"), "w", encoding="utf-8") as handle:
+            handle.write("vc-say")
+
+    def test_utf8_output_on_code_page_932_and_through_the_launchers(self):
+        self.write_home()
+        plain = subprocess.run([sys.executable, CLI, "state"], env=self.env(), capture_output=True, timeout=30)
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertEqual(plain.stdout.decode("utf-8").strip(), "Reading 日本語のページ.")
+        through_cmd = subprocess.run(["cmd", "/c", "chcp 932 >nul & \"%s\" \"%s\" state" % (sys.executable, CLI)],
+                                     env=self.env(), capture_output=True, timeout=30)
+        self.assertEqual(through_cmd.returncode, 0, through_cmd.stderr)
+        self.assertEqual(through_cmd.stdout.decode("utf-8").strip(), "Reading 日本語のページ.")
+        vc = os.path.join(ROOT, "bin", "vc.cmd")
+        launcher = subprocess.run(["cmd", "/c", vc, "state"], env=self.env(), capture_output=True, timeout=30)
+        self.assertEqual(launcher.returncode, 0, launcher.stderr)
+        self.assertIn("Reading 日本語のページ.", launcher.stdout.decode("utf-8"))
+
+    def test_utf8_input_from_a_pipe(self):
+        with open(os.path.join(self.home, "config.json"), "w", encoding="utf-8") as handle:
+            json.dump({"voice": "Test Voice"}, handle)
+        done = subprocess.run([sys.executable, CLI, "say"], input="日本語のテキストです。".encode("utf-8"),
+                              env=self.env(), capture_output=True, timeout=40)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(wait_until(lambda: "テキスト" in read(self.say_log), 20), read(self.say_log))
+        self.run_py("from voice_companion import client\nclient.shutdown_all()")
+
+    def test_the_cmd_launchers_answer(self):
+        vc = os.path.join(ROOT, "bin", "vc.cmd")
+        with open(os.path.join(self.home, "config.json"), "w", encoding="utf-8") as handle:
+            json.dump({"voice": "Test Voice"}, handle)
+        help_out = subprocess.run(["cmd", "/c", vc, "help"], env=self.env(), capture_output=True, timeout=30)
+        self.assertEqual(help_out.returncode, 0, help_out.stderr)
+        self.assertIn(b"vc", help_out.stdout)
+        doctor = subprocess.run(["cmd", "/c", vc, "doctor"], env=self.env(), capture_output=True, timeout=30)
+        text = doctor.stdout.decode("utf-8")
+        self.assertNotIn("Traceback", text + doctor.stderr.decode("utf-8", "replace"))
+        self.assertIn("Python", text)
+        self.assertIn("media keys: not on Windows yet", text)
+        voice = subprocess.run(["cmd", "/c", vc, "voice"], env=self.env(), capture_output=True, timeout=30)
+        self.assertEqual(voice.returncode, 0, voice.stderr)
+        self.assertIn("Each language gets the voice of the first installed engine", voice.stdout.decode("utf-8"))
+        session = subprocess.run(["cmd", "/c", vc, "--session", "vc-say"], env=self.env(), capture_output=True,
+                                 timeout=30)
+        self.assertEqual(session.returncode, 0, session.stderr)
+        self.assertIn("Ready.", session.stdout.decode("utf-8"))
+        on = subprocess.run(["cmd", "/c", vc, "on"], env=self.env(), capture_output=True, timeout=30)
+        self.assertEqual(on.returncode, 0, on.stderr)
+        self.assertIn("Voice Companion is on.", on.stdout.decode("utf-8"))
+        off = subprocess.run(["cmd", "/c", vc, "off"], env=self.env(), capture_output=True, timeout=30)
+        self.assertEqual(off.returncode, 0, off.stderr)
+        self.assertIn("Voice Companion is off.", off.stdout.decode("utf-8"))
+        media = subprocess.run(["cmd", "/c", vc, "media"], env=self.env(), capture_output=True, timeout=30)
+        self.assertIn("not on Windows yet", media.stdout.decode("utf-8"))
+        quick = subprocess.run(["cmd", "/c", vc, "setup", "quick-action"], env=self.env(), capture_output=True,
+                               timeout=30)
+        self.assertEqual(quick.returncode, 0, quick.stderr)
+        self.assertIn("not on Windows yet", quick.stdout.decode("utf-8"))
+        self.run_py("from voice_companion import client\nclient.shutdown_all()")
+
+
+if __name__ == "__main__":
+    unittest.main()

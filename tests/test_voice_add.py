@@ -30,6 +30,13 @@ FIXTURE = os.path.join(ROOT, "tests", "fixtures", "piper-voices.json")
 REACHES = ["tests/fixtures/piper-voices.json"]
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("starts engine servers with POSIX stand-ins and Unix sockets")
+
+
 class VoiceCase(unittest.TestCase):
     """A private engines folder with a fresh copy of the catalogue, a private settings file, and no network."""
 

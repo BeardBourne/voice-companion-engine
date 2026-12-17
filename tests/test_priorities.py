@@ -41,6 +41,13 @@ from voice_companion import speak  # noqa: E402
 REACHES = []
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class CutTest(PriorityCase):
     def test_a_final_reply_cuts_an_update_after_its_sentence_and_a_short_pause(self):
         self.add("u", "Update one. Update two. Update three.", "update")

@@ -16,6 +16,13 @@ NEW_READINGS = {"final": "A new final reply.", "update": "A new update.", "promp
                 "step": "Reading.", "ping": "Another session replied: done."}
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class ReplayTest(PriorityCase):
     """The list is a plain playlist, and a replay gives way to anything new (the owner).
 

@@ -24,6 +24,13 @@ DEVICE = ("device", "a program that records", 0)
 DICTATION = ("dictation", "dictation", 826)
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("reads CoreAudio on the Mac and pactl on Linux")
+
+
 class ScriptedReader:
     """Gives, one look after another, the snapshots a test wrote down."""
 

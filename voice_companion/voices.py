@@ -39,7 +39,7 @@ EARS_CHOICE = {}
 ENGINE_EAR = {
     "ja": ("kokoro", "kokoro:jf_alpha"),
 }
-SAY = os.environ.get("VC_SAY") or "/usr/bin/say"
+SAY = os.environ.get("VC_SAY") or ("say" if sys.platform == "win32" else "/usr/bin/say")
 # A stand-in for `say`, as the tests use. Every system voice then goes to it,
 # whatever voices this Mac has, so a test can never speak out loud.
 STUBBED = bool(os.environ.get("VC_SAY"))
@@ -717,6 +717,8 @@ def speech_command(voice, rate, language="en", overrides=None, volume=None):
         if volume is not None:
             command += ["--volume", "%.2f" % volume]
         return command
+    if STUBBED and SAY.lower().endswith(".py"):
+        return [sys.executable, SAY, "-v", voice, "-r", str(rate)]  # a stand-in written in Python (Windows)
     return [SAY, "-v", voice, "-r", str(rate)]
 
 

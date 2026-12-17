@@ -39,6 +39,13 @@ def wait_calls(log, count, timeout=8.0):
     raise AssertionError(f"fewer than {count} whole calls of say appeared in {log}")
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class CueTest(ControllerCase):
     """A cue is a label of our own: quieter than the text, followed by a silence, never obeyed as a command."""
 

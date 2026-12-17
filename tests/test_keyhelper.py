@@ -73,6 +73,13 @@ def bundle(folder, version=2):
     os.chmod(program, 0o644)
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("tests the Mac and Linux media-key helpers and their shell launchers")
+
+
 class KeyHelperCase(unittest.TestCase):
     """A KeyHelper that can reach nothing: no process, no home folder, no `vc` shim, no setting file."""
 

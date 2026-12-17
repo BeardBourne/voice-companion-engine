@@ -13,6 +13,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from voices_support import VoicesCase, wait_until  # noqa: E402
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class TakeOverTest(VoicesCase):
     """Whoever stops what is being read to read something else leaves what only waits for the voice."""
 

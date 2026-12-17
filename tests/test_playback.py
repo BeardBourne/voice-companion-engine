@@ -28,6 +28,13 @@ from unittest import mock  # noqa: E402
 REACHES = ["voice_companion/controller.py"]
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class PlaybackTest(ControllerCase):
     def test_pause_resume_interrupt_and_replay(self):
         self.assertEqual(self.request({"cmd": "ping"})["session"], "test")

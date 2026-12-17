@@ -24,6 +24,13 @@ REACHES = ["."]
 INSTALL = os.path.join(ROOT, "install.sh")
 
 
+import sys as _sys
+import unittest as _unittest
+
+if _sys.platform == "win32":
+    raise _unittest.SkipTest("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+
+
 class InstallCase(unittest.TestCase):
     # A test that makes the reader read something sets this; the others never may.
     speaks = False
