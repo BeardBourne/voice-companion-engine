@@ -261,16 +261,16 @@ class EndTest(EndCase):
         self.assertEqual(self.spoken(), ["A first reply.", TEXTS[0], "(arrived)", TEXTS[1], "(end)",
                                          "Alpha replied: done."])
 
-    def test_the_voice_brought_back_into_the_reading_is_asked_for_again_at_its_end(self):
+    def test_a_reading_that_ended_is_not_brought_back_and_its_end_is_asked_for_once(self):
         front = self.start()
         front.send(read_batch(1, 0, 1, session="vc-say"))
         front.expect(spoke(0), spoke(1), FINISHED)
         front.send({"cmd": "cue", "name": "end"})
         self.assertTrue(support.wait_until(lambda: self.heard() == ["end"], 5), self.heard())
-        self.control({"cmd": "previous", "at": time.time()})
-        front.expect(spoke(0), spoke(1), FINISHED)
-        front.send({"cmd": "cue", "name": "end"})
-        self.assertTrue(support.wait_until(lambda: self.heard() == ["end", "end"], 5), self.heard())
+        self.control({"cmd": "previous", "at": time.time()})  # it left the list: nothing comes back
+        front.quiet(0.8)
+        self.assertEqual(self.spoken(), [TEXTS[0], TEXTS[1], "(end)"])
+        self.assertEqual(self.heard(), ["end"])
 
     def test_no_sound_over_a_reading_that_has_begun_in_the_same_controller(self):
         # A front end that names no session of its own reads where the replies are read: one of them was

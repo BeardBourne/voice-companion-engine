@@ -327,11 +327,13 @@ class FocusTest(BridgeCase):
         command = read(1, 0, 1)
         command["session"] = "vc-say"
         front.send(command)
-        front.expect(spoke(0), spoke(1), FINISHED)
+        front.expect(spoke(0))
+        self.assertEqual(self.control({"cmd": "status"}, "vc-say")["current"]["id"][:7], "bridge-")  # where it reads
+        front.expect(spoke(1), FINISHED)
         self.assertFalse([t for t in self.spoken() if "VC focused" in t or "フォーカス" in t],
                          "the takeover was announced: %s" % self.spoken())
         history = support.request(self.dir, "vc-say", {"cmd": "history"})
-        self.assertTrue(any(entry.get("status") == "played" for entry in history["history"]))
+        self.assertEqual(history["history"], [])  # it played, and left the list: a reader's reading is one-time
 
 
 class StopTest(BridgeCase):
@@ -347,8 +349,7 @@ class StopTest(BridgeCase):
         self.wait_spoken("A reply that waits.")  # it goes on at once
         self.assertEqual(self.control({"cmd": "status"})["current"]["id"], "reply")
         self.assertNotIn(TEXTS[1], self.spoken())
-        statuses = self.statuses()
-        self.assertEqual(sorted(statuses.values()), ["playing", "skipped"])
+        self.assertEqual(sorted(self.statuses().values()), ["playing"])  # the reader's reading left the list
         # A second stop has nothing to end, and so says nothing: every read has one end.
         front.send({"cmd": "stop"})
         front.quiet(0.6)
@@ -380,7 +381,7 @@ class StopTest(BridgeCase):
         front.expect(stopped("stop"), timeout=2.0)
         self.wait_spoken("A reply that waits.")
         self.assertNotIn(TEXTS[1], self.spoken())  # the batch that was appended did not start, and never will
-        self.assertEqual(sorted(self.statuses().values()), ["dropped", "playing", "skipped"])
+        self.assertEqual(sorted(self.statuses().values()), ["playing"])  # the reader's readings left the list
 
     def test_a_read_takes_the_voice_from_another_front_end_as_vc_say_now_does(self):
         self.first_reading_of_another_front_end(SESSION, "busy", "Somebody else is speaking.")

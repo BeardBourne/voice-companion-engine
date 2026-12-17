@@ -764,11 +764,17 @@ class Controller:
         self.quiet_since = time.time()
         self.user_waits = False
         self.ended_turns = collections.deque(maxlen=MAX_HISTORY)  # turns a front end said have ended
+        # The fate of readings that left the list (a reader's reading is one-time), for the bridge that
+        # follows them: [{"id", "status"}]. The reader bridge asks for the history to learn how its reading
+        # ended; a reading no longer in the list is found here.
+        self.ended = collections.deque(maxlen=MAX_HISTORY)
+        self.lingering = None  # the reading whose voice is kept for a moment after its last sentence (see _linger)
         self.chime_proc = None  # the short sound that says a message arrived, while it plays
         # One voice at a time (see sounding.py and _take_voice). `one_voice` is the lock between the
         # controllers, opened in start(): a controller that does not serve, as a test drives one, shuts
         # nobody out and waits for nobody.
         self.one_voice = None
+        self.reader_followed = False  # the pointer is on this session because of a reader's reading (see _current_back)
         self.voice_elsewhere = False  # what was to start last found the voice with another controller
         self.voice_free_since = None  # when a reading that waits first found the voice free (see _voice_settled)
         self.asked = False  # what is being done is the listener's own action: it may take the voice
@@ -1256,14 +1262,39 @@ class Controller:
         """This session reads now, so the media keys act on it. A pointer that cannot be written
         leaves the keys where they were: the reading goes on all the same, and is never lost.
 
-        A reading a reader front end started (`by` "reader") is one-time and leaves the pointer as it
-        was: while it sounds the keys reach it through the voice it holds (sounding.key_session), and
-        when it ends the keys are back with the session they were with before.
+        A reading a reader front end started (`by` "reader") marks it too while it sounds: whoever
+        stops what the voice was reading (the add-on's follow, when the user writes in a session)
+        finds it there and ends it. When the reading has ended and nothing else plays, is paused or
+        waits here, `_current_back` puts the pointer back to the session with the voice.
         """
-        if reading is not None and reading.by == "reader":
-            return
         try:
             state.set_current(self.session)
+            self.reader_followed = reading is not None and reading.by == "reader"
+        except OSError:
+            pass
+
+    def _current_back(self):
+        """A reader's reading has ended: the pointer the keys follow goes back to the session with the voice.
+
+        Point 2 of the policy: when the reading ends, the voice is with the session it was with
+        before, the one pinned (`ownership.owner`, `vc stay`) or the one the user last wrote in,
+        and with nobody when there is none. A pointer another session or a message has set since
+        is left as it is; a reading of an agent keeps the pointer on its own session, as it always did.
+        """
+        if not self.reader_followed:
+            return
+        if (self.current is not None or self.replay_reading is not None or self.queue
+                or self.live_paused or self.replay_paused):
+            return
+        self.reader_followed = False
+        try:
+            if state.current_session() != self.session:
+                return
+            owner = ownership.owner()
+            if owner:
+                state.set_current(owner)
+            else:
+                os.unlink(state.CURRENT)
         except OSError:
             pass
 
@@ -1291,6 +1322,7 @@ class Controller:
             if not self._spawn_live_chunk(reading, 0, follows=True, lead=lead):
                 reading.status = "failed"
                 self.current = None
+                self._forget_reader(reading)
                 continue
             self.cursor = self._history_index(reading)
             if reading.kind == "ping" and reading.reply is not None:
@@ -1411,6 +1443,7 @@ class Controller:
         With nothing in line here, nothing waits for the voice either: the next reading that
         comes has not waited, whatever was dropped here before it (see _take_voice).
         """
+        self._current_back()  # a reader's reading that has ended leaves the pointer with the voice
         if not self.queue:
             self.voice_elsewhere, self.voice_free_since = False, None
         voice = self.one_voice
@@ -1422,6 +1455,10 @@ class Controller:
         if time.time() < self.keep_voice_until:
             return
         self.keep_voice_until = 0.0
+        lingering, self.lingering = self.lingering, None
+        if (lingering is not None and lingering.by == "reader" and not self.queue
+                and lingering is not self.current and lingering is not self.replay_reading):
+            self._forget_reader(lingering)  # no next batch came, and no bridge said it ended
         voice.free()
 
     def _linger(self, reading):
@@ -1437,6 +1474,7 @@ class Controller:
         if (voice is not None and voice.mine and reading is not None and reading.reads_on
                 and reading.status == "played" and not self.queue and not self._sounding()):
             self.keep_voice_until = time.time() + KEEP_SECONDS
+            self.lingering = reading
 
     def _voice_tick(self):
         """One look of the serving loop at the one voice: what waited for it starts once it is free.
@@ -1447,9 +1485,12 @@ class Controller:
         try:
             if self.queue and self.proc is None and self.replay_reading is None and not self.live_paused:
                 if state.is_disabled():
-                    for reading in self.queue:
+                    dropped = list(self.queue)
+                    for reading in dropped:
                         reading.status = "dropped"
                     self.queue.clear()
+                    for reading in dropped:
+                        self._forget_reader(reading)
                     self._sync_media()
                 else:
                     self._start_next()
@@ -1485,6 +1526,7 @@ class Controller:
         self.live_paused = False
         self.active_since = None
         self.cut_pause = True
+        self._forget_reader(reading)
         self._sync_media()
         self._start_next()
 
@@ -1507,6 +1549,7 @@ class Controller:
             self.current = None
             self.live_paused = False
             self.active_since = None
+            self._forget_reader(reading)
             self._sync_media()
             self._start_next()
             return
@@ -1524,6 +1567,7 @@ class Controller:
             self.proc = None
             self.live_paused = False
             self.active_since = None
+            self._forget_reader(reading)
             self._sync_media()
             self._start_next()
             return
@@ -1533,6 +1577,8 @@ class Controller:
         self.proc = None
         self.live_paused = False
         self.active_since = None
+        if reading is not None and not reading.reads_on:
+            self._forget_reader(reading)  # a text read on in batches stays until the bridge says it has ended
         self._sync_media()
         self._start_next()
         self._linger(reading)
@@ -1708,6 +1754,7 @@ class Controller:
                     self.current = None
                     self.live_paused = False
                     self.active_since = None
+                    self._forget_reader(reading)
                     self._sync_media()
                     self._start_next()
             return self.status()
@@ -1762,7 +1809,7 @@ class Controller:
         if unless_waiting and self._waits_for_voice() and self._active_reading() is None:
             return self.status()
         kept = {kind for kind in keep if kind in KINDS} if isinstance(keep, list) else set()
-        handed = []
+        handed, ended = [], []
         self.keep_voice_until = 0.0  # the listener asked for quiet: the voice is kept for nothing
         # The heartbeat ends with everything else: the listener asked for quiet, or a new prompt
         # starts a turn of its own. The front end arms it again as its turn goes on.
@@ -1772,6 +1819,7 @@ class Controller:
             self.replay_proc = None
         if self.replay_reading:
             self.replay_reading.status = "interrupted"
+            ended.append(self.replay_reading)
             self.replay_reading = None
         self.replay_paused = False
         live = self.current
@@ -1783,6 +1831,8 @@ class Controller:
                 live.status = "handed" if said else "interrupted"
                 if said:
                     handed.append(live)
+                else:
+                    ended.append(live)
             self.proc = None
             self.current = None
             self.live_paused = False
@@ -1791,10 +1841,13 @@ class Controller:
         for reading in self.queue:
             if reading.kind not in kept:
                 reading.status = "dropped"
+                ended.append(reading)
             elif hand_over:
                 reading.status = "handed"
                 handed.append(reading)
         self.queue[:] = [reading for reading in self.queue if reading.kind in kept and not hand_over]
+        for reading in ended:
+            self._forget_reader(reading)
         self._sync_media()
         if self.queue:
             self._start_next()  # what was kept is said now, after the line that is being said if there is one
@@ -1849,6 +1902,9 @@ class Controller:
             ended = True
             self._stop_proc(self.replay_proc)
             self._finish_replay(skipped=True)  # the run ends here: what waits goes on
+        for reading in list(self.history):
+            if reading.id in wanted and reading.by == "reader":
+                self._forget_reader(reading)  # it leaves the list: it was one-time (see _forget_reader)
         if ended:
             self._sync_media()
             self._start_next()  # the voice is free: what waits goes on
@@ -2009,6 +2065,67 @@ class Controller:
             self.passed.append(reading.id)
         answer.update(queued=len(self.queue), history=len(self.history))
         return answer
+
+    def _text_ids(self, reading):
+        """The ids of the readings of one reader's text: `reading` and the batches linked to it by `continues`.
+
+        The reader bridge hands a text over in batches (`read`, then `appends` that name the batch before
+        in `continues`). They are one text for the keys (see _batches) and one reading for the policy that
+        a reader's reading is one-time: its batches leave the list together when the text ends.
+        """
+        if reading is None:
+            return set()
+        known = {item.id: item for item in self.history if item.by == "reader"}
+        known.setdefault(reading.id, reading)
+        seen, todo = {reading.id}, [reading]
+        while todo:
+            item = todo.pop()
+            earlier = known.get(item.continues)
+            if earlier is not None and earlier.id not in seen:
+                seen.add(earlier.id)
+                todo.append(earlier)
+            for other in known.values():
+                if other.continues == item.id and other.id not in seen:
+                    seen.add(other.id)
+                    todo.append(other)
+        return seen
+
+    def _leave_list(self, reading):
+        """Take one reading of a reader's text out of the list, and remember its fate for the bridge."""
+        index = self.history.index(reading)
+        self.history.remove(reading)
+        if self.cursor > index:
+            self.cursor -= 1
+        elif self.cursor == index and self.cursor >= len(self.history):
+            self.cursor = len(self.history) - 1
+        if self.last_position is not None and self.last_position[0] is reading:
+            self.last_position = None
+        for entry in self.ended:
+            if entry["id"] == reading.id:
+                entry["status"] = reading.status
+                break
+        else:
+            self.ended.append({"id": reading.id, "status": reading.status})
+        if reading.id not in self.passed:
+            self.passed.append(reading.id)
+
+    def _forget_reader(self, reading):
+        """A reader's reading leaves the list when its text ends: Previous, Next and Play find nothing of it.
+
+        Decided by the reading's `by` ("reader"), not by the name of its session. The readings of the
+        text are its batches (see _text_ids): they leave together, and one that still waits is dropped.
+        Their fates are kept for a moment (see ended), for the bridge that follows them.
+        """
+        if reading is None or reading.by != "reader":
+            return
+        ids = self._text_ids(reading)
+        for waiting in list(self.queue):
+            if waiting.id in ids:
+                waiting.status = "dropped"
+                self.queue.remove(waiting)
+        for item in list(self.history):
+            if item.id in ids:
+                self._leave_list(item)
 
     def _keep(self, reading):
         """Add a reading to the history, which keeps the latest MAX_HISTORY."""
@@ -2211,10 +2328,12 @@ class Controller:
             return {"ok": False, "error": VOICE_ELSEWHERE}  # nothing here was touched
         self.cursor = index
         fresh = self.replay_reading is None  # a key pressed during a replay goes on with the same one
+        ended = []
         if self.replay_proc:
             self._stop_proc(self.replay_proc)
         if self.replay_reading is not None:
             self.replay_reading.status = "interrupted"
+            ended.append(self.replay_reading)
         self.replay_proc = None
         self.replay_reading = None
         self.replay_paused = False
@@ -2222,9 +2341,14 @@ class Controller:
         if self.current is not None:
             self._stop_proc(self.proc)  # a paused reading has none, or one held with a signal
             self.current.status = "interrupted"
+            ended.append(self.current)
             self.current = None
             self.proc = None
             self.live_paused = False
+        chain = self._text_ids(reading)
+        for old in ended:
+            if old.by == "reader" and old.id not in chain:
+                self._forget_reader(old)  # another reading took the voice from a reader's text that ended
         was_queued = reading in self.queue
         self._mark_current(reading)
         chunk = max(0, min(len(reading.chunks) - 1, int(chunk or 0)))
@@ -2260,6 +2384,7 @@ class Controller:
             reading.status = "failed"
             self.current = None
             self.active_since = None
+            self._forget_reader(reading)
             self._sync_media()
             self._start_next()  # the voice is free: what waits goes on
             return {"ok": False, "error": "say failed"}
@@ -2304,6 +2429,13 @@ class Controller:
         if yields and more:
             self.cut_pause = True
         self._sync_media()
+        if reading is not None and reading.by == "reader":
+            if failed or yields:
+                self._forget_reader(reading)
+            elif not skipped and not reading.reads_on:
+                following = self.history[self.history.index(reading) + 1] if reading in self.history else None
+                if following is None or following.id not in self._text_ids(reading):
+                    self._forget_reader(reading)
         if not failed and not skipped and not yields and self._continue_after(reading):
             return
         self._start_next()
@@ -2737,13 +2869,17 @@ class Controller:
         With nothing playing and nothing newer in the list, say where things stand (_say_standing).
         """
         if self.replay_reading is not None:
-            index = self._history_index(self.replay_reading)
+            replay = self.replay_reading
+            index = self._history_index(replay)
             if index < len(self.history) - 1:
                 return self._start_replay(index + 1)
             # At the newest reading the run ends, as it does when the list has played to its end,
             # rather than replaying the same reading from the top: what waited plays (decision 19).
             self._stop_proc(self.replay_proc)
+            following = self.queue[0] if self.queue else None
             self._finish_replay(skipped=True)
+            if replay.by == "reader" and not (following is not None and following.id in self._text_ids(replay)):
+                self._forget_reader(replay)
             return self.status()
         reading = self.current
         if reading is None:
@@ -2760,6 +2896,9 @@ class Controller:
         self.live_paused = False
         self.active_since = None
         reading.status = "skipped"
+        following = self.queue[0] if self.queue else None
+        if reading.by == "reader" and not (following is not None and following.id in self._text_ids(reading)):
+            self._forget_reader(reading)
         if self.queue:
             self._start_next()
         else:
@@ -2835,10 +2974,16 @@ class Controller:
         return {batch.id for batch in self._batches(reading)}
 
     def history_list(self):
+        """The list (Previous and Next go through it), and the fates of reader readings that have left it.
+
+        `ended` gives `{"id", "status"}` of the latest readings that left the list when they ended (a
+        reader's reading is one-time), so that the bridge that added one learns how it ended.
+        """
         return {
             "ok": True,
             "history": [reading.brief(i) for i, reading in enumerate(self.history)],
             "cursor": self.cursor,
+            "ended": [dict(entry) for entry in self.ended],
         }
 
     # --- master and status --------------------------------------------
@@ -3047,28 +3192,36 @@ class Controller:
         self.held_by = self.mic.names(keys, self._own_pids)
         state.log("MIC held: %s" % (self.mic.reason(keys) or "a microphone is in use"))
         self._end_playing()
-        for reading in self.queue:
+        dropped = list(self.queue)
+        for reading in dropped:
             reading.status = "dropped"
         self.queue.clear()
+        for reading in dropped:
+            self._forget_reader(reading)
         self._sync_media()
 
     def _end_playing(self):
         """End what plays or is paused: a replay, or the live reading."""
+        ended = []
         if self.replay_proc is not None:
             self._stop_proc(self.replay_proc)
         if self.replay_reading is not None:
             self.replay_reading.status = "interrupted"
+            ended.append(self.replay_reading)
         self.replay_proc = None
         self.replay_reading = None
         self.replay_paused = False
         self._stop_proc(self.proc)  # a paused reading has none, or one held with a signal
         if self.current is not None:
             self.current.status = "interrupted"
+            ended.append(self.current)
             self.current = None
         self.proc = None
         self.live_paused = False
         self.active_since = None
         self.cut_pause = False
+        for reading in ended:
+            self._forget_reader(reading)
 
     def _mic_release(self, why=None):
         """The microphone is free (or the hold ended otherwise): readings are taken again.
@@ -3476,9 +3629,13 @@ class Controller:
                 self._stop_proc(proc)
             except Exception:
                 pass
+        failed = []
         for reading in (self.current, self.replay_reading):
             if reading is not None and reading.status in ("playing", "replaying"):
                 reading.status = "failed"
+                failed.append(reading)
+        for reading in failed:
+            self._forget_reader(reading)
         self.proc = self.current = None
         self.replay_proc = self.replay_reading = None
         self.live_paused = self.replay_paused = False

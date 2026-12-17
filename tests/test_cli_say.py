@@ -111,15 +111,20 @@ class SayCommandTest(cli_support.CliCase):
         self.assertIn("Read in a session of its own.", [entry["title"] for entry in self.history("vc-say")])
         self.assertFalse(os.path.exists(os.path.join(self.home, "control", "s-one.pid")))
 
-    def test_what_say_reads_is_a_final_reply_in_the_list_and_previous_says_it_again(self):
+    def test_what_say_reads_is_one_time_and_leaves_the_list_when_it_ends(self):
         # The Quick Action runs `vc say --now` (see the test of its workflow below), so it reads the same way.
+        # A reading of a reader front end is thrown away when it ends: previous finds nothing, as on an empty list,
+        # and a second say of the same text is a new reading.
         self.use_stub_voice()
         self.assertEqual(self.vc("say", "--now", "First one. Second one.").returncode, 0)
         self.wait_count("Second one.", 1)
-        history = support.request(self.dir, "vc-say", {"cmd": "history"})["history"]
-        self.assertEqual([(entry["kind"], entry["title"]) for entry in history], [("final", "First one.")])
-        support.request(self.dir, "vc-say", {"cmd": "previous"})  # nothing plays: the sentence said last, again
+        self.wait_quiet(session="vc-say")
+        self.assertEqual(support.request(self.dir, "vc-say", {"cmd": "history"})["history"], [])
+        self.assertEqual(support.request(self.dir, "vc-say", {"cmd": "previous"})["error"], "no history")
+        self.assertEqual(self.vc("say", "--now", "First one. Second one.").returncode, 0)
         self.wait_count("Second one.", 2)
+        self.wait_quiet(session="vc-say")
+        self.assertEqual(support.request(self.dir, "vc-say", {"cmd": "history"})["history"], [])
 
     def test_say_now_stops_what_sounds_and_reads_in_its_own_session(self):
         # The Quick Action (`vc say --now`) ends what is being read and reads the selection in the reader's own
@@ -155,6 +160,25 @@ class SayCommandTest(cli_support.CliCase):
         self.let_go()
         log = self.wait_log("Read after the article.")
         self.assertLess(log.index("Article three."), log.index("Read after the article."))
+
+    def test_say_without_now_waits_for_the_voice_and_is_said_after_the_agent_s_readings(self):
+        # Known edge: it used to wait behind that reading in one queue; now it waits for the voice in its own
+        # session. The controller that has the voice says its own queue first (a reply that came after the text),
+        # and the waiting text is said when the voice is free.
+        self.use_stub_voice()
+        self.hold_voice()
+        self.seed("ownership.is_owner('s-one', '/work/alpha')\n"
+                  "from voice_companion import client\n"
+                  "client.enqueue('s-one', 'A reply that is read. It goes on.', 'r1', 'Samantha (English (US))', 204)\n")
+        self.wait_log("A reply that is read.")
+        waits = self.vc("say", "A text for later.")
+        self.assertIn("Waiting for the voice", waits.stdout)
+        self.seed("from voice_companion import client\n"
+                  "client.enqueue('s-one', 'A reply that came later.', 'r2', 'Samantha (English (US))', 204)\n")
+        self.let_go()
+        log = self.wait_log("A text for later.")
+        self.assertLess(log.index("It goes on."), log.index("A reply that came later."))
+        self.assertLess(log.index("A reply that came later."), log.index("A text for later."))
 
     def test_what_say_reads_cuts_an_update_that_plays_after_its_sentence(self):
         # Read as a final reply, it cuts an update after the sentence being said, as a reply does.

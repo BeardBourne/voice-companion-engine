@@ -89,11 +89,11 @@ class EndsTest(BridgeCase):
 
 
 class PlaylistTest(BridgeCase):
-    """The list is a plain playlist: a key that goes back ends the reading that plays, and the list comes back to it."""
+    """The list is a plain playlist of the agent's readings; a reader's reading is one-time and never in it after it ends."""
 
     SLEEP = "1.5"  # long enough for the bridge to look several times while the reply is said again
 
-    def test_a_key_that_goes_back_to_another_reading_replaces_this_one_until_the_list_comes_back_to_it(self):
+    def test_a_key_that_goes_back_to_another_reading_replaces_a_readers_reading_and_it_leaves_the_list(self):
         self.first_reading_of_another_front_end(SESSION, "reply", "A reply that came first.")
         self.assertTrue(support.wait_until(lambda: self.statuses().get("reply") == "played", 10))
         front = self.start()
@@ -102,13 +102,12 @@ class PlaylistTest(BridgeCase):
         self.wait_spoken(TEXTS[0])  # the stand-in writes the text a moment after it starts
         self.control({"cmd": "replay", "index": 0})  # a key goes back to the reply: this reading ends here
         front.expect(stopped("replaced"))
-        # Once the reply is said again, the list goes on to this reading: from its start, followed and ended again.
-        front.expect(spoke(0), spoke(1), FINISHED)
-        self.assertEqual(self.spoken().count(TEXTS[0]), 2)
+        # The reply is said again, and the list goes on no further: the reader's reading left it when it ended.
+        self.assertTrue(support.wait_until(lambda: self.statuses() == {"reply": "played"}, 10), self.statuses())
+        front.quiet(0.8)
+        self.assertEqual(self.spoken(), ["A reply that came first.", TEXTS[0], "A reply that came first."])
 
-    def test_what_it_appends_while_the_list_reads_its_reading_again_follows_the_whole_of_it(self):
-        # A front end adds its next batch as the voice nears the end of the last one. While the list read
-        # the reading again, the batch was new to it, and the sentences left of the reading were never read.
+    def test_a_readers_reading_that_ended_takes_nothing_appended_after_it(self):
         self.first_reading_of_another_front_end(SESSION, "reply", "A reply that came first.")
         self.assertTrue(support.wait_until(lambda: self.statuses().get("reply") == "played", 10))
         front = self.start()
@@ -117,12 +116,12 @@ class PlaylistTest(BridgeCase):
         self.wait_spoken(TEXTS[0])
         self.control({"cmd": "replay", "index": 0})
         front.expect(stopped("replaced"))
-        front.expect(spoke(0))  # the list came back to this reading
         front.send(append(2, 2))
-        front.expect(spoke(1), spoke(2), FINISHED)
-        self.assertEqual(self.spoken(), ["A reply that came first.", TEXTS[0], "A reply that came first.",
-                                         TEXTS[0], TEXTS[1], TEXTS[2]])
-        self.assertEqual(sorted(self.statuses().values()), ["played"] * 3)
+        error = front.get()
+        self.assertEqual((error["event"], error["cmd"], error["batch"]), ("error", "append", 2))
+        self.assertIn("nothing is being read", error["message"])
+        front.quiet(0.8)
+        self.assertNotIn(TEXTS[2], self.spoken())
 
 
 class ReaderSessionTest(BridgeCase):
@@ -147,6 +146,54 @@ class ReaderSessionTest(BridgeCase):
         self.assertTrue(support.wait_until(lambda: self.spoken().count("The newest reply.") == 2, 8),
                         self.spoken())
 
+    def test_a_reader_s_reading_never_appears_in_an_agent_sessions_list(self):
+        self.first_reading_of_another_front_end("s-one", "r1", "A reply before.", owner=True)
+        self.assertTrue(support.wait_until(lambda: self.statuses("s-one").get("r1") == "played", 10))
+        front = self.start()
+        front.send(read(1, 0))
+        front.expect(spoke(0), FINISHED)
+        self.assertEqual(list(self.statuses("s-one")), ["r1"])
+        self.assertEqual([entry["id"] for entry in self.control({"cmd": "history"}, "s-one")["history"]], ["r1"])
+
+    def empty_list(self):
+        """Wait until the controller's list is empty: the end event is written before its readings are ended."""
+        self.assertTrue(support.wait_until(lambda: self.control({"cmd": "history"})["history"] == [], 5),
+                        self.control({"cmd": "history"})["history"])
+        self.assertEqual(self.control({"cmd": "previous"})["error"], "no history")
+
+    def test_a_finished_stopped_or_replaced_reading_leaves_the_list_and_answers_as_an_empty_one(self):
+        front = self.start()
+        # Finished.
+        front.send(read(1, 0))
+        front.expect(spoke(0), FINISHED)
+        self.empty_list()
+        # Stopped by the front end.
+        front.send(read(2, 1))
+        front.expect(spoke(1))
+        self.wait_spoken(TEXTS[1])
+        front.send({"cmd": "stop"})
+        front.expect(stopped("stop"))
+        self.empty_list()
+        # Replaced by a new read; a second read of the same text is a new reading.
+        front.send(read(3, 0, 1))
+        front.expect(spoke(0))
+        self.wait_spoken(TEXTS[0])
+        front.send(read(4, 0, 1))
+        front.expect(stopped("replaced"), spoke(0), spoke(1), FINISHED)
+        self.empty_list()
+        self.assertEqual(self.spoken(), [TEXTS[0], TEXTS[1], TEXTS[0], TEXTS[1]])
+
+    def test_a_reading_stopped_by_a_key_leaves_the_list_and_is_reported_interrupted(self):
+        front = self.start()
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0))
+        self.wait_spoken(TEXTS[0])
+        self.control({"cmd": "interrupt"}, self.holder())  # the listener's Stop
+        front.expect(stopped("interrupted"))
+        front.quiet(0.6)
+        self.empty_list()
+        self.assertEqual(self.spoken(), [TEXTS[0]])
+
 
 class AfterTheEndTest(BridgeCase):
     def test_an_append_after_the_end_is_an_error_and_a_read_right_after_finished_goes_on(self):
@@ -162,14 +209,15 @@ class AfterTheEndTest(BridgeCase):
         self.assertEqual(self.spoken(), [TEXTS[0], TEXTS[2], TEXTS[3]])
         self.assertEqual(front.ends(), 2)
 
-    def test_a_key_that_brings_the_voice_back_into_the_reading_is_followed_and_ends_again(self):
+    def test_a_key_does_not_bring_back_a_reading_that_ended(self):
+        # A reader's reading is one-time: once it has finished it has left the list, and Previous finds nothing.
         front = self.start()
         front.send(read(1, 0, 1))
         front.expect(spoke(0), spoke(1), FINISHED)
-        # With nothing playing, previous goes to the sentence before the last one, as it does anywhere
-        # (one press is always the sentence before), and the reading goes on from there to its end.
+        self.assertTrue(support.wait_until(lambda: self.statuses() == {}, 5), self.statuses())
         self.control({"cmd": "previous", "at": time.time()})
-        front.expect(spoke(0), spoke(1), FINISHED)
+        front.quiet(1.0)
+        self.assertEqual(self.spoken(), [TEXTS[0], TEXTS[1]])
 
     def test_a_stopped_reading_stays_stopped_for_an_append(self):
         front = self.start()
@@ -197,7 +245,7 @@ class EndOfInputTest(BridgeCase):
         self.wait_spoken("A reply that waits.")  # the other front end's reading goes on
         self.assertNotIn(TEXTS[1], self.spoken())
         self.assertEqual(self.control({"cmd": "status"})["current"]["id"], "reply")
-        self.assertEqual(sorted(self.statuses().values()), ["playing", "skipped"])
+        self.assertEqual(sorted(self.statuses().values()), ["playing"])  # the reader's reading left the list
 
     def test_standard_input_closing_ends_its_reading_and_leaves_other_readings_alone(self):
         front = self.reading_with_another_waiting()

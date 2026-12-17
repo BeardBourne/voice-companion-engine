@@ -322,12 +322,17 @@ class Bridge:
         self.write(event)
 
     def _finish(self, kind, reason=None):
-        """Write the end of the reading: `finished`, or `stopped` with a reason."""
+        """Write the end of the reading: `finished`, or `stopped` with a reason.
+
+        Then its readings leave the controller's list: a reading a reader front end starts is one-time
+        and is thrown away when it ends, finished or stopped alike.
+        """
         self.phase = "finished" if kind == "finished" else "stopped"
         self.gone_since = None
         self.last = None
         self.paused = False
         self.write({"event": "finished"} if kind == "finished" else {"event": "stopped", "reason": reason})
+        self._end_readings()
 
     # --- what is read ----------------------------------------------------
     def handle(self, raw):
@@ -693,10 +698,16 @@ class Bridge:
 
     def close(self):
         """End the readings this bridge added, and none that another front end did."""
+        self._end_readings()
+
+    def _end_readings(self):
+        """Tell the controller that this reading is over: it leaves the controller's list, and none of
+        another front end is touched. The session stays, for the sound of the end that may be asked for now."""
         if not self.ids or self.session is None:
             return
+        ids, self.ids = list(self.ids), []
         try:
-            answer = client.command(self.session, "end", readings=list(self.ids))
+            answer = client.command(self.session, "end", readings=ids)
         except (OSError, ValueError):
             return  # no controller, no reading
         if isinstance(answer, dict) and isinstance(answer.get("moves"), int):
@@ -900,7 +911,9 @@ class Bridge:
         history = self._ask({"cmd": "history"})
         if history is None:
             return
-        found = {entry.get("id"): entry.get("status") for entry in history.get("history") or []
+        # A reading that a reader front end starts leaves the list when it ends; its fate is in `ended`.
+        found = {entry.get("id"): entry.get("status")
+                 for entry in list(history.get("ended") or []) + list(history.get("history") or [])
                  if isinstance(entry, dict)}
         # A reading that is not in the history any more is long since read.
         fates = [found.get(identifier, "played") for identifier in self.ids]

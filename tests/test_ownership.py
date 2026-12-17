@@ -5,11 +5,12 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from voices_support import VoicesCase  # noqa: E402
+from voices_support import VoicesCase, wait_until  # noqa: E402
 import support  # noqa: E402
 
 # What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: nothing but the code it hands to a new
@@ -238,6 +239,36 @@ class ReaderKeepsTheVoiceTest(VoicesCase):
             self.quiet(sessions=("vc-say",))
             self.assertEqual(self.owner(), "one")
             self.assertEqual(self.key_session(), pin or "one")  # pinned, else the session they last wrote in
+
+    def test_a_message_in_a_session_ends_the_reader_s_reading_as_the_add_on_s_follow_does(self):
+        # Known edge: follow() reads the session the keys followed, moves the voice to the session the user
+        # wrote in, sets the keys there, and stops what the voice was reading in the sessions it left.
+        self.python("from voice_companion import ownership, state",
+                    "ownership.is_owner('one', '/work/alpha')",
+                    "state.set_current('one')")
+        self.start("vc-say")
+        self.add("vc-say", "r", "A page read aloud. It goes on.", by="reader")
+        self.wait_said("A page read aloud.")
+        self.assertEqual(self.current(), "vc-say")  # where follow finds what the keys followed
+        self.python("from voice_companion import client, ownership, state",
+                    "current = state.current_session()",
+                    "previous = ownership.move('two')",
+                    "state.set_current('two')",
+                    "for other in sorted({previous, current} - {'two', None}):",
+                    "    if client.is_available(other):",
+                    "        client.command(other, 'interrupt')")
+        self.assertTrue(wait_until(lambda: not self.status("vc-say")["playing"], 5))
+        self.assertEqual((self.owner(), self.key_session(), self.current()), ("two", "two", "two"))
+        self.assertEqual(self.request("vc-say", {"cmd": "history"})["history"], [])  # it ended by a stop, and left
+        self.let_go()
+        time.sleep(0.5)
+        self.assertEqual(self.said(), ["A page read aloud."])  # nothing of the page goes on
+
+    def current(self):
+        done = subprocess.run(support.python("from voice_companion import state", "print(state.current_session())"),
+                              env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip() or None
 
     def test_with_no_agent_session_the_voice_is_nobody_s_before_during_and_after(self):
         self.assertEqual((self.owner(), self.key_session()), (None, None))
