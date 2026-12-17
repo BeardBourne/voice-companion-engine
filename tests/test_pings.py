@@ -16,6 +16,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 
@@ -584,6 +585,60 @@ class OthersVoiceTest(PingCase):
         status = self.request({"cmd": "interrupt", "keep": ["prompt"], "hand_over": True})
         self.assertEqual([(line["reading_id"], line.get("sender")) for line in status["handed"]], [("p", "elsewhere")])
         self.assertEqual(status["handed"][0]["voice"], "Test Voice")  # the voice of all: the sender decides there
+
+
+# A stand-in for the player of a short sound: writes the name of the sound it was asked for into VC_SOUND_LOG.
+SOUND_STUB = """#!/bin/sh
+for last; do :; done
+name=$(basename "$last")
+printf '%s\\n' "${name%.*}" >> "$VC_SOUND_LOG"
+"""
+
+
+class DuringAFinalTest(PingCase):
+    """A ping that arrives while a final reply plays in the same controller.
+
+    Nothing sounds at once: it waits in the queue of its own controller, not for the voice of another one.
+    It is said after the reply, in the pause between two readings. A newer arrival takes the place of an
+    older one that waits: a ping of the same session, or another update.
+    """
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.sound_log = os.path.join(folder.name, "sound.log")
+        support.write_executable(os.path.join(folder.name, "sound-stub"), SOUND_STUB)
+        self.EXTRA_ENV = dict(self.EXTRA_ENV, VC_SOUND=os.path.join(folder.name, "sound-stub"),
+                              VC_SOUND_LOG=self.sound_log)
+        super().setUp()
+
+    def heard(self):
+        try:
+            return [line for line in support.read(self.sound_log).split("\n") if line]
+        except OSError:
+            return []
+
+    def test_a_ping_that_waits_behind_a_final_in_the_same_controller_gives_no_arrival_sound(self):
+        self.add("f", "A final reply. It goes on.")
+        wait_for(self.say_log, "A final reply.")
+        self.ping("g", "Alpha replied: done.", sender="alpha")
+        time.sleep(0.4)
+        self.assertEqual(self.heard(), [])  # it waits for its own controller: no sound
+        self.assertEqual(self.request({"cmd": "status"})["queue"], 1)
+        self.quiet()
+        self.assertEqual(self.said(), ["A final reply.", "It goes on.", "Alpha replied: done."])
+        self.assertEqual(self.heard(), [])
+
+    def test_a_newer_arrival_takes_the_place_of_the_one_that_waits(self):
+        self.add("f", "A final reply. It goes on.")
+        wait_for(self.say_log, "A final reply.")
+        self.ping("a1", "Alpha replied: one.", sender="alpha")
+        self.add("u1", "First update.", "update")
+        self.ping("a2", "Alpha replied: two.", sender="alpha")  # takes the place of the ping of alpha
+        self.add("u2", "Second update.", "update")  # takes the place of the update that waited
+        self.quiet()
+        self.assertEqual(self.said(), ["A final reply.", "It goes on.", "Alpha replied: two.", "Second update."])
+        self.assertEqual(self.heard(), [])
 
 
 if __name__ == "__main__":

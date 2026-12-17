@@ -60,12 +60,14 @@ request watches for its call, and the engine knows none of its rules.
   that queues readings, speaks them sentence by sentence and takes pause,
   resume, interrupt, previous and next.
 - `ownership.py` lets one session at a time have the voice, for front-ends that
-  read in sessions. `vc say` joins the queue of the session that has it, and starts
-  that session's controller when none runs: a controller of its own beside it could
-  talk over it. Its own controller (`vc-say`) reads only while nobody has the voice,
-  or while a reading begun there then still plays, is paused or has more waiting and
-  the owner's controller does not run; stopping (`--now`, the speak tool's
-  `stop_speaking`, a `read` of the bridge) ends what plays there too (`say.py`).
+  read in sessions: the one the user last wrote in, or the one pinned with `vc stay`.
+  A reading that a reader front end starts (`vc say`, the Quick Action, the reader
+  bridge) does not join it: it is one-time and sounds in a controller of its own
+  (`vc-say`), whether or not an agent session has the voice. An agent's own reading
+  (the speak tool) keeps the session that has the voice, and starts its controller
+  when none runs. Ownership is not touched by a reader's reading: while it sounds it
+  holds the one voice of the machine, and when it ends the voice is with the session
+  it was with before (`say.py`, `sounding.py`).
 - `sounding.py` is the rule between the controllers: at most one of them has a
   reading sounding, on the whole machine. See "One voice at a time".
 - `keyhelper.py` starts the key helper, the program that catches the media keys and
@@ -91,8 +93,12 @@ vc say "any text, Markdown included"      # from a terminal, a key, another prog
 
 `voice_companion/say.py` is that entry as a function. Another program can call
 `say.read_aloud(text)`, or run the command. What it reads is read as a final reply
-(see "Kinds and priorities"): it is in the list that Previous and Next go through,
-and it cuts an update or a step that plays and drops the ones that wait.
+(see "Kinds and priorities"). A reader front end's reading (`by` "reader", the
+default) is one-time: it plays in the session `vc-say` of its own, cuts an update
+or a step that plays in that controller and drops the ones that wait, and leaves
+the list when it has finished or is stopped, so Previous and Next find nothing of
+it afterwards. An agent's own reading (`by` "agent", the speak tool) plays in the
+session that has the voice and is in its list as a final reply is.
 
 A front-end that carries its own settings, commands or checks passes a
 `cli.Profile` to `cli.main`. Its settings are saved in the same file as the
@@ -121,14 +127,14 @@ line of JSON per request:
 
 | Request | Meaning |
 |---|---|
-| `enqueue` | add a reading of a `kind`: `final`, `update`, `prompt`, `step` or `ping` (see "Kinds and priorities"); `segments` says the same reading in pieces, some of them cues, and a piece of text may carry a `source` and `paragraph` true, which begins a paragraph (see "The reader bridge"); a line may name the session it speaks for in `sender`, and the line of another session is read in the voice of the setting `others_voice` (see "The voice of other sessions"). With `take`, the listener asked for the reading now, and it takes the voice from the controller of another session; `reads_on` says that more of its text may follow (see "One voice at a time"). `by` `reader` says that a reader front end started the reading, and `label` what that front end calls it (see "The state"). The answer says `added`, and for a reading that was not (a step, or any reading while a microphone is in use), `why`; for a reading that waits for the controller that has the voice, it says `voice` `elsewhere` |
+| `enqueue` | add a reading of a `kind`: `final`, `update`, `prompt`, `step` or `ping` (see "Kinds and priorities"); `segments` says the same reading in pieces, some of them cues, and a piece of text may carry a `source` and `paragraph` true, which begins a paragraph (see "The reader bridge"); a line may name the session it speaks for in `sender`, and the line of another session is read in the voice of the setting `others_voice` (see "The voice of other sessions"). With `take`, the listener asked for the reading now, and it takes the voice from the controller of another session; `reads_on` says that more of its text may follow (see "One voice at a time"). `by` `reader` says that a reader front end started the reading, and `label` what that front end calls it (see "The state"); such a reading is one-time and leaves the list when its text ends (see "One voice at a time"). The answer says `added`, and for a reading that was not (a step, or any reading while a microphone is in use), `why`; for a reading that waits for the controller that has the voice, it says `voice` `elsewhere` |
 | `pause`, `resume`, `toggle`, `interrupt` | control what is playing; `resume` and `toggle` are Play, which asks a reader front end that takes the key first, unless `ask` is false: a reader front end sent it itself (see "The reader bridge"); `interrupt` ends everything that plays or waits, except the readings of the kinds its `keep` lists: one of them that waits is said at once, and one that is being said is said to its end (the hush of a new message keeps the prompt lines of other sessions). With `hand_over`, those readings leave the controller instead, listed in the answer's `handed`, for the controller the voice moved to. With `unless_waiting`, a controller in which nothing plays or is paused, and whose readings only wait for the controller that has the voice, is left as it is (see "One voice at a time") |
-| `end` | end the readings named in `readings` and no others: the one that waits is dropped, the one that plays is left as a skip leaves it, and what waits goes on |
+| `end` | end the readings named in `readings` and no others: the one that waits is dropped, the one that plays is left as a skip leaves it, and what waits goes on. A reader's reading among them then leaves the list |
 | `list` | make the list the session's own replies, `readings` oldest first, listed unheard (see "Pings and where things stand"); an older controller answers `unknown command` and keeps its list |
 | `previous`, `next` | a key press: once a sentence, twice quickly a paragraph (see the keys in the README); no press leaves a text a reader front end is reading (see "The reader bridge") |
 | `sentence_back`, `sentence_forward`, `reply_back`, `reply_forward` | the same steps, said outright |
 | `replay`, `back`, `forward` | move through the readings |
-| `status`, `history` | what is playing and what was read; the sentences counted, and the title, are those of the reading, never its cues. `status` also says `where` the voice is, see below, and `voice`: `here` while this controller has the one voice of the machine, `elsewhere` while a reading waits for the controller that has it |
+| `status`, `history` | what is playing and what was read; the sentences counted, and the title, are those of the reading, never its cues. `status` also says `where` the voice is, see below, and `voice`: `here` while this controller has the one voice of the machine, `elsewhere` while a reading waits for the controller that has it. `history` also lists in `ended` the fate of the latest readings that left the list when they ended (`{"id", "status"}`), a reader's reading being one-time: the bridge that added one learns from it how it ended |
 | `ping` | who are you: the session, the protocol, the version and the folder of the copy |
 | `retire` | finish what you are reading, then leave |
 | `shutdown` | leave now |
@@ -142,7 +148,7 @@ A controller lives for hours and keeps the code it started with. Several copies
 of Voice Companion can share one home folder, so a copy cannot assume that what
 answers on a socket speaks its own version.
 
-Every controller answers `ping` and `status` with **protocol 11** today, with its
+Every controller answers `ping` and `status` with **protocol 12** today, with its
 version and with the folder it runs from. The number is in `protocol.py`. It is
 raised when a command, an argument or an answer changes meaning.
 
@@ -381,7 +387,7 @@ Next) and a `cue` get a controller before that.
 
 ```text
 {"cmd":"hello","client":"reader-mac","version":"0.1","keys":["play"]}
-    ->  {"event":"hello","engine":"0.1.0","protocol":11,"commands":[...],"cues":["nothing","end"],
+    ->  {"event":"hello","engine":"0.1.0","protocol":12,"commands":[...],"cues":["nothing","end"],
          "labels":["table","code","diagram","formula"],"paragraphs":true,"rate":204,"speed":1,"rates":[90,400]}
 {"cmd":"read","batch":1,"language":null,"rate":null,"title":"Slack","sentences":[{"id":1,"text":"First."},{"id":2,"text":"Second."}]}
 {"cmd":"append","batch":2,"sentences":[{"id":3,"text":"Third.","paragraph":true},{"id":4,"label":"table"},{"id":5,"text":"After the table."}]}
@@ -446,7 +452,9 @@ Next) and a `cue` get a controller before that.
   does nothing more, and in the first paragraph two presses of Previous go to the start of
   the text. A paragraph step past a batch that still waits skips that batch. A new `read` is
   a text of its own. Only Stop, the end of the text, or another reading that takes the voice
-  end it. A reply keeps every rule of the keys, and so does a text that has ended.
+  end it. A reply keeps every rule of the keys. A text that has ended has left the list:
+  Previous and Next find nothing of it, as on an empty list, and a second `read` of the same
+  text is a new reading.
 - **Steering.** `pause`, `resume` and `toggle` do to the reading going on what the media
   key does, but ask no front end first (see the next item), and `back` and `forward` what
   Previous and Next do once, a sentence at a
@@ -554,22 +562,24 @@ Next) and a `cue` get a controller before that.
   a controller that went away. A reading the listener stopped was `interrupted`
   also when a reply that had waited elsewhere is said next: that one took nobody's
   place.
-- **Other front ends.** The bridge joins the session that has the voice, as `vc say` does.
-  A `read` takes the voice as `vc say --now` does: it interrupts that session, a
-  reading still going in `vc say`'s own controller, and the controller that is
-  sounding, whichever session it belongs to (see "One voice at a time"), so what
-  another front end was reading there is ended and what it had waiting is dropped
-  (the history keeps both). A controller that was not reading, and only waited
-  for the voice, keeps what waits: it is said after the new reading.
-  Everything else the bridge does ends only the readings it added (`end`): `stop`,
-  `quit`, the end of its input and a signal leave the readings of others alone. A
-  `key` is the one command that reaches them: it is the listener's key, and acts on
-  whatever sounds. The
-  bridge's readings are of the kind `final`, as `vc say` is: they are in the list,
-  which is how the bridge learns what became of them, and they cut an update or a
-  step that plays and drop the ones that wait, as a reply does. They go in the order the
-  readings came: a reply that another front end adds while the bridge reads waits for
-  the batch that plays and is read before a batch that is appended after it. A prompt
+- **Other front ends.** The bridge reads in a session of its own (`vc-say`), as `vc say`
+  does: a reading a reader front end starts is one-time. A `read` takes the voice as
+  `vc say --now` does: it interrupts a reading still going in `vc say`'s own controller,
+  and the controller that is sounding, whichever session it belongs to (see "One voice
+  at a time"), so what another front end was reading there is ended and what it had
+  waiting is dropped; an agent's readings stay in the list, and a reader's leave it.
+  A controller that was not reading, and only waited for the voice, keeps what waits:
+  it is said after the new reading. Everything else the bridge does ends only the
+  readings it added (`end`): `stop`, `quit`, the end of its input and a signal leave
+  the readings of others alone, and when the bridge writes `finished` or `stopped` it
+  sends `end` too, so its own readings leave the list. The controller keeps their fate
+  for a moment (`ended` in the answer of `history`), which is how the bridge learns
+  what became of them. A `key` is the one command that reaches them: it is the
+  listener's key, and acts on whatever sounds. The bridge's readings are of the kind
+  `final`, as `vc say` is: they cut an update or a step that plays and drop the ones
+  that wait, as a reply does. They go in the order the readings came: a reply that
+  another front end adds while the bridge reads waits for the voice in the controller
+  of its own session and is read before a batch that is appended after it. A prompt
   line, which needs the user now, is said between two of its batches.
 - **The end.** `quit`, the end of standard input and a signal end the bridge with status 0
   after it has ended its own reading. Status 1 is a failure, written to standard error.
@@ -643,15 +653,17 @@ what it drops. The rules are those of the plan of record ("Priorities and cuttin
   reply.
 - **Updates, prompt lines, steps and pings play live only.** The list, which the
   history, the replays and the previous and next keys go through, holds final
-  replies, and with them what the user asked for: `vc say`, the Quick Action (it runs
-  `vc say --now`) and the reader bridge read as final replies, so Previous and Next
-  go through them too, and they cut and drop what a reply does. An update, a prompt
-  line, a step or a ping is never in it: the keys never come back to one. While one
-  plays, Previous acts from where the voice stopped last, and Next skips it and what
-  waits plays: Next never goes back into the list from one, not even into a reply
-  that was cut off before it (the owner: play what
-  comes, by priority). A replay ends one that plays or that the listener paused, and
-  it is gone (see below).
+  replies. An agent's final replies stay in it, and so does an agent's own reading
+  (`by` "agent", the speak tool). A reading a reader front end starts (`vc say`, the
+  Quick Action, the reader bridge) is read as a final reply too, and cuts and drops
+  what a reply does, but it is one-time: it plays in its own session and is in the
+  list only while its text goes on; when the text ends, finished or stopped, it
+  leaves the list (see "One voice at a time"). An update, a prompt line, a step or a
+  ping is never in it: the keys never come back to one. While one plays, Previous
+  acts from where the voice stopped last, and Next skips it and what waits plays:
+  Next never goes back into the list from one, not even into a reply that was cut
+  off before it (the owner: play what comes, by priority). A replay ends one that
+  plays or that the listener paused, and it is gone (see below).
 - **The list is a plain playlist.** A key that moves to a reading in the list plays
   it from there, and the readings after it follow in order to the end of the list;
   then the voice stops. Nothing remembers where the voice was before (the owner,
@@ -870,10 +882,29 @@ session of its own.
   Next and every other key that starts speech; a `read` of the reader bridge and
   `vc say --now`, whose readings say `take`; the switch. The controller that acts
   for the listener tells the one that has the voice `interrupt`, which ends what
-  plays there and drops what waits, as `vc say --now` always did in the session it
-  joined. It starts when the voice is free. A controller that does not give way
+  plays there and drops what waits, as `vc say --now` always did. It starts when the
+  voice is free. A controller that does not give way
   within a second and a half keeps the voice: what was to start waits, and a
   paused reading stays paused.
+- **A reader's reading is one-time and a session of its own.** `vc say`, the Quick
+  Action and the reader bridge (web pages included) play in the controller `vc-say`,
+  never in the agent's. While one sounds, it is what the listener attends to: the
+  keys act on it (`key_session`), and nothing talks over it. A reply, an update, a
+  prompt line or a ping of the owner's session that comes meanwhile waits in the
+  owner's controller and gives the `arrived` sound once for each reading that comes;
+  it is said when the reading ends, is paused or is stopped, by the rules that hold
+  for what waits for the voice. Ownership (`owner.json`) is not touched: the reader's
+  reading never moved the voice. It marks the session the keys follow current while
+  it sounds, so that whoever stops what the voice was reading (the add-on's `follow`,
+  when the user writes in a session) finds it; when it ends and nothing else plays,
+  is paused or waits in its controller, the pointer goes back to the session with
+  the voice (`ownership.owner`: the pinned one or the one the user last wrote in),
+  or to nobody when there is none. The reading is thrown away when it ends, finished
+  or stopped or replaced by a new `read`: it leaves the list, Previous, Next and Play
+  find nothing of it (as on an empty list), and a second read of the same text is a
+  new reading. Paused is not ended: it stays, and Play takes it up. The controller
+  decides by the reading's `by` ("reader"), not by the name of its session.
+
 - **Nothing slips into a take.** The voice is free for a moment in the middle of a
   take: between the reading that is ended and the one that starts, and for longer
   when the controller that is to read has to be started first. Whoever takes the
@@ -993,7 +1024,10 @@ the object; `vc` alone shows the sentence among its lines.
   was paused last, in whichever controller it is; else the session the keys are
   pinned to (`vc keys --session`), else the session that read last. A paused reading
   lets the voice go, and what is said meanwhile in another controller makes that
-  session the last: the paused reading is still the one Play takes up. The media-key helper
+  session the last: the paused reading is still the one Play takes up. A reader's
+  reading marks its session current only while it sounds: when it ends, its controller
+  puts the pointer back to the session with the voice, the one pinned or the one the
+  user last wrote in, or to nobody when there is none. The media-key helper
   goes by this rule. A key typed as a command (`vc play`, `vc next`) goes by it
   while a reading sounds or is paused; with neither it goes to the session with the
   voice, as it always did. So of several readings that are paused, each in a
@@ -1013,10 +1047,11 @@ speaking, so what plays would be talked over, and what waits, was paused or come
 meanwhile is stale once they have finished.
 
 - **A microphone comes into use:** what plays or is paused ends at once, a replay
-  included, and what waits is dropped. A final reply stays in the history, so the
-  previous key brings it back (what `vc say` read is one); an update, a prompt line,
-  a step or a ping plays live only and is gone. A reading the listener paused ends
-  too: a pause is no shelter, and Play has nothing left to take up.
+  included, and what waits is dropped. An agent's final reply stays in the history, so
+  the previous key brings it back; a reader's reading leaves it, as when it is stopped.
+  An update, a prompt line, a step or a ping plays live only and is gone. A reading
+  the listener paused ends too: a pause is no shelter, and Play has nothing left to
+  take up.
 - **While it is in use,** nothing new is taken: the answer says `added` false and
   `why` `held`. A final reply still goes into the history, unheard (`dropped`),
   and the keys start from it, so Previous or Next, pressed once or twice, reads it

@@ -242,7 +242,7 @@ class TextEndTest(BridgeCase):
         front.expect(spoke(2), FINISHED)
         front.quiet(0.6)
         self.assertEqual(front.ends(), 1)
-        self.assertEqual(list(self.statuses().values()), ["skipped", "played"])
+        self.assertEqual(self.statuses(), {})  # both batches left the list when the text ended
 
 
 class FastVoiceTest(BridgeCase):
@@ -568,11 +568,13 @@ class UnitTest(unittest.TestCase):
         self.assertEqual(self.settled(["skipped", "interrupted"], last=("r1", 7), disabled=True, ticks=(0.0,)),
                          [stopped("off")])
 
-    def test_the_end_of_a_reading_asks_the_controller_for_no_sound(self):
+    def test_the_end_of_a_reading_ends_its_readings_in_the_controller_and_asks_no_sound(self):
         # Only the front end knows that its text has ended: it sends a new read right after `finished` when it goes on.
+        # The bridge never asks for the `end` sound. It does tell the controller that its reading is over, so that
+        # a reader's reading leaves the list.
         with mock.patch.object(bridge.client, "command") as command:
             self.assertEqual(self.settled(["played"]), [FINISHED])
-        command.assert_not_called()
+        command.assert_called_once_with("s", "end", readings=["r0"])
 
     def test_a_reading_that_waits_or_is_heard_over_is_not_over(self):
         for fates in (["queued"], ["playing"], ["replaying"], ["played", "queued"], ["interrupted", "playing"]):

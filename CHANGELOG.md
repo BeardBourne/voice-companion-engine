@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### A reader's reading is a session of its own
+
+- A reading that a reader front end starts (`vc say`, the Quick Action, an app through the bridge, web pages
+  included) plays in the reader's own session, `vc-say`, and no longer in the session that has the voice. It is
+  one-time: when it finishes, is stopped or is replaced by a new `read`, it leaves the list. Previous and Next find
+  nothing of it, as on an empty list, and reading it again is a new reading. A paused reading has not ended: Play
+  takes it up.
+- The fault this ends: a page read aloud sat in the queue of the session that had the voice. A reply of that
+  session waited behind it without a sound, and stopping the page dropped the reply with it, so Previous went to
+  the reply before.
+- Who has the voice is not touched: it is the same session before, during and after the reading. While the reading
+  sounds the keys act on it. When it has ended they are with the session they were with before: the pinned one,
+  else the one last written in, else nobody.
+- A reply, an update, a prompt line or a ping that comes while a reader's reading sounds waits for the voice in its
+  own controller and gives the arrival sound, once. It is said when the reading finishes, is paused or is stopped,
+  and it is in its own session's list. The speak tool's reading keeps the session with the voice, as before.
+- A text has left the list before the bridge writes `finished` or `stopped`, so whoever hears of its end finds
+  nothing of it. Between two batches of a text that reads on, the keys stay with the text.
+- The protocol number is 12, it was 11: the answer of `history` no longer lists a reader's reading that has ended
+  (its fate is in the new `ended`), and `end` takes a reader's reading out of the list. A bridge of number 11 would
+  take a stopped reading for one that was read. A controller of number 11 is asked to retire at the next reading,
+  and an app refuses an older engine and says to update it.
+
 ### Kokoro's voices load again
 
 - No Kokoro voice loaded since voices are added one at a time (83bb0d0): a reading in one fell back to another

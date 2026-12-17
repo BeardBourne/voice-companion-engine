@@ -206,6 +206,83 @@ class ArrivedOffTest(HeardCase):
         self.assertEqual(self.heard(), [])
 
 
+class ArrivedForReadersReadingTest(HeardCase):
+    """A reply of the owner's session, an update or a ping that arrives while a reader's reading sounds waits
+    for the voice in its own controller and gives the arrival sound, once for each reading that comes."""
+
+    def setUp(self):
+        super().setUp()
+        self.start("vc-say")
+
+    def page(self):
+        self.python("from voice_companion import ownership", "ownership.is_owner('one', '/work/alpha')")
+        self.add("vc-say", "r", "The page reads this. It goes on.", by="reader")
+        self.wait_said("The page reads this.")
+
+    def test_a_reply_of_the_owner_s_waits_for_the_reading_sounds_arrived_and_is_said_when_it_ends(self):
+        self.page()
+        answer = self.add("one", "f", "A reply of the owner.")
+        self.assertEqual(answer.get("voice"), "elsewhere")
+        self.wait_said("The page reads this.", "(arrived)")  # the sound, at once, from the owner's controller
+        self.quiet(sessions=("one", "vc-say"))
+        self.assertEqual(self.said(), ["The page reads this.", "(arrived)", "It goes on.", "A reply of the owner."])
+        self.assertEqual(self.heard(), ["arrived"])
+        # It is in its own session's list, where Previous reaches it.
+        self.request("one", {"cmd": "previous"})
+        self.wait_said("The page reads this.", "(arrived)", "It goes on.", "A reply of the owner.",
+                       "A reply of the owner.")
+
+    def said_when(self, way):
+        self.page()
+        answer = self.add("one", "f", "A reply of the owner.")
+        self.assertEqual(answer.get("voice"), "elsewhere")
+        self.wait_said("The page reads this.", "(arrived)")
+        self.request("vc-say", {"cmd": way})
+        self.quiet(sessions=("one", "vc-say"))
+        self.assertEqual(self.said(), ["The page reads this.", "(arrived)", "A reply of the owner."])
+
+    def test_it_is_said_when_the_reading_is_paused(self):
+        self.said_when("pause")
+
+    def test_it_is_said_when_the_reading_is_stopped(self):
+        self.said_when("interrupt")
+
+    def test_each_arrival_that_waits_gives_the_sound_and_a_newer_one_takes_the_place_of_the_older(self):
+        self.page()
+        self.add("one", "g1", "Alpha replied: one.", "ping", sender="alpha")
+        self.assertTrue(wait_until(lambda: self.heard() == ["arrived"], 5), self.heard())
+        time.sleep(0.2)
+        self.add("one", "g2", "Alpha replied: two.", "ping", sender="alpha")  # takes the place of g1: no sound
+        self.add("one", "u1", "A first update.", "update")
+        self.assertTrue(wait_until(lambda: self.heard() == ["arrived", "arrived"], 5), self.heard())
+        time.sleep(0.2)
+        self.add("one", "u2", "A newer update.", "update")  # takes the place of u1: no sound
+        self.quiet(sessions=("one", "vc-say"))
+        self.assertEqual(self.said(), ["The page reads this.", "(arrived)", "(arrived)", "It goes on.",
+                                       "Alpha replied: two.", "A newer update."])
+        self.assertEqual(self.heard(), ["arrived", "arrived"])
+
+
+class ArrivedOwnerControllerStartsTest(HeardCase):
+    """The owner's controller is not running when the reply arrives. The arrival starts it, it finds the
+    voice with the reader's reading in another controller, and it gives the arrival sound."""
+
+    SESSIONS = ("vc-say",)
+
+    def test_a_reply_that_starts_the_owners_controller_waits_and_gives_the_sound(self):
+        self.python("from voice_companion import ownership", "ownership.is_owner('one', '/work/alpha')")
+        self.add("vc-say", "r", "The page reads this. It goes on.", by="reader")
+        self.wait_said("The page reads this.")
+        answer = self.python("from voice_companion import client",
+                             "print(client.enqueue('one', 'A reply of the owner.', 'f', 'Samantha (English (US))', 204)"
+                             ".get('voice'))")
+        self.assertEqual(answer.stdout.strip(), "elsewhere")
+        self.wait_said("The page reads this.", "(arrived)")
+        self.assertTrue(os.path.exists(os.path.join(self.home, "control", "one.pid")))
+        self.quiet(sessions=("vc-say", "one"))
+        self.assertEqual(self.said(), ["The page reads this.", "(arrived)", "It goes on.", "A reply of the owner."])
+
+
 class EndCase(BridgeVoiceCase):
     """The bridge beside other controllers, with the stand-in player."""
 
@@ -253,6 +330,9 @@ class EndTest(EndCase):
         front = self.start()
         front.send(read_batch(1, 0, session="vc-say"))
         front.expect(spoke(0))
+        # The controller says a sentence has begun when it starts the voice; the stand-in voice writes its
+        # line a moment later, and on a slow machine the stand-in sound would write its own line first.
+        self.wait_spoken(TEXTS[0])
         self.other_reading("g", "Alpha replied: done.", kind="ping", session="s-one")
         front.send(append(2, 1))
         front.expect(spoke(1), FINISHED)
@@ -261,16 +341,16 @@ class EndTest(EndCase):
         self.assertEqual(self.spoken(), ["A first reply.", TEXTS[0], "(arrived)", TEXTS[1], "(end)",
                                          "Alpha replied: done."])
 
-    def test_the_voice_brought_back_into_the_reading_is_asked_for_again_at_its_end(self):
+    def test_a_reading_that_ended_is_not_brought_back_and_its_end_is_asked_for_once(self):
         front = self.start()
         front.send(read_batch(1, 0, 1, session="vc-say"))
         front.expect(spoke(0), spoke(1), FINISHED)
         front.send({"cmd": "cue", "name": "end"})
         self.assertTrue(support.wait_until(lambda: self.heard() == ["end"], 5), self.heard())
-        self.control({"cmd": "previous", "at": time.time()})
-        front.expect(spoke(0), spoke(1), FINISHED)
-        front.send({"cmd": "cue", "name": "end"})
-        self.assertTrue(support.wait_until(lambda: self.heard() == ["end", "end"], 5), self.heard())
+        self.control({"cmd": "previous", "at": time.time()})  # it left the list: nothing comes back
+        front.quiet(0.8)
+        self.assertEqual(self.spoken(), [TEXTS[0], TEXTS[1], "(end)"])
+        self.assertEqual(self.heard(), ["end"])
 
     def test_no_sound_over_a_reading_that_has_begun_in_the_same_controller(self):
         # A front end that names no session of its own reads where the replies are read: one of them was
