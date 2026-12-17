@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Kokoro's voices load again
+
+- No Kokoro voice loaded since voices are added one at a time (83bb0d0): a reading in one fell back to another
+  voice, the log said `module 'catalogue' has no attribute 'create'`, and a new Kokoro install failed at the engine's
+  first test, which is the same command. A voice's server runs as a file, so Python put the server's folder first on
+  its path, ahead of the packages a model needs. spaCy, which Kokoro's English needs and which is prepared when the
+  model loads, asked for the package `catalogue` and was given the engine's own `engines/catalogue.py`, the list of
+  voices that can be added.
+- The server and the client of a voice now take their own folder off the path before anything else is imported, so
+  no module of the engine answers to a bare name there, whatever a model's packages are called. Piper was not
+  affected, and loads as before.
+- Two tests keep it so: one runs the server and the client as the engine does, beside a package named `catalogue`,
+  and looks at what Python would find for every module name of their folder; one checks that no module beside a
+  program of the engine is named like one of Python's own.
+
 ### The Mac's voices are listed once, not at every start
 
 - The lists of the Mac's voices (`say -v ?` and AVFoundation's) are kept between starts in

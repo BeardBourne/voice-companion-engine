@@ -6,12 +6,14 @@ no download and make no sound.
 """
 import array
 import hashlib
+import importlib.util
 import io
 import json
 import os
 import shlex
 import subprocess
 import sys
+import sysconfig
 import tarfile
 import tempfile
 import time
@@ -1305,6 +1307,100 @@ class PipePlayerTest(unittest.TestCase):
         pcm = array.array("f", [0.5, -0.5, 1.0]).tobytes()
         self.assertEqual(list(array.array("h", player._int16(pcm))), [16383, -16383, 32767])
         self.assertEqual(player._int16(b""), b"")
+
+
+# Put on a program's path as sitecustomize.py, this tells at the program's end where Python would look for each
+# name of VC_TEST_NAMES, and what its path was: into the file VC_TEST_TELL names.
+TELL = """import atexit
+import importlib.util
+import json
+import os
+import sys
+
+
+def tell():
+    found = {}
+    for name in json.loads(os.environ["VC_TEST_NAMES"]):
+        try:
+            spec = importlib.util.find_spec(name)
+        except (ImportError, ValueError):
+            spec = None
+        found[name] = getattr(spec, "origin", None)
+    with open(os.environ["VC_TEST_TELL"], "w", encoding="utf-8") as handle:
+        json.dump({"found": found, "path": [entry for entry in sys.path if isinstance(entry, str)]}, handle)
+
+
+atexit.register(tell)
+"""
+
+
+def module_names(folder):
+    """The modules of a folder, by the names a bare import would ask for."""
+    return sorted(name[:-3] for name in os.listdir(folder) if name.endswith(".py") and name != "__init__.py")
+
+
+class RunAsFileTest(unittest.TestCase):
+    """The server and the client run as files. Python then puts their folder first on its path, ahead of the packages
+    a model needs, and catalogue.py was taken for the `catalogue` that spaCy asks for, which Kokoro's English needs:
+    no Kokoro voice loaded. So the folder leaves the path, and no module in it answers to its bare name."""
+
+    FOLDER = os.path.dirname(engines.SERVER)
+
+    def told(self, script):
+        """Run a program of the engines' folder as the engine does, beside a package named `catalogue` as a model
+        brings one. Return what Python would have found for each module name of the folder, its path, and the
+        folder of the packages."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        packages = os.path.join(tmp.name, "packages")
+        os.makedirs(os.path.join(packages, "catalogue"))
+        with open(os.path.join(packages, "catalogue", "__init__.py"), "w", encoding="utf-8") as handle:
+            handle.write("def create(*names, **more):\n    return names\n")
+        with open(os.path.join(packages, "sitecustomize.py"), "w", encoding="utf-8") as handle:
+            handle.write(TELL)
+        told = os.path.join(tmp.name, "told.json")
+        env = support.env_for(tmp.name)
+        env.update({"PYTHONPATH": packages, "PYTHONDONTWRITEBYTECODE": "1", "VC_TEST_TELL": told,
+                    "VC_TEST_NAMES": json.dumps(module_names(self.FOLDER))})
+        done = subprocess.run([sys.executable, script, "--help"], capture_output=True, text=True, env=env, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        with open(told, encoding="utf-8") as handle:
+            said = json.load(handle)
+        return said["found"], said["path"], os.path.realpath(packages)
+
+    def test_a_program_run_as_a_file_finds_no_module_in_its_own_folder(self):
+        folder = os.path.realpath(self.FOLDER)
+        self.assertIn("catalogue", module_names(self.FOLDER))  # the name that was taken for spaCy's package
+        for script in (engines.SERVER, engines.CLIENT):
+            with self.subTest(script=os.path.basename(script)):
+                found, path, packages = self.told(script)
+                self.assertNotIn(folder, [os.path.realpath(entry or os.curdir) for entry in path])
+                self.assertIn(ROOT, path)
+                here = {name: origin for name, origin in found.items()
+                        if origin and os.path.realpath(origin).startswith(folder + os.sep)}
+                self.assertEqual(here, {})
+                # A package a model brings is the one that is found.
+                self.assertTrue(os.path.realpath(found["catalogue"] or "").startswith(packages + os.sep),
+                                found["catalogue"])
+
+    def test_no_module_is_named_like_one_of_pythons_own(self):
+        """The programs of the package's own folder run as files too (the controller, `vc`, the key helpers), with
+        nothing but Python's own modules beside them: a module named like one of those would be taken for it."""
+        own = getattr(sys, "stdlib_module_names", frozenset()) | frozenset(sys.builtin_module_names)
+        library = os.path.realpath(sysconfig.get_paths()["stdlib"]) + os.sep
+        taken = []
+        for folder in (os.path.dirname(self.FOLDER), self.FOLDER):
+            for name in module_names(folder):
+                try:
+                    spec = importlib.util.find_spec(name)
+                except (ImportError, ValueError):
+                    spec = None
+                origin = getattr(spec, "origin", None) or ""
+                pythons = origin in ("built-in", "frozen") or (
+                    os.path.realpath(origin).startswith(library) and "-packages" not in origin)
+                if name in own or (origin and pythons):
+                    taken.append(os.path.join(os.path.basename(folder), name + ".py"))
+        self.assertEqual(taken, [])
 
 
 if __name__ == "__main__":
