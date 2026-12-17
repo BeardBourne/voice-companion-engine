@@ -673,7 +673,11 @@ def media_helper_pid():
     except OSError:
         return None
     try:
-        if not platforms.try_lock(handle):
+        try:
+            held = not platforms.try_lock(handle)
+        except OSError:
+            return pid  # the lock cannot be asked: taken for held, as it always was
+        if held:
             return pid  # held: a helper is alive
         platforms.unlock(handle)
         return None  # nobody holds it: the number is left over

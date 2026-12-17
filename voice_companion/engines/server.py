@@ -421,8 +421,17 @@ class _DevicePlayer:
             settings = getattr(module, "WasapiSettings", None)
             if settings is not None:
                 options["extra_settings"] = settings(auto_convert=True)
-        self.stream = module.OutputStream(samplerate=sample_rate, channels=1, dtype="float32",
-                                          blocksize=self.blocksize, **options)
+        try:
+            self.stream = module.OutputStream(samplerate=sample_rate, channels=1, dtype="float32",
+                                              blocksize=self.blocksize, **options)
+        except Exception:
+            if "extra_settings" not in options:
+                raise
+            # The default device is not WASAPI's, and its host API refuses WASAPI's settings: it is
+            # opened as it is. A reading that cannot start is worse than one the system converts.
+            options.pop("extra_settings")
+            self.stream = module.OutputStream(samplerate=sample_rate, channels=1, dtype="float32",
+                                              blocksize=self.blocksize, **options)
         self.stream.start()
         # `ahead`: how long a frame written to a full buffer takes to be heard.
         if self.blocksize:
@@ -1117,12 +1126,7 @@ class Server:
         worked = False
         try:
             conn.settimeout(5.0)
-            data = b""
-            while not data.endswith(b"\n"):
-                chunk = conn.recv(65536)
-                if not chunk:
-                    break
-                data += chunk
+            data = platforms.read_request(conn)
             payload = json.loads(data.decode("utf-8")) if data.strip() else {}
             command = payload.get("cmd") if isinstance(payload, dict) else None
             if not platforms.authorized(payload, self.token):

@@ -818,7 +818,7 @@ class Controller:
         except OSError:
             pass
         if os.path.exists(self.sock_path):
-            if _socket_alive(self.sock_path):
+            if platforms.endpoint_answers(self.sock_path, timeout=0.3):
                 try:
                     platforms.unlock(self.lock_handle)
                     self.lock_handle.close()
@@ -3214,7 +3214,7 @@ class Controller:
         try:
             self.chime_proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL,
                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                               **platforms.child_kwargs())
+                                               **(platforms.child_kwargs() if platforms.IS_WINDOWS else {}))
         except OSError:
             self.chime_proc = None
             return False
@@ -3482,12 +3482,7 @@ class Controller:
             conn.settimeout(0.5)
             response = {"ok": False, "error": "bad request"}
             try:
-                data = b""
-                while not data.endswith(b"\n"):
-                    chunk = conn.recv(65536)
-                    if not chunk:
-                        break
-                    data += chunk
+                data = platforms.read_request(conn)
                 payload = json.loads(data.decode("utf-8")) if data.strip() else {}
                 if not platforms.authorized(payload, self.token):
                     response = {"ok": False, "error": "unauthorized"}  # the token of the endpoint file is asked

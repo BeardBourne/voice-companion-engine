@@ -15,8 +15,10 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -499,6 +501,122 @@ class WindowsConsoleTest(PlatformCase):
         self.assertEqual(quick.returncode, 0, quick.stderr)
         self.assertIn("not on Windows yet", quick.stdout.decode("utf-8"))
         self.run_py("from voice_companion import client\nclient.shutdown_all()")
+
+class EndpointTest(PlatformCase):
+    """The loopback endpoint of Windows, tried on every system: who may ask, who is taken for one of ours,
+    and how much is read of somebody who has not yet shown the token."""
+
+    def loopback(self, behave):
+        """A listener on a loopback port that treats every connection with `behave`. Return its port."""
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.bind(("127.0.0.1", 0))
+        server.listen(4)
+        self.addCleanup(server.close)
+
+        def serve():
+            while True:
+                try:
+                    conn, _address = server.accept()
+                except OSError:
+                    return
+                try:
+                    behave(conn)
+                except (OSError, ValueError):
+                    pass
+                finally:
+                    conn.close()
+
+        threading.Thread(target=serve, daemon=True).start()
+        return server.getsockname()[1]
+
+    def endpoint(self, port, host="127.0.0.1", token="the token"):
+        self.files = getattr(self, "files", 0) + 1
+        path = os.path.join(self.dir, "endpoint-%d.sock" % self.files)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"host": host, "port": port, "token": token}, handle)
+        return path
+
+    def test_the_token_is_compared_whole_and_only_a_string_passes(self):
+        self.assertTrue(platforms.authorized({"cmd": "status"}, None))  # a Unix socket asks for none
+        self.assertTrue(platforms.authorized({"cmd": "status", "token": "abc"}, "abc"))
+        for payload in ({}, {"token": "ab"}, {"token": "abcd"}, {"token": ""}, {"token": None}, {"token": 5},
+                        {"token": ["abc"]}, [], "abc", None):
+            self.assertFalse(platforms.authorized(payload, "abc"), payload)
+
+    def test_a_loopback_endpoint_is_reached_on_this_machine_whatever_host_its_file_names(self):
+        heard = []
+        port = self.loopback(lambda conn: heard.append(conn.recv(100)))
+        path = self.endpoint(port, host="203.0.113.9")  # an address kept for examples: never this machine
+        with mock.patch.object(platforms, "IS_WINDOWS", True):
+            sock, token = platforms.connect(path, timeout=5)
+        try:
+            sock.sendall(b"hello\n")
+            self.assertEqual(token, "the token")
+            self.assertTrue(wait_until(lambda: heard == [b"hello\n"], 5), heard)
+        finally:
+            sock.close()
+
+    def test_a_port_that_is_no_port_is_no_endpoint(self):
+        for port in (0, -1, 65536, "8080", True, None):
+            self.assertIsNone(platforms.read_endpoint(self.endpoint(port)), port)
+        self.assertEqual(platforms.read_endpoint(self.endpoint(8080))["port"], 8080)
+
+    def test_only_one_of_ours_counts_as_listening_on_a_loopback_port(self):
+        # After a controller died its file still names a port, and any program may come to listen there.
+        def ours(conn):
+            asked = json.loads(platforms.read_request(conn).decode("utf-8"))
+            conn.sendall((json.dumps({"ok": asked.get("token") == "the token"}) + "\n").encode("utf-8"))
+
+        def refuses(conn):
+            platforms.read_request(conn)
+            conn.sendall(b'{"ok": false, "error": "unauthorized"}\n')
+
+        def web_server(conn):
+            conn.recv(4096)
+            conn.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+
+        def silent(conn):
+            time.sleep(1.5)
+
+        free = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        free.bind(("127.0.0.1", 0))
+        nobody = free.getsockname()[1]
+        free.close()
+        with mock.patch.object(platforms, "IS_WINDOWS", True):
+            self.assertTrue(platforms.endpoint_answers(self.endpoint(self.loopback(ours))))
+            self.assertTrue(platforms.endpoint_answers(self.endpoint(self.loopback(refuses))))  # ours, another token
+            self.assertFalse(platforms.endpoint_answers(self.endpoint(self.loopback(web_server))))
+            self.assertFalse(platforms.endpoint_answers(self.endpoint(self.loopback(silent))))
+            self.assertFalse(platforms.endpoint_answers(self.endpoint(nobody)))
+            self.assertFalse(platforms.endpoint_answers(os.path.join(self.dir, "no-such-file.sock")))
+
+    def test_a_request_is_not_read_without_end(self):
+        class Endless:
+            def recv(self, size):
+                return b"x" * size
+
+        class Pieces:
+            def __init__(self, *pieces):
+                self.pieces = list(pieces)
+
+            def recv(self, _size):
+                return self.pieces.pop(0) if self.pieces else b""
+
+        with mock.patch.object(platforms, "MAX_REQUEST_BYTES", 200000):
+            with self.assertRaises(ValueError):
+                platforms.read_request(Endless())
+        self.assertEqual(platforms.read_request(Pieces(b'{"cmd":', b'"status"}\n')), b'{"cmd":"status"}\n')
+        self.assertEqual(platforms.read_request(Pieces(b'{"cmd"')), b'{"cmd"')  # the sender stopped early
+
+    @unittest.skipIf(WINDOWS, "on Windows standard input and output are made UTF-8: see WindowsConsoleTest")
+    def test_standard_input_and_output_are_left_as_they_are_off_windows(self):
+        def settings():
+            return [(getattr(getattr(sys, name), "encoding", None), getattr(getattr(sys, name), "errors", None))
+                    for name in ("stdin", "stdout", "stderr")]
+
+        before = settings()
+        platforms.utf8_stdio()
+        self.assertEqual(settings(), before)
 
 
 if __name__ == "__main__":

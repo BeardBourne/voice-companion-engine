@@ -17,6 +17,8 @@ nothing here changes what those do: their tests pass without an edit.
 
 Standard library and ctypes only.
 """
+import hmac
+import json
 import os
 import secrets
 import socket
@@ -250,8 +252,8 @@ def read_endpoint(path):
             record = json.load(handle)
     except (OSError, ValueError):
         return None
-    if (isinstance(record, dict) and isinstance(record.get("port"), int)
-            and isinstance(record.get("token"), str) and record.get("token")):
+    if (isinstance(record, dict) and isinstance(record.get("port"), int) and not isinstance(record.get("port"), bool)
+            and 0 < record["port"] < 65536 and isinstance(record.get("token"), str) and record.get("token")):
         return record
     return None
 
@@ -271,6 +273,12 @@ def bind_endpoint(server, path):
         except OSError:
             pass
         return None
+    exclusive = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+    if exclusive is not None:
+        try:
+            server.setsockopt(socket.SOL_SOCKET, exclusive, 1)  # no other program may bind this port beside us
+        except OSError:
+            pass
     server.bind(("127.0.0.1", 0))
     token = secrets.token_hex(32)
     _write_endpoint(path, {"host": "127.0.0.1", "port": server.getsockname()[1], "token": token})
@@ -294,7 +302,8 @@ def connect(path, timeout=2.0):
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.settimeout(timeout)
     try:
-        sock.connect((record["host"], record["port"]))
+        # Always this machine, whatever host the file names: the token goes to nobody else.
+        sock.connect(("127.0.0.1", record["port"]))
     except OSError:
         sock.close()
         raise
@@ -305,12 +314,62 @@ def authorized(payload, token):
     """True when a request carries the endpoint's token (always true on a Unix socket)."""
     if token is None:
         return True
-    return isinstance(payload, dict) and payload.get("token") == token
+    given = payload.get("token") if isinstance(payload, dict) else None
+    # Compared whole, in the same time whatever is wrong with it: the time tells nothing of the token.
+    return isinstance(given, str) and hmac.compare_digest(given.encode("utf-8"), token.encode("utf-8"))
+
+
+def endpoint_answers(path, timeout=0.3):
+    """True when one of ours listens at the endpoint recorded at `path`.
+
+    A Unix socket that takes a connection is one of ours: its file is in the private state folder.
+    A loopback port is not: once the program that listened there has died, any program may come to
+    listen on the port its file still names, and taking that one for ours would keep a new
+    controller from ever starting. So on Windows the endpoint is asked (`ping`, with its token), and
+    only an answer in our own form counts. One that is refused for its token is ours too.
+    """
+    try:
+        sock, token = connect(path, timeout=timeout)
+    except OSError:
+        return False
+    try:
+        if token is None:
+            return True
+        sock.settimeout(max(timeout, 1.0))
+        sock.sendall((json.dumps({"cmd": "ping", "token": token}) + "\n").encode("utf-8"))
+        answer = json.loads(read_request(sock).decode("utf-8"))
+        return isinstance(answer, dict) and "ok" in answer
+    except (OSError, ValueError):
+        return False
+    finally:
+        sock.close()
+
+
+# The most one request may be. A whole article in one request is far below it.
+MAX_REQUEST_BYTES = 64 * 1024 * 1024
+
+
+def read_request(conn):
+    """One request from a connection: its bytes up to the first newline, or up to where the sender stopped.
+
+    Never more than MAX_REQUEST_BYTES. On Windows any program on the machine can connect to the
+    loopback port before it has shown the token, and it must not be able to fill the memory of the
+    program that listens.
+    """
+    data = b""
+    while not data.endswith(b"\n"):
+        chunk = conn.recv(65536)
+        if not chunk:
+            break
+        data += chunk
+        if len(data) > MAX_REQUEST_BYTES:
+            raise ValueError("request too large")
+    return data
 
 
 # --- replacing a file -------------------------------------------------------------
 
-def replace_file(source, target, attempts=40, pause=0.025):
+def replace_file(source, target, attempts=9, pause=0.025):
     """os.replace, tried again for a moment where the system refuses while another program reads the target.
 
     Windows will not rename a file another process has open (a hook reading the state folder,
@@ -337,13 +396,16 @@ def utf8_stdio():
     A Windows console or pipe has a code page of its own (932 on a Japanese machine, 1252 on
     an English one), and the product's words and texts are Japanese, Chinese and Spanish too.
     """
-    for name in ("stdin", "stdout", "stderr"):
+    if not IS_WINDOWS:
+        return  # macOS and Linux keep what they have
+    # What cannot be read is replaced, and an error message is never lost to its own encoding.
+    for name, errors in (("stdin", "replace"), ("stdout", "strict"), ("stderr", "backslashreplace")):
         stream = getattr(sys, name, None)
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is None:
             continue
         try:
-            reconfigure(encoding="utf-8", errors="replace" if name == "stdin" else "strict")
+            reconfigure(encoding="utf-8", errors=errors)
         except (ValueError, OSError):
             pass
 
