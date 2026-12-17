@@ -264,6 +264,24 @@ class ReaderKeepsTheVoiceTest(VoicesCase):
         time.sleep(0.5)
         self.assertEqual(self.said(), ["A page read aloud."])  # nothing of the page goes on
 
+    def test_the_keys_stay_with_a_text_that_reads_on_until_it_has_left_the_list(self):
+        # Between two batches of a text that reads on, nothing plays or waits for a moment. The text has
+        # not ended: the next batch may be on its way, and a key pressed then is meant for the text.
+        self.python("from voice_companion import ownership, state",
+                    "ownership.is_owner('one', '/work/alpha')",
+                    "state.set_current('one')")
+        self.env["VC_VOICE_KEEP"] = "20"  # the moment the voice is kept for the next batch, long enough to look
+        self.start("vc-say")
+        self.assertTrue(self.add("vc-say", "b1", "A page read aloud.", by="reader", reads_on=True)["added"])
+        self.wait_said("A page read aloud.")
+        self.quiet(sessions=("vc-say",))  # its sentence ends: nothing plays or waits, and the voice is kept
+        self.assertEqual(self.statuses("vc-say"), {"b1": "played"})
+        time.sleep(0.5)  # several looks of the serving loop
+        self.assertEqual((self.current(), self.key_session()), ("vc-say", "vc-say"))
+        self.request("vc-say", {"cmd": "end", "readings": ["b1"]})  # its front end says that the text has ended
+        self.assertTrue(wait_until(lambda: self.current() == "one", 10))
+        self.assertEqual((self.owner(), self.key_session()), ("one", "one"))
+
     def current(self):
         done = subprocess.run(support.python("from voice_companion import state", "print(state.current_session())"),
                               env=self.env, capture_output=True, text=True, timeout=30)

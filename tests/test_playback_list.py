@@ -332,6 +332,35 @@ class ReaderListTest(ControllerCase):
         self.assertTrue(wait_until(lambda: self.idle() and self.ids() == [], 10), self.ended())
         self.assertEqual(self.ended(), [{"id": "r1", "status": "played"}])
 
+    def batch(self, reading_id, text, continues=None):
+        """One batch of a text that reads on, as the reader bridge hands it over."""
+        payload = {"cmd": "enqueue", "text": text, "reading_id": reading_id, "voice": "Test Voice", "rate": 200,
+                   "kind": "final", "by": "reader", "reads_on": True}
+        if continues:
+            payload["continues"] = continues
+        return self.request(payload)
+
+    def test_a_replay_that_gives_way_leaves_the_batch_of_its_text_that_waits(self):
+        # A text in three batches. While the second plays, the listener goes back into the first, and a
+        # ping comes: the replay gives way to it after its sentence. The third batch still waits, so the
+        # text is not over: that batch is read too, and the text leaves the list when its front end ends it.
+        self.sentence_seconds(1)
+        self.assertTrue(self.batch("b1", "Alpha one.")["added"])
+        self.assertTrue(self.batch("b2", "Bravo one. Bravo two.", continues="b1")["added"])
+        self.assertTrue(self.batch("b3", "Charlie one.", continues="b2")["added"])
+        wait_for(self.say_log, "Bravo one.")
+        self.request({"cmd": "previous", "at": time.time()})  # back one sentence: into the first batch
+        self.assertTrue(wait_until(lambda: read(self.say_log).count("Alpha one.") >= 2, 10), read(self.say_log))
+        answer = self.request({"cmd": "enqueue", "text": "Alpha replied: done.", "reading_id": "g",
+                               "voice": "Test Voice", "rate": 200, "kind": "ping", "sender": "alpha"})
+        self.assertTrue(answer["added"], answer)
+        self.sentence_seconds(0.1)
+        wait_for(self.say_log, "Alpha replied: done.")
+        wait_for(self.say_log, "Charlie one.")
+        self.assertTrue(wait_until(self.idle, 10))
+        self.request({"cmd": "end", "readings": ["b1", "b2", "b3"]})
+        self.assertEqual(self.ids(), [])
+
     def test_a_ping_that_waits_in_the_reader_s_session_is_not_thrown_away_with_the_reading(self):
         # Nobody has the voice: a ping for that session waits in the same controller, behind the reading.
         self.assertEqual(self.reader("r1", "A page read aloud. It goes on.")["added"], True)

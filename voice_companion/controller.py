@@ -1282,12 +1282,18 @@ class Controller:
         before, the one pinned (`ownership.owner`, `vc stay`) or the one the user last wrote in,
         and with nobody when there is none. A pointer another session or a message has set since
         is left as it is; a reading of an agent keeps the pointer on its own session, as it always did.
+
+        A text that reads on has not ended while it is in the list: between two batches nothing
+        plays or waits here for a moment, the next batch may be on its way, and a key pressed in
+        that moment is meant for the text. So the pointer stays until the text has left the list.
         """
         if not self.reader_followed:
             return
         if (self.current is not None or self.replay_reading is not None or self.queue
                 or self.live_paused or self.replay_paused):
             return
+        if any(reading.by == "reader" for reading in self.history):
+            return  # its text is still in the list: it has not ended
         self.reader_followed = False
         try:
             if state.current_session() != self.session:
@@ -2434,8 +2440,14 @@ class Controller:
             self.cut_pause = True
         self._sync_media()
         if reading is not None and reading.by == "reader":
-            if failed or yields:
+            if failed:
                 self._forget_reader(reading)
+            elif yields:
+                # Something new came and the replay gave way to it. The text is over, unless a batch
+                # of it still waits: that one is read after what came, and the text ends with it.
+                ids = self._text_ids(reading)
+                if not any(waiting.id in ids for waiting in self.queue):
+                    self._forget_reader(reading)
             elif not skipped and not reading.reads_on:
                 following = self.history[self.history.index(reading) + 1] if reading in self.history else None
                 if following is None or following.id not in self._text_ids(reading):
