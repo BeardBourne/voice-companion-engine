@@ -183,6 +183,18 @@ class ReaderSessionTest(BridgeCase):
         self.empty_list()
         self.assertEqual(self.spoken(), [TEXTS[0], TEXTS[1], TEXTS[0], TEXTS[1]])
 
+    def test_a_ping_that_waits_in_the_reader_s_own_session_is_said_after_the_reading(self):
+        # Nobody has the voice: a ping for that session waits in the reader's controller, behind the reading.
+        front = self.start()
+        front.send(read(1, 0, 1))
+        front.expect(spoke(0))
+        self.wait_spoken(TEXTS[0])
+        answer = self.other_reading("g", "Alpha replied: done.", kind="ping", session=SESSION)
+        self.assertTrue(answer["added"], answer)
+        front.expect(spoke(1), FINISHED)
+        self.wait_spoken("Alpha replied: done.")
+        self.assertEqual(self.spoken(), [TEXTS[0], TEXTS[1], "Alpha replied: done."])
+
     def test_a_reading_stopped_by_a_key_leaves_the_list_and_is_reported_interrupted(self):
         front = self.start()
         front.send(read(1, 0, 1))
