@@ -1252,9 +1252,16 @@ class Controller:
         self._started(reading, index)
         return True
 
-    def _mark_current(self):
+    def _mark_current(self, reading=None):
         """This session reads now, so the media keys act on it. A pointer that cannot be written
-        leaves the keys where they were: the reading goes on all the same, and is never lost."""
+        leaves the keys where they were: the reading goes on all the same, and is never lost.
+
+        A reading a reader front end started (`by` "reader") is one-time and leaves the pointer as it
+        was: while it sounds the keys reach it through the voice it holds (sounding.key_session), and
+        when it ends the keys are back with the session they were with before.
+        """
+        if reading is not None and reading.by == "reader":
+            return
         try:
             state.set_current(self.session)
         except OSError:
@@ -1266,7 +1273,7 @@ class Controller:
             return
         if self.live_paused or state.is_disabled():
             return
-        if self.queue and not self._take_voice(waited=waited):
+        if self.queue and not self._take_voice(waited=waited, reading=self.queue[0]):
             # Another controller has the voice: what is here waits, and the serving loop asks again.
             if not waited:
                 self._sync_media()  # written once, not at every ask
@@ -1279,7 +1286,7 @@ class Controller:
         while self.queue:
             reading = self.queue.pop(0)
             self.live_chunk = 0
-            self._mark_current()
+            self._mark_current(reading)
             lead, self.cut_pause = (CUT_PAUSE_MS if self.cut_pause else 0), False
             if not self._spawn_live_chunk(reading, 0, follows=True, lead=lead):
                 reading.status = "failed"
@@ -1295,7 +1302,7 @@ class Controller:
         self._sync_media()
 
     # --- one voice at a time ---------------------------------------------
-    def _take_voice(self, asked=False, waited=False):
+    def _take_voice(self, asked=False, waited=False, reading=None):
         """Take the one voice of the machine for speech that is about to start. True when this controller has it.
 
         At most one controller has a reading sounding (see sounding.py). When another one has
@@ -1321,7 +1328,7 @@ class Controller:
             self.voice_elsewhere = True
             return False
         self.voice_free_since = None
-        self._mark_current()
+        self._mark_current(reading)
         return True
 
     def _voice_settled(self):
@@ -1682,7 +1689,7 @@ class Controller:
             return self.status()
         if not self._active_paused():
             return self.status()
-        if not self._take_voice(asked=True):
+        if not self._take_voice(asked=True, reading=reading):
             return self.status()  # the controller that has the voice did not give way: it stays paused
         if RESUME_MODE == "restart":
             if self.replay_reading is not None:
@@ -2159,7 +2166,7 @@ class Controller:
             why = "repeat"
         else:
             why = self._why_no_step()
-        if why is None and not self._take_voice():
+        if why is None and not self._take_voice(reading=reading):
             why = "elsewhere"
         if why is None:
             self._drop(DROPS["step"])
@@ -2200,7 +2207,7 @@ class Controller:
         if reading is self.current:
             # This is the live reading. Replaying it beside itself would read it twice: start it again.
             return self._restart_live(chunk)
-        if not self._take_voice(asked=True):
+        if not self._take_voice(asked=True, reading=reading):
             return {"ok": False, "error": VOICE_ELSEWHERE}  # nothing here was touched
         self.cursor = index
         fresh = self.replay_reading is None  # a key pressed during a replay goes on with the same one
@@ -2219,7 +2226,7 @@ class Controller:
             self.proc = None
             self.live_paused = False
         was_queued = reading in self.queue
-        self._mark_current()
+        self._mark_current(reading)
         chunk = max(0, min(len(reading.chunks) - 1, int(chunk or 0)))
         if fresh:
             self.replay_began = time.time()  # before the voice starts: a stream is fed by what is new to it
@@ -2242,7 +2249,7 @@ class Controller:
     def _restart_live(self, chunk=0):
         """Read the live reading again from a sentence. There is no replay beside it (see _start_replay)."""
         reading = self.current
-        if not self._take_voice(asked=True):
+        if not self._take_voice(asked=True, reading=reading):
             return {"ok": False, "error": VOICE_ELSEWHERE}  # it was paused, and it stays paused
         if self.proc:
             self._stop_proc(self.proc)

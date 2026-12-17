@@ -8,6 +8,9 @@ import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from voices_support import VoicesCase  # noqa: E402
+import support  # noqa: E402
 
 # What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: nothing but the code it hands to a new
 # Python, whose imports count.
@@ -199,6 +202,51 @@ class CurrentTest(unittest.TestCase):
         self.assertEqual(failures, [0, 0])
         with open(os.path.join(env["VC_HOME"], "current"), encoding="utf-8") as handle:
             self.assertIn(handle.read(), ("alpha", "beta"))
+
+
+class ReaderKeepsTheVoiceTest(VoicesCase):
+    """A reading that a reader front end starts never moves the voice. It is one-time and sounds in a session
+    of its own; the owner and the keys are exactly as they were before it, during it and after it."""
+
+    SESSIONS = ("one",)
+
+    def owner(self):
+        done = subprocess.run(support.python("from voice_companion import ownership", "print(ownership.owner())"),
+                              env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return None if done.stdout.strip() in ("", "None") else done.stdout.strip()
+
+    def key_session(self):
+        done = subprocess.run(support.python("from voice_companion import sounding", "print(sounding.key_session())"),
+                              env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return None if done.stdout.strip() in ("", "None") else done.stdout.strip()
+
+    def test_owner_and_keys_are_as_they_were_pinned_or_not(self):
+        self.python("from voice_companion import ownership, state",
+                    "ownership.is_owner('one', '/work/alpha')",
+                    "state.set_current('one')")  # as the add-on's follow does when the user writes in the session
+        self.assertEqual((self.owner(), self.key_session()), ("one", "one"))
+        self.start("vc-say")
+        texts = ["Page one.", "Page two.", "Page three."]
+        for number, pin in enumerate((None, "one", "two")):
+            self.python("from voice_companion import state", "state.set_keys_pin(%r)" % pin)
+            self.assertTrue(self.add("vc-say", "r%d" % number, texts[number], by="reader")["added"])
+            self.wait_said(*texts[:number + 1])
+            self.assertEqual(self.owner(), "one")
+            self.assertEqual(self.key_session(), "vc-say")  # while it sounds, the keys reach it
+            self.quiet(sessions=("vc-say",))
+            self.assertEqual(self.owner(), "one")
+            self.assertEqual(self.key_session(), pin or "one")  # pinned, else the session they last wrote in
+
+    def test_with_no_agent_session_the_voice_is_nobody_s_before_during_and_after(self):
+        self.assertEqual((self.owner(), self.key_session()), (None, None))
+        self.start("vc-say")
+        self.add("vc-say", "r", "A page read aloud.", by="reader")
+        self.wait_said("A page read aloud.")
+        self.assertEqual((self.owner(), self.key_session()), (None, "vc-say"))
+        self.quiet(sessions=("vc-say",))
+        self.assertEqual((self.owner(), self.key_session()), (None, None))
 
 
 if __name__ == "__main__":
