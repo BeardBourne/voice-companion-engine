@@ -128,7 +128,8 @@ sentence handed over does nothing: the voice reads on. Two quick presses move by
 never out of it either: when no later paragraph is known the second press of Next does nothing more,
 and in the first paragraph two quick presses of Previous go to the start of the text. Only Stop, the
 end of the text, or another reading that takes the voice end it. An agent's reply keeps every rule of
-the keys, and so does a text that has ended: Previous then goes back into it, and Next on past it.
+the keys. A text that has ended has left the list: Previous and Next find nothing of it, as on an
+empty list, and a second `read` of the same text is a new reading.
 
 A `read`, with the `append`s that follow it, ends with exactly one `finished` or `stopped`.
 A new `read` while one is going on ends it: the old one gets `stopped` with the reason
@@ -137,14 +138,18 @@ batch to its end, the text is `finished`, whatever a key skipped or left inside 
 it is `stopped` when it was left before its end, also after a key took the voice back into it
 once its last batch had been read, and when a batch of it failed.
 
-The bridge adds its sentences to a playback controller, the way `vc say` does: it joins the
-session that has the voice, and a `read` takes the voice as `vc say --now` does. Each sentence
+The bridge adds its sentences to a playback controller of its own session (`vc-say`), the way
+`vc say` does: a reading a reader front end starts plays in a session of its own and is one-time.
+A `read` takes the voice as `vc say --now` does, from whichever controller has it. Each sentence
 goes through the rules (`prepare`) and is handed over as a segment of its own, with its id as
 the `source`. The bridge learns where the voice is by asking the controller about six times a
 second. The controller keeps its latest chunk starts, so a voice faster than the looks loses no
-sentence, and `sentence` is written only when the sentence changes. The bridge ends only the
-readings it added, never those of another front end, and starts no controller before the first
-`read` (a hello that names `keys` starts the key helper, which is no controller and makes no sound).
+sentence, and `sentence` is written only when the sentence changes. When the reading ends, finished
+or stopped, the bridge sends `end` for the readings it added, and they leave the controller's list;
+the controller keeps their fate for a moment (`ended` in the answer of `history`) for the bridge to
+learn how it ended. The bridge ends only the readings it added, never those of another front end,
+and starts no controller before the first `read` (a hello that names `keys` starts the key helper,
+which is no controller and makes no sound).
 A `key` and a `cue` are the two exceptions, and both are the listener's own doing: a key
 acts on whatever sounds, as the key on the keyboard does, and Play, Next and the sound for nothing
 get a controller when none runs.

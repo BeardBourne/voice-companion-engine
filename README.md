@@ -181,8 +181,9 @@ To give it a key, open System Settings, Keyboard, Keyboard Shortcuts, Services,
 then Text, and set a key for "Read with Voice Companion". Voice Companion never
 sets it for you. `vc setup quick-action --remove` takes the Quick Action away.
 
-The Quick Action runs `vc say --now`, so what it reads is in the list of readings
-too, and Previous and Next work in it.
+The Quick Action runs `vc say --now`. What it reads sounds in a session of its
+own, one-time: Previous and Next work in it while it is read, and it is gone from
+the list when it ends.
 
 The Mac app that reads what you select, and marks the sentence being spoken, is a
 repository of its own, and it is not public yet. On a Mac, `vc setup reader` fetches it into `reader-app` in the
@@ -206,15 +207,16 @@ vc say --clipboard --now
 ```
 
 `vc say` reads whatever you give it with the same rules and voices. `--now`
-stops what is being read first. When a session of another program has the voice,
-`vc say` joins its queue, even while that session reads nothing, so two readings
-never talk over each other. While nobody has the voice, `vc say` reads in a queue
-of its own; if a session takes the voice while that reading goes on, the next
-`vc say` waits behind it, and `--now` stops it as well. What it reads is a
-final reply to the engine, so it goes into the list of readings and Previous and
-Next work in it. While a microphone is in use nothing is read: `vc say` keeps the
-text in the list, says "Kept in the list, where Previous reaches it", and
-succeeds.
+stops what is being read first. A reading of `vc say`, of the Quick Action or of
+a reader app is one-time and sounds in a session of its own: it never joins an
+agent session's queue, so two readings never talk over each other. While it
+sounds, a reply or a ping of an agent session waits for it in that session's own
+controller, with the little arrival sound, and is read when the reading ends or is
+paused. What `vc say` reads is in the list of readings while it goes on, so
+Previous and Next work in it; it leaves the list when it has ended, finished or
+stopped, and to hear it again you run it again. While a microphone is in use
+nothing is read: `vc say` keeps the text in the list, says "Kept in the list,
+where Previous reaches it", and succeeds.
 
 ## What you hear
 
@@ -292,8 +294,10 @@ While a reader app reads a text, no press leaves it: Previous at its first
 sentence says that sentence again, Next at its last does nothing, and two quick
 presses move by its paragraphs, from the first one to the start of the text.
 
-Readings are a list: the final replies of a coding agent, and what `vc say` and
-the Quick Action read. The list is a plain playlist: the reading you go to plays,
+Readings are a list: the final replies of a coding agent, and what an agent reads
+through the speak tool. What `vc say`, the Quick Action and a reader app read
+sounds in a session of its own and is one-time: it is in the list while it goes
+on, and leaves it when it ends. The list is a plain playlist: the reading you go to plays,
 and the later ones follow by themselves, in order, to the end of the list.
 Nothing remembers what was playing when you pressed the key: it stops there, and
 if it is in the list it is read from its start when the list comes to it. What
@@ -334,8 +338,8 @@ tools run again. Like the speak tool, it is called only when asked.
 that marks the sentence being spoken. It reads one JSON object per line on standard input
 (`hello`, `read`, `append`, `stop`, `quit`) and writes one per line on standard output
 (`sentence`, `paused`, `resumed`, `finished`, `stopped`, `error`). It uses your voice and
-your settings, joins what is already being read like `vc say`, and ends only its own
-reading when it leaves. For a program that shows and steers everything that sounds, it
+your settings, reads in a session of its own like `vc say` (one-time: what it read
+leaves the list when the reading ends), and ends only its own reading when it leaves. For a program that shows and steers everything that sounds, it
 also takes `key` (what a media key does, on whatever is sounding), `cue` (the sound that
 says there is nothing to read, or that its text has ended) and `state` (what the voice is doing now, and every change
 of it). A front end that answers Play in its `hello` gets the key helper started then, so

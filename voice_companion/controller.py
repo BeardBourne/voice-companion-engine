@@ -517,7 +517,9 @@ def _turn_over(beat):
 
 # What a reading is (the plan of record):
 #   final   a final reply. A reading the user asked for (vc say, the Quick Action, the reader
-#           bridge) is read as one: it is in the list, and it cuts and drops what a reply does.
+#           bridge) is read as one: it cuts and drops what a reply does. One a reader front end
+#           starts (`by` "reader") plays in its own session and is one-time: it is in the list
+#           while its text goes on, and leaves it when that ends (see _forget_reader).
 #   update  what the agent writes between its tool calls
 #   prompt  the prompt line: something waits for the user, said at once and in full
 #   step    what the agent is doing now ("Reading.", "Running the tests"): said the moment
@@ -543,8 +545,8 @@ DROPS = {"final": ("update", "step"), "update": ("update", "step"), "prompt": ("
          "ping": ("step",), "step": ("step",)}
 # Kinds that play live only: they are not kept in the history, and the keys never come back to them.
 # The list holds final replies, and with them what the user asked for (vc say, the Quick Action, the
-# reader bridge), which is read as one. Updates, prompt lines and steps play live (the plan, "Keys"),
-# and so does a ping.
+# reader bridge), which is read as one; a reader front end's reading leaves it when its text ends.
+# Updates, prompt lines and steps play live (the plan, "Keys"), and so does a ping.
 LIVE_ONLY = ("update", "prompt", "step", "ping")
 # Pings that wait are said one by one up to this many; the rest merge into one line of the word list.
 MAX_PINGS = 3
@@ -1945,7 +1947,9 @@ class Controller:
         `by` "reader" says that a reader front end started the reading (the bridge, `vc say`),
         and `label` what that front end calls what it reads, such as the name of the app the
         text is in. They are kept with the reading for the state every front end shows (see
-        _media and sounding.now). Any other reading is an agent's.
+        _media and sounding.now), and they decide that the reading is one-time: it leaves the
+        list when its text ends, by `end` or by its end fate (see _forget_reader). Any other
+        reading is an agent's.
         """
         if state.is_disabled():
             return {"ok": False, "error": "disabled", "added": False}
