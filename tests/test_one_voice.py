@@ -502,7 +502,7 @@ class SayNowTest(unittest.TestCase):
         for target, name, value in (
                 (sounding, "TAKING", os.path.join(self.tmp.name, "home", "voice.taking")),
                 (say, "stop", lambda *a, **k: self.seen.append(("stop", sounding.take_under_way()))),
-                (say, "target_session", lambda: "vc-say"),
+                (say, "target_session", lambda *by: "vc-say"),
                 (say.state, "is_disabled", lambda: False),
                 (say.state, "load_config", state.default_config),
                 (say.client, "enqueue", self.enqueue),

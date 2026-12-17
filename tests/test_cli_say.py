@@ -81,7 +81,9 @@ class SayCommandTest(cli_support.CliCase):
         self.assertNotIn("on screen", log)
         self.assertFalse(os.path.exists(os.path.join(self.home, "hints.json")))
 
-    def test_say_uses_the_playback_of_the_session_that_has_the_voice(self):
+    def test_say_now_reads_in_a_session_of_its_own_and_leaves_the_agents_list_alone(self):
+        # A reading a reader front end starts is one-time and has a session of its own: what plays in the
+        # session with the voice is ended, and that session's list holds nothing of the reading.
         self.use_stub_voice()
         self.env["VC_SAY_SLEEP"] = "3"  # long enough to still be reading
         self.seed("ownership.is_owner('s-one', '/work/alpha')\n"
@@ -93,42 +95,46 @@ class SayCommandTest(cli_support.CliCase):
         self.wait_log("Read this instead.")
         history = self.history("s-one")
         self.assertEqual([entry["status"] for entry in history][:1], ["interrupted"])
-        self.assertIn("Read this instead.", [entry["title"] for entry in history])
-        # No second controller was started beside the owner's.
-        self.assertFalse(os.path.exists(os.path.join(self.home, "control", "vc-say.pid")))
+        self.assertNotIn("Read this instead.", [entry["title"] for entry in history])
+        # The reading has a controller of its own, apart from the agent session's.
+        self.assertTrue(os.path.exists(os.path.join(self.home, "control", "vc-say.pid")))
+        self.assertIn("Read this instead.", [entry["title"] for entry in self.history("vc-say")])
 
-    def test_say_starts_the_controller_of_the_session_that_has_the_voice_when_none_runs(self):
-        # Its controller left after an idle hour. `vc say` read in a controller of its own, and the next ping
-        # or reply of that session started the owner's controller beside it: two voices at once.
+    def test_say_reads_in_its_own_session_without_starting_the_agents_controller(self):
+        # An agent session has the voice, and its controller left after an idle hour. `vc say` reads in its
+        # own session and starts nothing there: the next ping or reply of that session starts its own.
         self.use_stub_voice()
+        self.env["VC_SAY_SLEEP"] = "3"
         self.seed("ownership.is_owner('s-one', '/work/alpha')\n")
-        self.assertEqual(self.vc("say", "Read in the list of the owner.").returncode, 0)
-        self.wait_log("Read in the list of the owner.")
-        self.assertEqual([entry["title"] for entry in self.history("s-one")], ["Read in the list of the owner."])
-        self.assertFalse(os.path.exists(os.path.join(self.home, "control", "vc-say.pid")))
+        self.assertEqual(self.vc("say", "Read in a session of its own.").returncode, 0)
+        self.wait_log("Read in a session of its own.")
+        self.assertIn("Read in a session of its own.", [entry["title"] for entry in self.history("vc-say")])
+        self.assertFalse(os.path.exists(os.path.join(self.home, "control", "s-one.pid")))
 
-    def test_what_say_reads_is_a_final_reply_in_the_list_and_previous_says_it_again(self):
+    def test_what_say_reads_is_one_time_and_leaves_the_list_when_it_ends(self):
         # The Quick Action runs `vc say --now` (see the test of its workflow below), so it reads the same way.
+        # A reading of a reader front end is thrown away when it ends: previous finds nothing, as on an empty list,
+        # and a second say of the same text is a new reading.
         self.use_stub_voice()
         self.assertEqual(self.vc("say", "--now", "First one. Second one.").returncode, 0)
         self.wait_count("Second one.", 1)
-        history = support.request(self.dir, "vc-say", {"cmd": "history"})["history"]
-        self.assertEqual([(entry["kind"], entry["title"]) for entry in history], [("final", "First one.")])
-        support.request(self.dir, "vc-say", {"cmd": "previous"})  # nothing plays: the sentence said last, again
+        self.wait_quiet(session="vc-say")
+        self.assertEqual(support.request(self.dir, "vc-say", {"cmd": "history"})["history"], [])
+        self.assertEqual(support.request(self.dir, "vc-say", {"cmd": "previous"})["error"], "no history")
+        self.assertEqual(self.vc("say", "--now", "First one. Second one.").returncode, 0)
         self.wait_count("Second one.", 2)
+        self.wait_quiet(session="vc-say")
+        self.assertEqual(support.request(self.dir, "vc-say", {"cmd": "history"})["history"], [])
 
-    def test_say_now_stops_a_reading_left_in_its_own_session_and_reads_in_the_session_that_took_the_voice(self):
-        # The Quick Action (`vc say --now`) stopped only the session that has the voice, where nothing played,
-        # and started that session's controller beside the article: two voices at once.
+    def test_say_now_stops_what_sounds_and_reads_in_its_own_session(self):
+        # The Quick Action (`vc say --now`) ends what is being read and reads the selection in the reader's own
+        # session. An agent session that claimed the voice meanwhile is not disturbed, and starts no controller.
         self.article_left_in_its_own_session()
         self.assertEqual(self.vc("say", "--now", "New selection here.").returncode, 0)
-        status = support.request(self.dir, "vc-say", {"cmd": "status"})
-        self.assertEqual((status["current"], status["queue"]), (None, 0))
-        self.assertEqual([entry["status"] for entry in self.history("vc-say")], ["interrupted"])
-        self.assertEqual([entry["title"] for entry in self.history("s-one")], ["New selection here."])
         self.wait_log("New selection here.")
+        self.assertFalse(os.path.exists(os.path.join(self.home, "control", "s-one.pid")))
         self.let_go()
-        self.wait_quiet(session="s-one")
+        self.wait_quiet(session="vc-say")
         self.assertNotIn("Article two.", self.wait_log("New selection here."))
 
     def test_stop_speaking_stops_a_reading_left_in_its_own_session_too(self):
@@ -140,7 +146,8 @@ class SayCommandTest(cli_support.CliCase):
             "print(mcp_server.call_tool('stop_speaking', {})['content'][0]['text'])" % ROOT)],
             capture_output=True, text=True, env=self.env, timeout=20)
         self.assertEqual(done.stdout.strip(), "Stopped.", done.stderr)
-        self.assertEqual([entry["status"] for entry in self.history("vc-say")], ["interrupted"])
+        status = support.request(self.dir, "vc-say", {"cmd": "status"})
+        self.assertEqual((status["playing"], status["paused"], status["current"]), (False, False, None))
         self.assertFalse(os.path.exists(os.path.join(self.home, "control", "s-one.pid")))  # nothing started there
 
     def test_say_waits_behind_a_reading_left_in_its_own_session_instead_of_reading_beside_it(self):
@@ -153,6 +160,25 @@ class SayCommandTest(cli_support.CliCase):
         self.let_go()
         log = self.wait_log("Read after the article.")
         self.assertLess(log.index("Article three."), log.index("Read after the article."))
+
+    def test_say_without_now_waits_for_the_voice_and_is_said_after_the_agent_s_readings(self):
+        # Known edge: it used to wait behind that reading in one queue; now it waits for the voice in its own
+        # session. The controller that has the voice says its own queue first (a reply that came after the text),
+        # and the waiting text is said when the voice is free.
+        self.use_stub_voice()
+        self.hold_voice()
+        self.seed("ownership.is_owner('s-one', '/work/alpha')\n"
+                  "from voice_companion import client\n"
+                  "client.enqueue('s-one', 'A reply that is read. It goes on.', 'r1', 'Samantha (English (US))', 204)\n")
+        self.wait_log("A reply that is read.")
+        waits = self.vc("say", "A text for later.")
+        self.assertIn("Waiting for the voice", waits.stdout)
+        self.seed("from voice_companion import client\n"
+                  "client.enqueue('s-one', 'A reply that came later.', 'r2', 'Samantha (English (US))', 204)\n")
+        self.let_go()
+        log = self.wait_log("A text for later.")
+        self.assertLess(log.index("It goes on."), log.index("A reply that came later."))
+        self.assertLess(log.index("A reply that came later."), log.index("A text for later."))
 
     def test_what_say_reads_cuts_an_update_that_plays_after_its_sentence(self):
         # Read as a final reply, it cuts an update after the sentence being said, as a reply does.
@@ -227,20 +253,43 @@ class SayTest(unittest.TestCase):
                 mock.patch.object(say.voices, "label", return_value="Voice"):
             return say.read_aloud("Hello there."), sent
 
-    def test_the_session_that_has_the_voice_reads_it_whether_or_not_its_controller_runs(self):
-        # client.enqueue starts that controller. One of `vc say`'s own beside it would talk over it, since a
-        # ping or a reply of that session starts the owner's controller too. Only while nobody has the voice
-        # does `vc say` read in a session of its own.
+    def test_a_reader_reading_plays_in_its_own_session_and_an_agents_reading_where_the_voice_is(self):
+        # A reading a reader front end starts (`by` "reader": `vc say`, the Quick Action, the bridge) always has
+        # a session of its own. An agent's own reading (the speak tool, `by` "agent") keeps the session that has
+        # the voice, whether or not its controller runs (`client.enqueue` starts it).
         from voice_companion import say
         with mock.patch.object(say.ownership, "owner", return_value="s-one"), \
                 mock.patch.object(say.client, "is_available", return_value=False):
-            self.assertEqual(say.target_session(), "s-one")
+            self.assertEqual(say.target_session(), say.SESSION)
+            self.assertEqual(say.target_session("reader"), say.SESSION)
+            self.assertEqual(say.target_session("agent"), "s-one")
         with mock.patch.object(say.ownership, "owner", return_value=None), \
                 mock.patch.object(say.client, "is_available", return_value=False):
             self.assertEqual(say.target_session(), say.SESSION)
+            self.assertEqual(say.target_session("agent"), say.SESSION)
 
-    def test_a_reading_still_going_in_its_own_session_keeps_the_text_there_while_the_owner_has_no_controller(self):
-        # A reading begun there while nobody had the voice. Starting the owner's controller would read beside it.
+    def test_read_aloud_chooses_the_session_by_who_started_the_reading(self):
+        from voice_companion import say
+        sent = []
+
+        def enqueue(session, *args, **kwargs):
+            sent.append((session, kwargs.get("by")))
+            return {"ok": True, "added": True}
+
+        with mock.patch.object(say.state, "is_disabled", return_value=False), \
+                mock.patch.object(say.state, "load_config", return_value={}), \
+                mock.patch.object(say.ownership, "owner", return_value="s-one"), \
+                mock.patch.object(say.client, "is_available", return_value=True), \
+                mock.patch.object(say.client, "enqueue", side_effect=enqueue), \
+                mock.patch.object(say.voices, "resolve_voice", return_value="Voice"), \
+                mock.patch.object(say.voices, "label", return_value="Voice"):
+            self.assertTrue(say.read_aloud("Hello there.")[0])
+            self.assertTrue(say.read_aloud("Hello there.", by="agent")[0])
+        self.assertEqual(sent, [(say.SESSION, "reader"), ("s-one", "agent")])
+
+    def test_an_agents_reading_still_going_in_its_own_session_keeps_the_text_there_while_the_owner_has_no_controller(self):
+        # An agent's reading begun in SESSION while nobody had the voice. Starting the owner's controller would
+        # read beside it. A reader's reading does not go there at all.
         from voice_companion import say
         for status, where in (({"ok": True, "current": {"id": "a"}, "queue": 0}, say.SESSION),  # plays or is paused
                               ({"ok": True, "current": None, "queue": 1}, say.SESSION),  # waits
@@ -248,11 +297,12 @@ class SayTest(unittest.TestCase):
             with mock.patch.object(say.ownership, "owner", return_value="s-one"), \
                     mock.patch.object(say.client, "is_available", side_effect=lambda name: name == say.SESSION), \
                     mock.patch.object(say.client, "command", return_value=status):
-                self.assertEqual(say.target_session(), where, status)
+                self.assertEqual(say.target_session("agent"), where, status)
+                self.assertEqual(say.target_session(), say.SESSION)
         with mock.patch.object(say.ownership, "owner", return_value="s-one"), \
                 mock.patch.object(say.client, "is_available", return_value=True), \
                 mock.patch.object(say.client, "command", return_value={"ok": True, "current": {"id": "a"}}) as command:
-            self.assertEqual(say.target_session(), "s-one")  # the owner's controller runs: it reads, as ever
+            self.assertEqual(say.target_session("agent"), "s-one")  # the owner's controller runs: it reads, as ever
         command.assert_not_called()
 
     def test_stop_ends_what_plays_in_its_own_session_as_well_as_in_the_session_that_has_the_voice(self):
@@ -286,7 +336,7 @@ class SayTest(unittest.TestCase):
         with mock.patch.object(say.state, "is_disabled", return_value=False), \
                 mock.patch.object(say.state, "load_config", return_value={}), \
                 mock.patch.object(say, "stop", side_effect=lambda *args: order.append("stop")), \
-                mock.patch.object(say, "target_session", side_effect=lambda: order.append("choose") or "s"), \
+                mock.patch.object(say, "target_session", side_effect=lambda *by: order.append("choose") or "s"), \
                 mock.patch.object(say.client, "enqueue", return_value={"ok": True, "added": True}) as enqueue, \
                 mock.patch.object(say.voices, "resolve_voice", return_value="Voice"), \
                 mock.patch.object(say.voices, "label", return_value="Voice"):

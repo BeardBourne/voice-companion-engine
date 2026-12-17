@@ -223,5 +223,12 @@ class BridgeCase(unittest.TestCase):
     def statuses(self, session=SESSION):
         return {entry["id"]: entry["status"] for entry in self.control({"cmd": "history"}, session)["history"]}
 
+    def holder(self):
+        """The key of the session whose controller has the voice now, or None (sounding.holder)."""
+        done = subprocess.run(support.python("from voice_companion import sounding", "print(sounding.holder() or '')"),
+                              env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip() or None
+
     def wait_spoken(self, text, timeout=8.0):
         self.assertTrue(support.wait_until(lambda: text in self.spoken(), timeout), "%r was not spoken: %s" % (text, self.spoken()))

@@ -327,11 +327,13 @@ class FocusTest(BridgeCase):
         command = read(1, 0, 1)
         command["session"] = "vc-say"
         front.send(command)
-        front.expect(spoke(0), spoke(1), FINISHED)
+        front.expect(spoke(0))
+        self.assertEqual(self.control({"cmd": "status"}, "vc-say")["current"]["id"][:7], "bridge-")  # where it reads
+        front.expect(spoke(1), FINISHED)
         self.assertFalse([t for t in self.spoken() if "VC focused" in t or "フォーカス" in t],
                          "the takeover was announced: %s" % self.spoken())
         history = support.request(self.dir, "vc-say", {"cmd": "history"})
-        self.assertTrue(any(entry.get("status") == "played" for entry in history["history"]))
+        self.assertEqual(history["history"], [])  # it played, and left the list: a reader's reading is one-time
 
 
 class StopTest(BridgeCase):
@@ -347,8 +349,7 @@ class StopTest(BridgeCase):
         self.wait_spoken("A reply that waits.")  # it goes on at once
         self.assertEqual(self.control({"cmd": "status"})["current"]["id"], "reply")
         self.assertNotIn(TEXTS[1], self.spoken())
-        statuses = self.statuses()
-        self.assertEqual(sorted(statuses.values()), ["playing", "skipped"])
+        self.assertEqual(sorted(self.statuses().values()), ["playing"])  # the reader's reading left the list
         # A second stop has nothing to end, and so says nothing: every read has one end.
         front.send({"cmd": "stop"})
         front.quiet(0.6)
@@ -380,7 +381,7 @@ class StopTest(BridgeCase):
         front.expect(stopped("stop"), timeout=2.0)
         self.wait_spoken("A reply that waits.")
         self.assertNotIn(TEXTS[1], self.spoken())  # the batch that was appended did not start, and never will
-        self.assertEqual(sorted(self.statuses().values()), ["dropped", "playing", "skipped"])
+        self.assertEqual(sorted(self.statuses().values()), ["playing"])  # the reader's readings left the list
 
     def test_a_read_takes_the_voice_from_another_front_end_as_vc_say_now_does(self):
         self.first_reading_of_another_front_end(SESSION, "busy", "Somebody else is speaking.")
@@ -391,7 +392,8 @@ class StopTest(BridgeCase):
 
 
 class OwnerTest(BridgeCase):
-    """A session that has the voice, such as a coding agent's, is where the bridge reads."""
+    """A session that has the voice, such as a coding agent's, is not where the bridge reads: a reader's
+    reading plays in its own session, and the reply of the agent's session waits in its own."""
 
     # A reply with "interminably" in it lasts until it is cut off; any other text takes VC_SAY_SLEEP seconds.
     STUB = ("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$VC_SAY_LOG\"\ntext=$(cat)\nprintf '%s\\n' \"$text\" >> \"$VC_SAY_LOG\"\n"
@@ -401,28 +403,28 @@ class OwnerTest(BridgeCase):
         super().setUp()
         support.write_executable(os.path.join(self.dir, "say-stub"), self.STUB)
 
-    def test_it_joins_the_session_that_has_the_voice_and_a_reply_of_that_session_comes_in_its_turn(self):
+    def test_the_bridge_reads_in_its_own_session_and_a_reply_of_the_agent_s_waits_its_turn(self):
         self.first_reading_of_another_front_end("s-one", "r1", "A reply that is being read interminably.", owner=True)
         front = self.start()
         front.send(read(1, 0, 1))
         front.expect(spoke(0))
-        # The bridge read in the controller of that session, taking the voice as `vc say --now` does.
-        self.assertFalse(os.path.exists(os.path.join(self.home, "control", SESSION + ".pid")))
-        self.assertEqual(self.control({"cmd": "status"}, "s-one")["where"]["reading"][:7], "bridge-")
+        # The bridge reads in a controller of its own, taking the voice as `vc say --now` does.
+        self.assertTrue(os.path.exists(os.path.join(self.home, "control", SESSION + ".pid")))
+        self.assertIsNone(self.control({"cmd": "status"}, "s-one")["where"])
         self.assertEqual(self.statuses("s-one")["r1"], "interrupted")
-        # The agent's next reply is a final reading, and so is what the bridge reads: they go in the order
-        # they came. The reply waits behind the reading that plays, and what the bridge appends after it
-        # waits behind the reply.
+        # The agent's next reply waits for the voice in the controller of its own session. The rest of the
+        # text the bridge hands over goes on in the bridge's session first, and the reply is said after it.
         self.other_reading("r2", "The next reply of the agent.", session="s-one")
         front.send(append(2, 2))
         front.expect(spoke(1), spoke(2), FINISHED)
-        self.assertEqual(self.spoken()[-4:], [TEXTS[0], TEXTS[1], "The next reply of the agent.", TEXTS[2]])
+        self.wait_spoken("The next reply of the agent.")
+        self.assertEqual(self.spoken()[-4:], [TEXTS[0], TEXTS[1], TEXTS[2], "The next reply of the agent."])
         front.quiet(0.8)
 
-    def test_a_reading_left_in_a_controller_of_its_own_is_stopped_when_a_session_has_taken_the_voice(self):
+    def test_the_bridge_ends_the_reading_that_sounds_and_starts_no_controller_of_the_session_that_took_the_voice(self):
         # While nobody had the voice, `vc say` read in a controller of its own. A session that starts takes a free
-        # voice without stopping anything, and the bridge then stopped only that session and read beside the
-        # reading left in the other one: two voices at once.
+        # voice without stopping anything. The bridge's own `read` ends what sounds, wherever it sounds, and
+        # reads in its own session: it starts no controller of the session that has the voice.
         self.first_reading_of_another_front_end(SESSION, "v1", "An article that is read interminably.")
         done = subprocess.run(support.python("from voice_companion import ownership",
                                              "ownership.is_owner('s-one', '/work/alpha')"),
@@ -431,9 +433,9 @@ class OwnerTest(BridgeCase):
         front = self.start()
         front.send(read(1, 0))
         front.expect(spoke(0), FINISHED)
-        self.assertEqual(self.statuses()["v1"], "interrupted")
-        self.assertEqual(self.control({"cmd": "status"})["current"], None)
-        self.assertEqual([reading_id[:7] for reading_id in self.statuses("s-one")], ["bridge-"])  # where the voice is
+        self.assertEqual(self.spoken(), ["An article that is read interminably.", TEXTS[0]])
+        self.assertFalse(os.path.exists(os.path.join(self.home, "control", "s-one.pid")))
+        self.assertTrue(os.path.exists(os.path.join(self.home, "control", SESSION + ".pid")))
 
 
 if __name__ == "__main__":

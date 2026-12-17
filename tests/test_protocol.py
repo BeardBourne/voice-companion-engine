@@ -291,17 +291,22 @@ class ControlSocketTest(OtherCopyCase):
         self.assertIn("Another version of Voice Companion is reading", done.stdout)
         self.assertEqual(set(self.received()), {"ping"})
 
-    def test_say_reports_that_nothing_was_sent_while_the_other_copy_is_still_reading(self):
+    def test_say_reads_in_its_own_session_and_an_agents_reading_reports_the_other_copy(self):
+        # A reader's reading no longer goes to the session with the voice, so a controller of another version
+        # there is not asked to leave. An agent's own reading (the speak tool) still goes there, and reports it.
         self.start_other(number=99, delay=30)
         out = json.loads(self.run_py(
             "import json\n"
             "from voice_companion import client, ownership, say\n"
             "ownership.is_owner('s1')\n"
             "client.PATIENCE = 0.6\n"
-            "print(json.dumps(say.read_aloud('Hello from the reader.')))"
+            "reader = say.read_aloud('Hello from the reader.')\n"
+            "agent = say.read_aloud('An agent speaks.', by='agent')\n"
+            "print(json.dumps([reader, agent]))"
         ))
-        self.assertFalse(out[0])
-        self.assertIn("Could not start playback: another version", out[1])
+        self.assertTrue(out[0][0], out)
+        self.assertFalse(out[1][0])
+        self.assertIn("Could not start playback: another version", out[1][1])
         self.assertEqual(set(self.received()), {"ping", "retire"})
 
     def test_say_now_ends_a_controller_of_another_version_and_reads(self):

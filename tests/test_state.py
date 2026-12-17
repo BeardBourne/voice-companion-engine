@@ -394,7 +394,7 @@ class LiveTest(VoicesCase):
         self.wait_said("The app reads this.", "The app reads this.")
         self.vc("pause")
         self.assertEqual(self.vc("stop").stdout.strip(), "Stopped. What comes next will play.")
-        self.assertEqual(self.statuses("two"), {"r": "interrupted"})
+        self.assertEqual(self.statuses("two"), {})  # stopped, and gone from the list: a reader's reading is one-time
         self.assertEqual(self.vc("state").stdout, "Ready.\n")
 
 
