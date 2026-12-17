@@ -152,7 +152,12 @@ def kept_path():
 def _stamp():
     """(a digest of the places where macOS keeps its voices, the time the newest of them changed): a voice added or
     removed changes the digest. Looking takes a few milliseconds; asking takes most of a second."""
-    digest = hashlib.sha1(os.uname().version.encode("utf-8"))
+    try:
+        seed = os.uname().version
+    except AttributeError:  # Windows has no os.uname (and no system voices of this kind)
+        import platform
+        seed = platform.platform()
+    digest = hashlib.sha1(seed.encode("utf-8"))
     newest = 0.0
 
     def look(path, depth):

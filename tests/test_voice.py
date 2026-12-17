@@ -419,7 +419,8 @@ class KeptListsTest(unittest.TestCase):
         self.assertEqual(first[2], "default-en")
         with open(self.kept, encoding="utf-8") as handle:
             self.assertEqual({part["stamp"] for part in json.load(handle).values()}, {"digest-1"})
-        self.assertEqual(oct(os.stat(self.kept).st_mode & 0o777), "0o600")
+        if sys.platform != "win32":  # Windows has no mode bits; the state folder's ACL keeps the file private
+            self.assertEqual(oct(os.stat(self.kept).st_mode & 0o777), "0o600")
 
     def test_a_voice_downloaded_or_removed_is_asked_for_by_the_next_process(self):
         self.start()
