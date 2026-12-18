@@ -310,6 +310,8 @@ def _nt_process(pid, name):
 
 
 def python(*code_lines):
-    """The command that runs a few lines of Python against this checkout."""
-    prelude = "import sys; sys.path.insert(0, %r)\n" % ROOT
+    """The command that runs a few lines of Python against this checkout. Its output is UTF-8, as a test
+    reads it: on Windows a pipe is given the console code page unless the child asks for UTF-8."""
+    prelude = ("import sys; sys.path.insert(0, %r)\n"
+               "sys.stdout.reconfigure(encoding='utf-8'); sys.stderr.reconfigure(encoding='utf-8')\n" % ROOT)
     return [sys.executable, "-c", prelude + "\n".join(code_lines)]

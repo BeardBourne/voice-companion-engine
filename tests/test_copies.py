@@ -60,8 +60,8 @@ class HomeCase(unittest.TestCase):
             # On Windows a copy's `vc` is bin/vc.cmd: a launcher that starts its own Python script.
             support.write_executable(os.path.join(folder, "bin", "vc-copy.py"),
                                      "import os, sys\n"
-                                     "print('|'.join([%r, os.environ.get('VC_LAUNCH_ROOT', ''), ' '.join(sys.argv[1:])]))\n"
-                                     % name)
+                                     "line = '|'.join([%r, os.environ.get('VC_LAUNCH_ROOT', ''), ' '.join(sys.argv[1:])])\n"
+                                     "os.write(1, (line + '\\n').encode('utf-8'))\n" % name)
             support.write_executable(os.path.join(folder, "bin", "vc.cmd"),
                                      '@echo off\n"%s" "%%~dp0vc-copy.py" %%*\n' % sys.executable)
             return folder
@@ -469,7 +469,8 @@ class MediaWrapperTest(HomeCase):
     def test_a_helper_of_a_copy_that_no_longer_answers_is_stopped_by_the_controller(self):
         plugin = os.path.join(self.dir, "plugin")
         os.makedirs(os.path.join(plugin, "bin"))
-        support.write_executable(os.path.join(plugin, "bin", "vc"), "#!/bin/sh\n")
+        support.write_executable(os.path.join(plugin, "bin", "vc.cmd" if sys.platform == "win32" else "vc"),
+                                 "@echo off\n" if sys.platform == "win32" else "#!/bin/sh\n")
         out = self.py(
             "import os, time\n"
             "from unittest import mock\n"

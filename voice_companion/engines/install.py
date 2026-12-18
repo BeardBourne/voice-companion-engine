@@ -296,10 +296,12 @@ def _extract(archive, folder):
             for member in members:
                 if not (member.issym() or member.islnk()):
                     continue
-                link = os.path.join(root, _inside(member.name))
+                name = _inside(member.name)
+                link = os.path.join(root, name)
                 os.makedirs(os.path.dirname(link), exist_ok=True)
                 if member.issym():
-                    target = os.path.join(os.path.dirname(link), _inside(member.linkname))
+                    # A symbolic link's target is read from the folder the link lies in.
+                    target = os.path.join(root, _inside(os.path.join(os.path.dirname(name), member.linkname)))
                 else:
                     target = os.path.join(root, _inside(member.linkname))
                 _make_link(target, link, member.issym())

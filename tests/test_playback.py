@@ -665,7 +665,7 @@ log, gate = sys.argv[1], sys.argv[2]
 for number, line in enumerate(sys.stdin, 1):
     print("began", flush=True)
     with open(log, "a", encoding="utf-8") as handle:
-        handle.write(json.loads(line).get("text", "") + "\\n")
+        handle.write("%d " % os.getpid() + json.loads(line).get("text", "") + "\\n")
     held = time.time()
     while not any(os.path.exists(os.path.join(gate, name)) for name in (str(number), "open")):
         if time.time() - held > 30:
@@ -817,6 +817,7 @@ class StreamEndTest(unittest.TestCase):
                 run_until(lambda: controller.stream_done == 0)
                 self.assertEqual((controller.replay_chunk, controller.where()["chunk"]), (1, 1))
                 self.assertTrue(controller.pause()["paused"])
+                self.assertIsNotNone(spawned[0].poll(), (spawned[0].pid, spawned[0].poll(), controller.replay_proc))
                 self.assertTrue(controller.resume()["playing"])  # the sentence it was in, again
                 let_end("open")
                 run_until(lambda: controller.replay_reading is None)
@@ -825,7 +826,8 @@ class StreamEndTest(unittest.TestCase):
                 if proc.stdout is not None:
                     proc.stdout.close()
             spoken = read(log)
-            self.assertEqual([spoken.count(word) for word in ("One.", "Two.", "Three.")], [1, 2, 1], spoken)
+            self.assertEqual([spoken.count(word) for word in ("One.", "Two.", "Three.")], [1, 2, 1],
+                             "%s spawned=%r" % (spoken, [(proc.pid, proc.returncode) for proc in spawned]))
             self.assertEqual(len(spawned), 2)  # one stream for the replay, one more after the pause
             self.assertEqual(reading.status, "played")
 
