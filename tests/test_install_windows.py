@@ -168,6 +168,47 @@ def listing(folder):
     return sorted(found)
 
 
+def git_for_windows():
+    """Git for Windows' shells and folder: a plugin hook has `sh` from here on Windows.
+
+    Returns (sh.exe, bash.exe, Git's folder), with either shell None when Git for Windows is not installed.
+    `usr\\bin\\sh.exe` is the `sh` a hook script runs `vc-python` with (uname says MSYS_NT); `bin\\bash.exe`
+    is Git Bash itself (uname says MINGW64_NT), so a test can reach both branches of the launcher's case.
+    """
+    roots = []
+    program_files = os.environ.get("ProgramFiles")
+    if program_files:
+        roots.append(os.path.join(program_files, "Git"))
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        roots.append(os.path.join(local, "Programs", "Git"))
+    git = shutil.which("git")
+    if git:
+        cmd = os.path.dirname(os.path.abspath(git))
+        roots.extend([os.path.dirname(cmd), os.path.dirname(os.path.dirname(cmd))])
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        sh = next((os.path.join(root, *parts) for parts in (("usr", "bin", "sh.exe"), ("bin", "sh.exe"))
+                   if os.path.isfile(os.path.join(root, *parts))), None)
+        bash = next((os.path.join(root, *parts) for parts in (("bin", "bash.exe"), ("usr", "bin", "bash.exe"))
+                     if os.path.isfile(os.path.join(root, *parts))), None)
+        if sh or bash:
+            return sh, bash, root
+    return None, None, None
+
+
+def windows_spelling(path):
+    """A path written the way a Windows program gives VC_HOME: C:/Users/..."""
+    return os.path.abspath(path).replace("\\", "/")
+
+
+def msys_spelling(path):
+    """The same path written the way Git Bash writes it: /c/Users/..."""
+    drive, rest = os.path.splitdrive(os.path.abspath(path))
+    return "/" + drive[0].lower() + rest.replace("\\", "/") if drive else os.path.abspath(path).replace("\\", "/")
+
+
 class PinsTest(unittest.TestCase):
     """The real installer pins the same runtime the engines do, and carries no test-only switch."""
 
@@ -633,6 +674,210 @@ class LauncherChoiceTest(InstallCase):
         self.assertEqual(doctor.returncode, 0, doctor.stdout + doctor.stderr)
         self.assertIn(os.path.normcase(os.path.join(self.home, "python", "python.exe")),
                       os.path.normcase(doctor.stdout))
+
+
+@unittest.skipUnless(WINDOWS, "Git Bash and Windows python.exe are Windows's")
+class GitBashLauncherTest(InstallCase):
+    """bin/vc-python in Git Bash chooses the interpreter as bin\\vc-python.cmd does, and starts python.exe directly.
+
+    Claude Code runs a plugin's hooks in Git Bash on Windows. The POSIX launcher used to end at the Store's
+    alias there; its MINGW*/MSYS* branch now takes the private venv, then %VC_HOME%\\python\\python.exe, then a
+    Python on PATH that is not the Store's alias, then a py -3 that works. It runs the Windows python.exe itself,
+    so no second cmd.exe reads the arguments, and VC_HOME may be written C:/... or /c/.... No Python is on PATH
+    in these tests unless one puts it there.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.sh, cls.bash, cls.git_root = git_for_windows()
+        if not (cls.sh or cls.bash):
+            raise unittest.SkipTest("Git Bash (Git for Windows) is not installed on this PC")
+        cls.sh = cls.sh or cls.bash
+        # One real venv for the tests that run a python.exe: a venv's Scripts\python.exe is a real Windows
+        # python.exe, and copied to <home>\python\python.exe with pyvenv.cfg beside the home it is a real
+        # bundled interpreter too (no link or privilege is needed, and no Python is on PATH for these tests).
+        import venv
+        cls.shared = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.shared.cleanup)
+        cls.venv_home = os.path.join(os.path.realpath(cls.shared.name), "venv home")
+        venv.EnvBuilder(with_pip=False, symlinks=False).create(os.path.join(cls.venv_home, "venv"))
+        cls.venv_python = os.path.join(cls.venv_home, "venv", "Scripts", "python.exe")
+        if not os.path.isfile(cls.venv_python):
+            raise unittest.SkipTest("the test interpreter could not make a venv with Scripts\\python.exe")
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(self.home)
+
+    def shells(self):
+        """Git's sh (uname says MSYS_NT) and Git Bash (MINGW64_NT), each once when they are both here."""
+        seen = []
+        for shell in (self.sh, self.bash):
+            if shell and os.path.normcase(shell) not in [os.path.normcase(item) for item in seen]:
+                seen.append(shell)
+        return seen
+
+    def git_path(self, *folders):
+        """A PATH for Git's sh: the test's folders first, then Git's own and the system's; never a Python."""
+        given = list(folders) + [os.path.join(self.git_root, "usr", "bin"), os.path.join(self.git_root, "bin")]
+        given += self.path_without_python().split(os.pathsep)
+        return os.pathsep.join(folder for folder in given if folder and os.path.isdir(folder))
+
+    def git_env(self, path=None, **more):
+        """The environment of a new Git Bash process, with its own HOME; PATH has no Python unless given one."""
+        env = self.command_env(PATH=path or self.git_path(), **more)
+        env["HOME"] = os.path.join(self.dir, "git-home")
+        os.makedirs(env["HOME"], exist_ok=True)
+        return env
+
+    def run_vc_python(self, *args, env, shell=None, given=None, timeout=120):
+        return subprocess.run([shell or self.sh, os.path.join(ROOT, "bin", "vc-python"), *args], env=env,
+                              capture_output=True, encoding="utf-8", errors="replace", text=True,
+                              timeout=timeout, input=given)
+
+    def printing_launcher(self):
+        """A copy of bin/vc-python that prints the interpreter it would start instead of starting it."""
+        text = read(os.path.join(ROOT, "bin", "vc-python"))
+        self.assertIn('exec "$PY" "$@"', text)
+        copy = os.path.join(self.dir, "vc-python-print")
+        with open(copy, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text.replace('exec "$PY" $PYARGS "$@"', 'echo "$PY" $PYARGS; exit 0')
+                             .replace('exec "$PY" "$@"', 'echo "$PY"; exit 0'))
+        return copy
+
+    def chosen(self, vc_home, *folders):
+        """What bin/vc-python would start in each Git shell here, for a VC_HOME in the spelling given."""
+        env = self.git_env(path=self.git_path(*folders), VC_HOME=vc_home)
+        copy = self.printing_launcher()
+        answers = []
+        for shell in self.shells():
+            done = subprocess.run([shell, copy, "ignored"], env=env, capture_output=True, encoding="utf-8",
+                                  errors="replace", text=True, timeout=60)
+            answers.append((shell, done))
+        return answers
+
+    def as_windows(self, shell, printed):
+        """The Windows path a Git shell printed: /tmp/... there is the Windows temp folder, /c/... another spelling."""
+        done = subprocess.run([shell, "-c", 'cygpath -w "$1"', "sh", printed], env=self.git_env(), capture_output=True,
+                              encoding="utf-8", errors="replace", text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return os.path.normcase(os.path.normpath(done.stdout.strip()))
+
+    def alias_dir(self):
+        """A folder named like the Store's alias folder, holding a python.exe and py.exe that are not Pythons."""
+        alias_dir = os.path.join(self.dir, "WindowsApps")
+        os.makedirs(alias_dir, exist_ok=True)
+        where = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "where.exe")
+        for name in ("python.exe", "py.exe"):
+            shutil.copy2(where, os.path.join(alias_dir, name))
+        return alias_dir
+
+    def report(self, *args, env):
+        """Run a script through the real launcher in each Git shell; say which python.exe ran it and its arguments."""
+        script = os.path.join(self.dir, "report.py")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write("import json, sys\n"
+                         "print(json.dumps({'exe': sys.executable, 'prefix': sys.prefix, 'args': sys.argv[1:]}))\n")
+        reports = []
+        for shell in self.shells():
+            done = self.run_vc_python(script, *args, env=env, shell=shell)
+            self.assertEqual(done.returncode, 0, "%s: %r %r" % (shell, done.stdout, done.stderr))
+            self.assertEqual(done.stderr, "", shell)
+            reports.append((shell, json.loads(done.stdout)))
+        return reports
+
+    def test_the_private_venv_is_chosen_before_the_bundled_python(self):
+        venv_python = os.path.join(self.home, "venv", "Scripts", "python.exe")
+        bundled = os.path.join(self.home, "python", "python.exe")
+        for path in (venv_python, bundled):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("a stand-in: the printing launcher does not start it\n")
+        for shell, done in self.chosen(windows_spelling(self.home)):
+            self.assertEqual((done.returncode, done.stderr), (0, ""), shell)
+            self.assertEqual(self.as_windows(shell, done.stdout.strip()), os.path.normcase(os.path.normpath(venv_python)), shell)
+        os.unlink(venv_python)
+        for shell, done in self.chosen(windows_spelling(self.home)):
+            self.assertEqual((done.returncode, done.stderr), (0, ""), shell)
+            self.assertEqual(self.as_windows(shell, done.stdout.strip()), os.path.normcase(os.path.normpath(bundled)), shell)
+
+    def test_vc_home_may_be_spelled_the_windows_or_git_bash_way_and_hold_spaces_and_japanese(self):
+        home = os.path.join(self.dir, "vc 日本語 home")
+        bundled = os.path.join(home, "python", "python.exe")
+        os.makedirs(os.path.dirname(bundled))
+        with open(bundled, "w", encoding="utf-8") as handle:
+            handle.write("a stand-in: the printing launcher does not start it\n")
+        for spelling in (windows_spelling(home), msys_spelling(home)):
+            for shell, done in self.chosen(spelling):
+                self.assertEqual((done.returncode, done.stderr), (0, ""), "%s, %s" % (shell, spelling))
+                self.assertEqual(self.as_windows(shell, done.stdout.strip()), os.path.normcase(os.path.normpath(bundled)),
+                                 "%s, %s" % (shell, spelling))
+
+    def test_a_python_on_path_is_used_after_the_store_alias_is_skipped(self):
+        alias_dir = self.alias_dir()
+        real_dir = os.path.dirname(sys.executable)
+        env = self.git_env(path=self.git_path(alias_dir, real_dir))
+        for shell, report in self.report("two words", env=env):
+            self.assertEqual(os.path.normcase(report["exe"]), os.path.normcase(sys.executable), shell)
+            self.assertEqual(report["args"], ["two words"], shell)
+
+    def test_with_only_the_store_alias_it_prints_the_install_ps1_line_and_exits_127(self):
+        env = self.git_env(path=self.git_path(self.alias_dir()))
+        for shell in self.shells():
+            done = self.run_vc_python("-c", "print(1)", env=env, shell=shell)
+            self.assertEqual((done.returncode, done.stdout, done.stderr), (127, "", NO_PYTHON + "\n"), shell)
+
+    def test_it_runs_the_venv_python_exe_directly_with_quoted_and_unicode_arguments(self):
+        args = ["two words", 'a "quoted" & more', "日本語", "--now"]
+        for spelling in (windows_spelling(self.venv_home), msys_spelling(self.venv_home)):
+            env = self.git_env(VC_HOME=spelling)
+            for shell, report in self.report(*args, env=env):
+                self.assertEqual(os.path.normcase(report["exe"]), os.path.normcase(self.venv_python),
+                                 "%s, %s" % (shell, spelling))
+                self.assertEqual(report["args"], args, "%s, %s" % (shell, spelling))
+
+    def test_it_runs_the_bundled_python_exe_directly(self):
+        home = os.path.join(self.dir, "bundled home")
+        os.makedirs(os.path.join(home, "python"))
+        shutil.copy2(self.venv_python, os.path.join(home, "python", "python.exe"))
+        shutil.copy2(os.path.join(self.venv_home, "venv", "pyvenv.cfg"), os.path.join(home, "pyvenv.cfg"))
+        bundled = os.path.join(home, "python", "python.exe")
+        args = ["two words", "日本語", "--now"]
+        for spelling in (windows_spelling(home), msys_spelling(home)):
+            env = self.git_env(VC_HOME=spelling)
+            for shell, report in self.report(*args, env=env):
+                self.assertEqual(report["args"], args, "%s, %s" % (shell, spelling))
+                # No Python is on PATH here, so a report at all means the bundled python.exe ran. The copied
+                # venv launcher reports itself; a Python that reports its base executable still names this home
+                # as its prefix on the way through pyvenv.cfg.
+                self.assertTrue(os.path.normcase(report["exe"]) == os.path.normcase(bundled)
+                                or os.path.normcase(report["prefix"]).startswith(os.path.normcase(home)),
+                                "%s, %s: %r" % (shell, spelling, report))
+
+    def test_a_hook_script_named_in_vc_no_python_runs_in_pythons_place(self):
+        script = os.path.join(self.dir, "no-python.sh")
+        support.write_executable(script, '#!/bin/sh\nprintf "%s|%s" "$1" "$(cat)"\n')
+        env = self.git_env(path=self.git_path(self.alias_dir()), VC_HOME=msys_spelling(self.home),
+                           VC_NO_PYTHON=msys_spelling(script))
+        given = '{"hook_event_name": "SessionStart"}'
+        for shell in self.shells():
+            done = self.run_vc_python("start_hook.py", env=env, shell=shell, given=given)
+            self.assertEqual((done.returncode, done.stdout, done.stderr),
+                             (0, "start_hook.py|" + given, ""), shell)
+        # A script that is not there changes nothing: the one line, and 127.
+        env["VC_NO_PYTHON"] = msys_spelling(os.path.join(self.dir, "gone.sh"))
+        for shell in self.shells():
+            done = self.run_vc_python("start_hook.py", env=env, shell=shell, given=given)
+            self.assertEqual((done.returncode, done.stdout, done.stderr), (127, "", NO_PYTHON + "\n"), shell)
+
+    def test_the_engine_vc_runs_through_it_in_git_bash(self):
+        env = self.git_env(VC_HOME=windows_spelling(self.venv_home))
+        for shell in self.shells():
+            done = subprocess.run([shell, os.path.join(ROOT, "bin", "vc"), "help"], env=env, capture_output=True,
+                                  encoding="utf-8", errors="replace", text=True, timeout=120)
+            self.assertEqual((done.returncode, done.stderr), (0, ""), shell)
+            self.assertIn("vc help", done.stdout)
+            self.assertIn("this list", done.stdout)
 
 
 if __name__ == "__main__":
