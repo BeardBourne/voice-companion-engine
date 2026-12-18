@@ -831,6 +831,25 @@ class StreamEndTest(unittest.TestCase):
             self.assertEqual(reading.status, "played")
 
 
+class SilentConnectionTest(ControllerCase):
+    """A connection that has sent nothing does not hold the controller's loop: a key is answered at once."""
+
+    def test_a_silent_connection_is_open_while_a_key_arrives(self):
+        silent, _token = platforms.connect(self.sock_path, timeout=2.0)
+        try:
+            time.sleep(0.05)  # the controller accepts it and waits for its first line
+            began = time.monotonic()
+            answer = self.request({"cmd": "pause"})  # a key with nothing to pause: answered at once
+            elapsed = time.monotonic() - began
+            silent.settimeout(2.0)
+            while silent.recv(4096):
+                pass  # let go after the short first-line wait, with its answer, if any
+        finally:
+            silent.close()
+        self.assertTrue(answer.get("ok"), answer)
+        self.assertLess(elapsed, 0.3)
+
+
 class RestartFailureTest(unittest.TestCase):
     def test_a_reading_that_cannot_start_again_leaves_the_voice_to_what_waits(self):
         # A key that read the live reading again from a sentence, and whose voice could not start,

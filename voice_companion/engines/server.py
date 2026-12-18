@@ -1127,7 +1127,7 @@ class Server:
         worked = False
         try:
             conn.settimeout(5.0)
-            data = platforms.read_request(conn)
+            data = platforms.read_request(conn, first_timeout=platforms.FIRST_REQUEST_SECONDS)
             payload = json.loads(data.decode("utf-8")) if data.strip() else {}
             command = payload.get("cmd") if isinstance(payload, dict) else None
             if not platforms.authorized(payload, self.token):

@@ -3687,7 +3687,7 @@ class Controller:
             conn.settimeout(0.5)
             response = {"ok": False, "error": "bad request"}
             try:
-                data = platforms.read_request(conn)
+                data = platforms.read_request(conn, first_timeout=platforms.FIRST_REQUEST_SECONDS)
                 payload = json.loads(data.decode("utf-8")) if data.strip() else {}
                 if not platforms.authorized(payload, self.token):
                     response = {"ok": False, "error": "unauthorized"}  # the token of the endpoint file is asked
