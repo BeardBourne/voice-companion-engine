@@ -741,11 +741,12 @@ client.command(session, "heartbeat", on=False, turn=prompt_id)   # the turn ende
   cannot start the heartbeat again.
 - `status` says `heartbeat`: whether it is armed.
 - `chime` true on an arming plays a short, quiet system sound (Tink, at 0.3 of
-  full volume) that says the user's message arrived, the plan's "Your message
-  received"; the answer says `chimed`. Never with the voice off, in a session
-  that does not have the voice, or while a microphone is in use. `afplay` plays
-  it, or the program named in `VC_SOUND`; with a stand-in for `say` (`VC_SAY`)
-  and none for the player, nothing plays, so no test makes a sound.
+  full volume; on Windows, the system's notification sound) that says the user's
+  message arrived, the plan's "Your message received"; the answer says `chimed`.
+  Never with the voice off, in a session that does not have the voice, or while a
+  microphone is in use. `afplay` plays it on macOS, `winsound` on Windows, or the
+  program named in `VC_SOUND`; with a stand-in for `say` (`VC_SAY`) and none for
+  the player, nothing plays, so no test makes a sound.
 
 ## Pings and where things stand
 
@@ -962,7 +963,7 @@ so every front end has the same ones.
   with a short fade, soft and under half a second. `scripts/make_sounds.py` makes
   them, and says in its first lines which notes each one is.
 - They are played as the chime is: by `afplay`, on Linux by `paplay` or `pw-play`,
-  or by the program named in `VC_SOUND`. Never while the voice is off, never while
+  on Windows by `winsound`, or by the program named in `VC_SOUND`. Never while the voice is off, never while
   a microphone is in use, and never two sounds at once. Where no player is there,
   nothing is played, silently. With a stand-in for `say` and none for the player,
   nothing plays, so no test makes a sound.

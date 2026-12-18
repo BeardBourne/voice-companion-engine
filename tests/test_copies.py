@@ -10,6 +10,7 @@ import json
 import os
 import plistlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -55,16 +56,25 @@ class HomeCase(unittest.TestCase):
     def copy_with_vc(self, folder, name):
         """A folder with a `vc` that says who answered, as a copy of the engine would."""
         os.makedirs(os.path.join(folder, "bin"), exist_ok=True)
+        if sys.platform == "win32":
+            # On Windows a copy's `vc` is bin/vc.cmd: a launcher that starts its own Python script.
+            support.write_executable(os.path.join(folder, "bin", "vc-copy.py"),
+                                     "import os, sys\n"
+                                     "print('|'.join([%r, os.environ.get('VC_LAUNCH_ROOT', ''), ' '.join(sys.argv[1:])]))\n"
+                                     % name)
+            support.write_executable(os.path.join(folder, "bin", "vc.cmd"),
+                                     '@echo off\n"%s" "%%~dp0vc-copy.py" %%*\n' % sys.executable)
+            return folder
         support.write_executable(os.path.join(folder, "bin", "vc"),
                                  '#!/bin/sh\nprintf "%s|%s|%s\\n" "' + name + '" "$VC_LAUNCH_ROOT" "$*"\n')
         return folder
 
     def shim(self, *args):
-        return subprocess.run([os.path.join(self.home, "bin", "vc"), *args], env=self.env, capture_output=True,
-                              encoding="utf-8", text=True, timeout=30)
+        shim = os.path.join(self.home, "bin", "vc.cmd" if sys.platform == "win32" else "vc")
+        command = ["cmd", "/c", shim, *args] if sys.platform == "win32" else [shim, *args]
+        return subprocess.run(command, env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=30)
 
 
-@unittest.skipIf(sys.platform == "win32", "the shared `vc` command is a POSIX shell shim")
 class WhichCopyAnswersTest(HomeCase):
     def test_the_plugin_answers_while_it_is_there_and_the_standalone_reader_when_it_is_not(self):
         reader = self.copy_with_vc(os.path.join(self.home, "engine"), "reader")
@@ -90,20 +100,20 @@ class WhichCopyAnswersTest(HomeCase):
         self.py("from voice_companion import state\nstate.record_plugin_root(%r)" % moved)
         self.assertEqual(answer(), (0, "plugin|%s|status now" % moved, ""))
         # Its old folder goes, as an update leaves it; nothing changes.
-        subprocess.run(["rm", "-rf", plugin], check=True)
+        shutil.rmtree(plugin)
         self.assertEqual(answer()[1], "plugin|%s|status now" % moved)
         # The plugin is removed, and its record names a folder that is gone: the reader answers again.
-        subprocess.run(["rm", "-rf", moved], check=True)
+        shutil.rmtree(moved)
         self.assertEqual(answer(), (0, "reader|%s|status now" % reader, ""))
         self.assertEqual(python_says(), reader)
         # A Mac with only a plugin: it answers, so plugin-only users keep `vc`.
-        subprocess.run(["rm", "-rf", reader], check=True)
+        shutil.rmtree(reader)
         alone = self.copy_with_vc(os.path.join(self.dir, "plugin-3"), "plugin")
         self.py("from voice_companion import state\nstate.record_plugin_root(%r)" % alone)
         self.assertEqual(answer(), (0, "plugin|%s|status now" % alone, ""))
         self.assertEqual(python_says(), alone)
         # Both are gone: it says so, and fails.
-        subprocess.run(["rm", "-rf", alone], check=True)
+        shutil.rmtree(alone)
         code, out, err = answer()
         self.assertEqual((code, out), (1, ""))
         self.assertIn("not installed", err)
@@ -115,37 +125,46 @@ class WhichCopyAnswersTest(HomeCase):
         out = self.shim("say", "two words", "--now").stdout.strip()
         self.assertEqual(out, "reader|%s|say two words --now" % reader)
 
+    @unittest.skipIf(sys.platform == "win32", "the Quick Action is macOS-only")
     def test_the_command_for_the_quick_action_is_the_shim(self):
         command = self.py("from voice_companion import quick_action\nprint(quick_action.command())")
         self.assertEqual(command, os.path.join(self.home, "bin", "vc") + " say --now")
 
 
-@unittest.skipIf(sys.platform == "win32", "the shared `vc` command is a POSIX shell shim")
 class ShimWritingTest(HomeCase):
+    def shim_path(self):
+        return os.path.join(self.home, "bin", "vc.cmd" if sys.platform == "win32" else "vc")
+
     def written(self):
-        with open(os.path.join(self.home, "bin", "vc"), encoding="utf-8") as handle:
+        with open(self.shim_path(), encoding="utf-8") as handle:
             return handle.read()
 
     def test_a_copy_does_not_write_over_a_script_with_a_higher_number(self):
         os.makedirs(os.path.join(self.home, "bin"))
-        newer = "#!/bin/sh\n# vc-shim 99\necho the future\n"
-        support.write_executable(os.path.join(self.home, "bin", "vc"), newer)
+        newer = ("@echo off\nrem vc-shim 99\necho the future\n" if sys.platform == "win32"
+                 else "#!/bin/sh\n# vc-shim 99\necho the future\n")
+        support.write_executable(self.shim_path(), newer)
         self.assertEqual(self.py("from voice_companion import state\nprint(state.ensure_cli_shim())"), "False")
         self.assertEqual(self.written(), newer)
 
     def test_an_older_or_unnumbered_script_is_replaced_and_a_current_one_is_left(self):
         os.makedirs(os.path.join(self.home, "bin"))
-        support.write_executable(os.path.join(self.home, "bin", "vc"), OLD_SHIM)
+        old = "@echo off\necho the old one\n" if sys.platform == "win32" else OLD_SHIM
+        support.write_executable(self.shim_path(), old)
         self.assertEqual(self.py("from voice_companion import state\nprint(state.ensure_cli_shim())"), "True")
-        self.assertEqual(re.search(r"^# vc-shim (\d+)$", self.written(), re.M).group(1), "2")
+        self.assertEqual(re.search(r"^(?:#|rem) vc-shim (\d+)$", self.written(), re.M | re.I).group(1), "2")
         self.assertEqual(self.py("from voice_companion import state\nprint(state.ensure_cli_shim())"), "False")
-        self.assertTrue(os.access(os.path.join(self.home, "bin", "vc"), os.X_OK))
+        if sys.platform != "win32":  # Windows has no mode bits: the shim lives in the user's own home folder
+            self.assertTrue(os.access(self.shim_path(), os.X_OK))
         self.assertEqual(self.py("from voice_companion import state\nprint(state.shim_version(open(state.CLI_SHIM).read()))"), "2")
 
     def test_the_script_is_private_to_the_user_and_names_the_folder_it_belongs_to(self):
         self.py("from voice_companion import state\nstate.ensure_cli_shim()")
-        self.assertIn("VC_HOME=${VC_HOME:-%s}" % self.home, self.written())
-        self.assertEqual(oct(os.stat(os.path.join(self.home, "bin")).st_mode & 0o777), "0o700")
+        if sys.platform == "win32":
+            self.assertIn('if not defined VC_HOME set "VC_HOME=%s"' % self.home, self.written())
+        else:
+            self.assertIn("VC_HOME=${VC_HOME:-%s}" % self.home, self.written())
+            self.assertEqual(oct(os.stat(os.path.join(self.home, "bin")).st_mode & 0o777), "0o700")
 
 
 class SharedSettingsTest(HomeCase):

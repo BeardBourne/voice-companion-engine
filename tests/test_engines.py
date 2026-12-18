@@ -520,8 +520,6 @@ class InstallerTest(unittest.TestCase):
                 self.assertEqual(os.listdir(tmp).count("pwned.txt"), 0, what)
                 self.assertEqual(support.read(victim), "untouched", what)
 
-    @unittest.skipIf(sys.platform == "win32" and sys.version_info < (3, 9),
-                     "Python 3.8's tarfile on Windows does not unpack the symbolic links of an archive")
     def test_an_honest_archive_with_links_unpacks(self):
         with tempfile.TemporaryDirectory() as tmp:
             entries = [("python", "dir", None), ("python/bin", "dir", None),

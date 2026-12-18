@@ -24,6 +24,7 @@ import urllib.error
 import urllib.request
 
 from voice_companion import engines
+from voice_companion import platforms
 from voice_companion import state
 from voice_companion.engines import sound
 
@@ -264,6 +265,23 @@ def _checked(members):
     return members
 
 
+def _make_link(target, link, symbolic):
+    """Write a link `_checked` has found inside the folder: a symbolic link or a hard link; where Windows
+    will not make one (no privilege, say), a copy of what it names."""
+    try:
+        if symbolic:
+            os.symlink(target, link)
+        else:
+            os.link(target, link)
+        return
+    except (OSError, NotImplementedError):
+        pass
+    if os.path.isdir(target):
+        shutil.copytree(target, link)
+    else:
+        shutil.copy2(target, link)
+
+
 def _extract(archive, folder):
     """Unpack the runtime, refusing any member that would land outside `folder`."""
     root = os.path.realpath(folder)
@@ -271,6 +289,20 @@ def _extract(archive, folder):
         members = _checked(tar.getmembers())
         if hasattr(tarfile, "data_filter"):
             tar.extractall(root, members=members, filter="data")
+        elif platforms.IS_WINDOWS and sys.version_info < (3, 9):
+            # Python 3.8's tarfile on Windows refuses symbolic links. Unpack the other members with
+            # tarfile, then write each link: those _checked has found inside the folder.
+            tar.extractall(root, members=[m for m in members if not (m.issym() or m.islnk())])
+            for member in members:
+                if not (member.issym() or member.islnk()):
+                    continue
+                link = os.path.join(root, _inside(member.name))
+                os.makedirs(os.path.dirname(link), exist_ok=True)
+                if member.issym():
+                    target = os.path.join(os.path.dirname(link), _inside(member.linkname))
+                else:
+                    target = os.path.join(root, _inside(member.linkname))
+                _make_link(target, link, member.issym())
         else:
             tar.extractall(root, members=members)
 

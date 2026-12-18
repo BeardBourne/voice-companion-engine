@@ -20,8 +20,9 @@ PLUGIN_ROOT_FILE = os.path.join(VC_HOME, "plugin-root")
 CONTROL_DIR = os.path.join(VC_HOME, "control")
 # A private Python environment made by `vc setup`; bin/vc-python prefers it.
 VENV = os.path.join(VC_HOME, "venv")
-# A `vc` command at a path that does not move when a copy is updated.
-CLI_SHIM = os.path.join(VC_HOME, "bin", "vc")
+# A `vc` command at a path that does not move when a copy is updated: a shell script on macOS and
+# Linux, a .cmd batch on Windows.
+CLI_SHIM = os.path.join(VC_HOME, "bin", "vc.cmd" if platforms.IS_WINDOWS else "vc")
 DISABLED = os.path.join(VC_HOME, "disabled")
 CURRENT = os.path.join(VC_HOME, "current")
 # The session the user pinned the keys to ("vc keys --session NAME"): the media keys act on it whenever nothing
@@ -169,15 +170,20 @@ def same_folder(first, second):
     return os.path.realpath(first) == os.path.realpath(second)
 
 
+def copy_launcher(root):
+    """The `vc` of a copy of the engine at `root`: bin/vc on macOS and Linux, bin/vc.cmd on Windows."""
+    return os.path.join(root, "bin", "vc.cmd" if platforms.IS_WINDOWS else "vc")
+
+
 def answering_root():
     """The folder whose bin/vc answers the shared `vc` command now, or None.
 
-    The shell script below says the same thing; a test runs both.
+    The script below says the same thing; a test runs both.
     """
     root = recorded_plugin_root()
-    if root and os.path.isfile(os.path.join(root, "bin", "vc")):
+    if root and os.path.isfile(copy_launcher(root)):
         return root
-    if os.path.isfile(os.path.join(STANDALONE, "bin", "vc")):
+    if os.path.isfile(copy_launcher(STANDALONE)):
         return STANDALONE
     return None
 
@@ -207,9 +213,33 @@ exec sh "$VC_LAUNCH_ROOT/bin/vc" "$@"
 """
 
 
+_SHIM_WINDOWS = """@echo off
+rem vc-shim %(version)d
+rem Voice Companion command line, at a path that stays put. The plugin that
+rem recorded its folder in plugin-root answers while that folder is there; the
+rem folder moves with every update of the plugin. Otherwise the standalone
+rem reader's own copy answers.
+setlocal
+if not defined VC_HOME set "VC_HOME=%(home)s"
+set "VC_LAUNCH_ROOT="
+if exist "%%VC_HOME%%\\plugin-root" set /p VC_LAUNCH_ROOT=<"%%VC_HOME%%\\plugin-root"
+if not defined VC_LAUNCH_ROOT goto fallback
+if not exist "%%VC_LAUNCH_ROOT%%\\bin\\vc.cmd" goto fallback
+goto run
+:fallback
+set "VC_LAUNCH_ROOT=%%VC_HOME%%\\engine"
+if not exist "%%VC_LAUNCH_ROOT%%\\bin\\vc.cmd" goto missing
+:run
+"%%VC_LAUNCH_ROOT%%\\bin\\vc.cmd" %%*
+:missing
+echo Voice Companion is not installed here: no plugin recorded in %%VC_HOME%%\\plugin-root and no standalone reader in %%VC_HOME%%\\engine. 1>&2
+exit /b 1
+"""
+
+
 def shim_version(text):
     """The version a script of ours says it has; 0 for any other text."""
-    found = re.search(r"^# vc-shim (\d+)$", text or "", re.M)
+    found = re.search(r"^(?:#|rem) vc-shim (\d+)$", text or "", re.M | re.I)
     return int(found.group(1)) if found else 0
 
 
@@ -221,7 +251,10 @@ def ensure_cli_shim():
     was written.
     """
     import shlex
-    content = _SHIM % {"version": SHIM_VERSION, "home": shlex.quote(VC_HOME)}
+    if platforms.IS_WINDOWS:
+        content = _SHIM_WINDOWS % {"version": SHIM_VERSION, "home": VC_HOME.replace("%", "%%")}
+    else:
+        content = _SHIM % {"version": SHIM_VERSION, "home": shlex.quote(VC_HOME)}
     try:
         with open(CLI_SHIM, "r", encoding="utf-8") as handle:
             current = handle.read()
@@ -236,7 +269,8 @@ def ensure_cli_shim():
     tmp = CLI_SHIM + ".tmp"
     with open(tmp, "w", encoding="utf-8") as handle:
         handle.write(content)
-    os.chmod(tmp, 0o755)
+    if not platforms.IS_WINDOWS:
+        os.chmod(tmp, 0o755)
     platforms.replace_file(tmp, CLI_SHIM)
     return True
 

@@ -1222,7 +1222,15 @@ class Controller:
             # Windows selects on sockets only: a thread reads the pipe (see platforms.PipeReader).
             if self.stream_reader is None:
                 self.stream_reader = platforms.PipeReader(stream)
-            self.stream_buffer += self.stream_reader.read_available()
+            if self.stream_proc.poll() is not None:
+                # The process has ended but the thread may not have read to the end of the pipe yet:
+                # wait a moment for it, so every report the stream left is taken before it is judged.
+                deadline = time.monotonic() + 5.0
+                while not self.stream_reader.eof and time.monotonic() < deadline:
+                    self.stream_buffer += self.stream_reader.read_available(wait=0.05)
+                self.stream_buffer += self.stream_reader.read_available()
+            else:
+                self.stream_buffer += self.stream_reader.read_available()
         finished = False
         while b"\n" in self.stream_buffer:
             line, self.stream_buffer = self.stream_buffer.split(b"\n", 1)

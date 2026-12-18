@@ -446,17 +446,28 @@ class ReviewFixesTest(ControllerCase):
         # It began twice and was read to its end once: never beside itself.
         self.assertEqual((log.count("Live one."), log.count("Live two.")), (2, 1))
 
-    @unittest.skipIf(sys.platform == "win32", "file modes: a folder without write permission is POSIX only")
     def test_a_folder_that_cannot_be_written_does_not_stop_the_voice(self):
         control = os.path.join(self.home_dir, "control")
-        os.chmod(control, 0o500)
+        if platforms.IS_WINDOWS:
+            # Windows has no mode bits that stop writing: deny adding a file or writing in the folder
+            # to this user, as a full disk or a locked-down profile would.
+            user = os.environ.get("USERNAME") or os.environ.get("USER", "")
+            denied = subprocess.run(["icacls", control, "/deny", "%s:(WD,AD)" % user],
+                                    capture_output=True, text=True, timeout=30)
+            if denied.returncode != 0:
+                self.skipTest("could not deny writing to a folder here: %s" % (denied.stderr or denied.stdout).strip())
+        else:
+            os.chmod(control, 0o500)
         try:
             self.enqueue("a", "Read in spite of it.")
             wait_for(self.say_log, "Read in spite of it.")
             self.assertTrue(wait_until(lambda: self.statuses() == {"a": "played"}, timeout=6))
             self.assertIsNone(self.proc.poll())
         finally:
-            os.chmod(control, 0o700)
+            if platforms.IS_WINDOWS:
+                subprocess.run(["icacls", control, "/remove:d", user], capture_output=True, text=True, timeout=30)
+            else:
+                os.chmod(control, 0o700)
 
     def test_resume_of_a_sentence_that_cannot_start_goes_on_with_the_queue(self):
         self.enqueue("a", "First reading here.")

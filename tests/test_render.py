@@ -1415,7 +1415,10 @@ class WhiteSpaceTest(unittest.TestCase):
     stopped if all of them together take more than WAIT seconds.
     """
 
-    LIMIT = 0.5  # seconds of the processor one call may take: a busy machine lengthens the clock, not the work
+    # Seconds of the processor one call may take: a busy machine lengthens the clock, not the work.
+    # The shared Windows runner is slower and once took 0.52 s for one Japanese case of a hundred thousand
+    # spaces; a rule that reads a run once for each space still takes seconds to minutes, far above either.
+    LIMIT = 0.75 if sys.platform == "win32" else 0.5
     WAIT = 90
     CHILD = (
         "import json, sys, time\n"
@@ -1475,8 +1478,6 @@ class WhiteSpaceTest(unittest.TestCase):
             "a pause": "[[slnc 3]]" + run + "a" + run + "[[slnc 3]]",
         }
 
-    @unittest.skipIf(sys.platform == "win32",
-                     "a time limit of half a second a case, which the shared Windows runner missed (0.52 s) for one Japanese case")
     def test_a_hundred_thousand_spaces_in_a_row_render_in_a_fraction_of_a_second(self):
         shapes = self.shapes(" " * 100000)
         cases = [(name, language, "render", shapes[name]) for language in ("en", "ja", "fr")
