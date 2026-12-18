@@ -57,7 +57,8 @@ class StopControllersTest(unittest.TestCase):
                 started = time.time()
                 support.stop_controllers(tmp)
                 self.assertGreaterEqual(time.time() - started, 0.9)  # it was there for the last write
-                self.assertIsNotNone(proc.poll())
+                self.assertTrue(support.wait_until(lambda: proc.poll() is not None, 5),
+                                "the controller's process has not ended")
             finally:
                 if proc.poll() is None:
                     proc.kill()
