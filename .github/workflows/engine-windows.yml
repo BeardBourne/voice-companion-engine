@@ -51,10 +51,6 @@ jobs:
     if: github.event_name == 'pull_request' || inputs.task == 'all' || inputs.task == 'piper'
     runs-on: windows-latest
     timeout-minutes: 30
-    env:
-      VC_HOME: ${{ runner.temp }}/vc piper home
-      VC_ENGINE_SINK: "null"
-      VC_MEDIA: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -62,10 +58,18 @@ jobs:
           python-version: "3.12"
       - name: vc setup piper
         shell: pwsh
+        env:
+          VC_HOME: ${{ runner.temp }}/vc piper home
+          VC_ENGINE_SINK: "null"
+          VC_MEDIA: "0"
         run: |
           .\bin\vc.cmd setup piper
       - name: Speak a sentence and read from the server how much sound it made
         shell: pwsh
+        env:
+          VC_HOME: ${{ runner.temp }}/vc piper home
+          VC_ENGINE_SINK: "null"
+          VC_MEDIA: "0"
         run: |
           @'
           import json, os, sys
