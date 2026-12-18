@@ -498,6 +498,7 @@ class PathTest(Linux):
         self.assertIn("\nvc setup", helped)  # the list itself keeps its short name
 
     def test_with_vc_on_the_path_the_messages_say_vc(self):
+        support.skip_without_links(self)  # the command is put on PATH as a link to the launcher
         done = self.launcher("nonsense", on_path=True)
         self.assertEqual(done.stdout.strip(), "`nonsense` is not a command. Type `vc help` for the commands.")
         self.assertFalse(self.launcher("help", on_path=True).stdout.startswith("`vc` is not"))

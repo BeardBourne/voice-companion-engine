@@ -11,6 +11,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -210,6 +211,44 @@ def wait_until(predicate, timeout=8.0):
             pass
         time.sleep(0.05)
     return False
+
+
+# --- symbolic links -----------------------------------------------------------
+# Asked once per test process, in a folder of its own: a runner with the right to make a link runs the
+# tests that need one; a Windows PC without Developer Mode or the symlink privilege skips them.
+_LINK = []
+
+
+def link_refusal():
+    """Why no symbolic link can be made here, or None when one can: asked once, in a folder of its own.
+
+    A Windows PC without Developer Mode or the symlink privilege refuses os.symlink with WinError 1314
+    ("a required privilege is not held by the client"). The tests that make links skip with this reason;
+    where a link can be made, on the runner, they run.
+    """
+    if not _LINK:
+        with tempfile.TemporaryDirectory() as folder:
+            target = os.path.join(folder, "target")
+            link = os.path.join(folder, "link")
+            os.mkdir(target)
+            try:
+                os.symlink(target, link, target_is_directory=True)
+            except OSError as error:
+                if getattr(error, "winerror", None) == 1314:
+                    _LINK.append("this PC cannot make a symbolic link (WinError 1314: a required privilege is not "
+                                 "held by the client). Developer Mode or the symlink privilege is off")
+                else:
+                    _LINK.append("cannot make a symbolic link here: %s" % (error,))
+            else:
+                _LINK.append(None)
+    return _LINK[0]
+
+
+def skip_without_links(case):
+    """Skip `case` with the reason when no symbolic link can be made here (see link_refusal)."""
+    reason = link_refusal()
+    if reason:
+        case.skipTest(reason)
 
 
 # Code for support.python: stop every engine's server at once and wait until their processes are gone.
