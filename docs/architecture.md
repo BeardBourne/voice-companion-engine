@@ -641,13 +641,22 @@ what it drops. The rules are those of the plan of record ("Priorities and cuttin
 - **A cut is gentle.** The sentence being said finishes, then a pause of 300 ms,
   then the reading that cut it. A reading cut on its last sentence was simply
   played. A voice spoken one process a sentence is cut between two processes. A
-  stream (a Siri voice) is fed the rest of the reading at once, so it is asked to
-  stop after the sentence it is saying, with SIGINFO, a signal macOS ignores
+  stream (a Siri voice, or Windows's own voice) is fed the rest of the reading
+  at once, so it is asked to stop after the sentence it is saying. On macOS a
+  Siri voice's stream (`speak.py`) is asked with SIGINFO, a signal macOS ignores
   unless a program listens for it (`speak.py` does from its start). An ask that
   comes before the stream listens is lost and asked again after the next sentence.
-  A stream started while a cut stands is fed one sentence only. The stream says
-  `began` when the words of a chunk begin and `spoke` when the chunk is said, so a
-  chunk that a cut left unsaid is never counted as started.
+  On Windows `windows_voices.py` is asked with a `{"stop": true}` line on its
+  input, which stays open until the reading is over. One helper and one
+  PowerShell worker with the voice loaded (`windows_voices.ps1 -Action serve`)
+  last for the reading; the next chunk is made while the current one plays. The
+  worker is in a job object, so it ends with the helper even when the helper is
+  ended at once (pause, stop, a key). The silence before a chunk's first words is
+  not yet sound: an ask to stop in it leaves the chunk unsaid. A stream started
+  while a cut stands is fed one sentence only. The stream says `began` when the
+  words of a chunk begin and `spoke` when the chunk is said, so a chunk that a cut
+  left unsaid is never counted as started. `VC_SPEECH_STREAM=0` brings back one
+  process a sentence.
 - **A prompt line is said in full.** Nothing cuts it but the listener: a key, an
   interrupt, a microphone that comes into use.
 - **A step is said at once or never.** It is said only when nothing but a step
@@ -706,8 +715,9 @@ what it drops. The rules are those of the plan of record ("Priorities and cuttin
   replay began does not cut it, and neither does the rest of the replayed reading's
   own text: a final reply that names it in `continues` (the reader bridge's next
   batch, see below) waits for its end, as it does behind a live reading.
-- **A replay is spoken as the live reading is.** A Siri voice speaks a replay
-  through one stream, so its sentences do not tick; a voice of `say` speaks it one
+- **A replay is spoken as the live reading is.** A Siri voice, and Windows's own
+  voice, speak a replay through one stream, so its sentences do not tick and the
+  next one is made while the current one plays; a voice of `say` speaks it one
   process a sentence. Pause, the keys and the cuts work on it as on a live one.
 
 ```python
