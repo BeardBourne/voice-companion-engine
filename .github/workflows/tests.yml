@@ -128,3 +128,20 @@ jobs:
           print("Windows voices on the runner: %d voices, %d language(s) written to WAV"
                 % (len(rows), len(by_language)))
           '@ | python -
+
+  install-windows:
+    # The standalone installer with the real download: install.ps1 brings the pinned Python from
+    # python-build-standalone, writes the shared command, answers doctor and say from a PATH with no
+    # Python on it, and uninstalls both ways. The other Windows jobs run it from a mirror on disk.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install from the real source, run vc doctor and vc say, and uninstall both ways
+        shell: pwsh
+        env:
+          VC_INSTALL_TEST_REAL_SOURCE: "1"
+        run: python -m unittest tests.test_install_windows.InstallTest.test_install_doctor_say_and_both_uninstalls

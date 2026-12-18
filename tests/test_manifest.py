@@ -35,7 +35,7 @@ def tracked_text():
     """(relative path, text) of the files that say something about the engine."""
     for path, source in modules():
         yield path, source
-    for name in ("README.md", "CHANGELOG.md", "install.sh"):
+    for name in ("README.md", "CHANGELOG.md", "install.sh", "install.ps1"):
         yield name, read(name)
     for name in sorted(os.listdir(os.path.join(ROOT, "docs"))):
         if name.endswith(".md"):
@@ -199,10 +199,10 @@ class DocsTest(unittest.TestCase):
         self.assertIn("[MIT](LICENSE)", read("README.md"))
 
     def test_launchers_and_installer_exist_and_run(self):
-        for name in (("bin", "vc"), ("bin", "vc-python"), ("install.sh",)):
+        for name in (("bin", "vc"), ("bin", "vc-python"), ("install.sh",), ("install.ps1",)):
             path = os.path.join(ROOT, *name)
             self.assertTrue(os.path.isfile(path), name)
-            if sys.platform != "win32":  # Windows keeps no mode bits; it has its own launchers
+            if sys.platform != "win32" and not name[-1].endswith(".ps1"):  # Windows keeps no mode bits; PowerShell runs .ps1
                 self.assertTrue(os.access(path, os.X_OK), name)
         for name in (("bin", "vc.cmd"), ("bin", "vc-python.cmd")):
             self.assertTrue(os.path.isfile(os.path.join(ROOT, *name)), name)
@@ -222,6 +222,8 @@ class DocsTest(unittest.TestCase):
         self.assertIn("voice-companion-for-agents", readme)
         self.assertIn("./install.sh", readme)
         self.assertIn("./install.sh --uninstall", readme)
+        self.assertIn(".\\install.ps1", readme)
+        self.assertIn(".\\install.ps1 -Uninstall", readme)
 
     def test_help_and_readme_name_the_same_commands(self):
         from voice_companion import cli

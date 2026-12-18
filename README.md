@@ -1,14 +1,15 @@
 # Voice Companion
 
-Voice Companion reads text aloud on your Mac or on Linux. Select text in any
-app, press a key, and hear it; on Linux the same is a command you bind to a key.
-It also reads from a terminal, and it is the speech engine that the coding-agent
-front ends build on.
+Voice Companion reads text aloud on Windows, macOS and Linux. On macOS and
+Linux, select text in any app, press a key, and hear it; on Linux the same is a
+command you bind to a key. It also reads from a terminal, and it is the speech
+engine that the coding-agent front ends build on.
 
-It is free, has no time limit, and runs entirely on your machine. On macOS the
-speech comes from the voices macOS already has, including Siri voices. Linux has no
-voice built in: you install one speech engine once (Piper, Kokoro or eSpeak NG), and
-nothing is heard until you do. A small set of fixed
+It is free, has no time limit, and runs entirely on your machine. On Windows
+the speech comes from the voices Windows already has; on macOS from the voices
+macOS has, including Siri voices. Linux has no voice built in: you install one
+speech engine once (Piper, Kokoro or eSpeak NG), and nothing is heard until you
+do. A small set of fixed
 rules turns code, tables, paths and links into something worth hearing; no model
 is asked and nothing is sent anywhere. There is no account, no server and no API
 key.
@@ -76,6 +77,24 @@ export PATH="$HOME/.voice-companion/bin:$PATH"
 
 Run `./install.sh` again after you download a newer version. Your settings stay.
 
+### Windows
+
+On 64-bit Windows with Windows PowerShell 5.1, run the installer from Windows
+PowerShell; no Python has to be installed first:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+It copies the engine to `%USERPROFILE%\.voice-companion\engine`, brings its own
+Python 3.12 runtime into `%USERPROFILE%\.voice-companion\python`, and writes the
+shared `vc` command at `%USERPROFILE%\.voice-companion\bin\vc.cmd`. It needs no
+administrator rights, changes no setting and makes no sound. It adds nothing to
+your `PATH`; to type just `vc` in a new terminal, run it again with `-AddToPath`
+(or use the command for this terminal that it prints). Run `.\install.ps1`
+again after you download a newer version. Your settings stay. Set `VC_HOME`
+before running it to install under another folder.
+
 ### Requirements
 
 - **macOS**: speech uses the `say` command and AVFoundation. Python 3.8 or
@@ -89,6 +108,10 @@ Run `./install.sh` again after you download a newer version. Your settings stay.
   these; a server or a container usually does not. Setup tries to play a moment of
   silence before it downloads anything, and says what is missing. On Ubuntu or
   Debian, `sudo apt install pulseaudio-utils` gives `paplay`.
+- **Windows**: 64-bit x86 Windows with Windows PowerShell 5.1. Windows's own
+  voices read with no setup; `install.ps1` brings Python 3.12 and `vc setup
+  piper` adds Piper. Media keys, the microphone rule and the Quick Action are
+  not on Windows yet.
 - On Linux the media keys go through MPRIS, microphone use holds speech back
   through PulseAudio or PipeWire, and selected text is read with
   `vc say --selection --now` (bind it to a shortcut; needs `wl-clipboard` on
@@ -510,6 +533,16 @@ removes `~/.voice-companion`, with your settings, the private Python environment
 and any engine you installed. Add `--keep-data` to keep the settings and the
 downloads. It changes no setting of your machine.
 
+On Windows, run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall
+```
+
+Add `-KeepData` to keep the settings, the voices and the Python runtime. It
+removes the `%VC_HOME%\bin` entry from your user `PATH` if `-AddToPath` added
+it. It changes no other setting of your machine.
+
 It stops every playback controller, voice server and media-key helper of Voice
 Companion, also those that a plugin's copy of this engine started, and it prints what
 it stopped. Only while a plugin's copy is still installed does it stop just its own,
@@ -558,6 +591,7 @@ voice_companion/    rulebook, voices, languages, playback controller, CLI
 bin/                the vc launcher and the choice of Python
 native/             a small app that owns the media keys
 install.sh          install and uninstall for one user
+install.ps1         install and uninstall for one user on Windows
 tests/              unit tests and a sample corpus with expected speech
 docs/               the rulebook, the engines, how it fits together
 ```
