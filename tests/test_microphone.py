@@ -54,8 +54,8 @@ class Headset:
         return [(826, CORESPEECH)]
 
 
-def snap(input_running=False, same_device=False, programs=None, flag=False, pid=None, cpu=None):
-    return microphone.Snapshot(input_running, same_device, programs, flag, pid, cpu)
+def snap(input_running=False, same_device=False, programs=None, flag=False, pid=None, cpu=None, apps=None):
+    return microphone.Snapshot(input_running, same_device, programs, flag, pid, cpu, apps)
 
 
 class Clock:
@@ -167,6 +167,15 @@ class LookTest(unittest.TestCase):
         self.assertEqual(mic.names({DICTATION}), ["the Mac's built-in dictation"])
         self.assertEqual(mic.names({DEVICE}), ["com.example.Recorder (process 1234)"])
         self.assertEqual(mic.names({("program", "com.example.Call", 900)}), ["com.example.Call (process 900)"])
+        self.assertEqual(mic.names({("app", "chrome.exe", 0)}), ["chrome.exe"])
+
+    def test_a_windows_app_is_a_key_of_its_own_and_needs_no_process_id(self):
+        found, mic = self.looks([snap(apps=("chrome.exe", "Zoom.exe"))])
+        self.assertEqual(found[0], {("app", "chrome.exe", 0), ("app", "Zoom.exe", 0)})
+        self.assertEqual(mic.details["apps"], ("chrome.exe", "Zoom.exe"))
+        self.assertCountEqual(mic.names(found[0]), ["chrome.exe", "Zoom.exe"])
+        self.assertIn("chrome.exe is using the microphone (Windows privacy records)", mic.reason(found[0]))
+        self.assertIn("Zoom.exe is using the microphone (Windows privacy records)", mic.reason(found[0]))
 
     def test_the_names_of_a_device_leave_out_the_speech_service_and_what_is_ours(self):
         class Reader(ScriptedReader):
@@ -174,7 +183,9 @@ class LookTest(unittest.TestCase):
                 return [(826, CORESPEECH), (4242, "our.own.python")]
 
         mic = microphone.Microphone(Reader(snap()), Clock())
-        self.assertEqual(mic.names({DEVICE}, own={4242}), ["a program (macOS does not say which)"])
+        fallback = "a program (Windows does not say which)" if sys.platform == "win32" \
+            else "a program (macOS does not say which)"
+        self.assertEqual(mic.names({DEVICE}, own={4242}), [fallback])
 
 
 class WatchTest(unittest.TestCase):
@@ -374,19 +385,49 @@ class ReaderTest(unittest.TestCase):
             quiet = reader.snapshot()
             self.assertEqual((quiet.input_running, quiet.same_device, quiet.dictation_flag), (False, False, False))
             self.assertEqual(reader.programs(), [])
+            self.assertEqual(reader.apps(), [])
+            self.assertEqual(quiet.apps, ())
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write("input running  # a call\nsame device\nprogram 900 com.example.Call\n"
+                             "app chrome.exe  # a desktop app using the microphone\n"
+                             "app Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe\n"
                              "dictation flag\n")
             found = reader.snapshot()
             self.assertTrue(found.input_running)
             self.assertTrue(found.same_device)
             self.assertEqual(found.programs, ((900, "com.example.Call"),))
+            self.assertEqual(found.apps, ("chrome.exe", "Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe"))
+            self.assertEqual(reader.apps(), ["chrome.exe", "Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe"])
             self.assertTrue(found.dictation_flag)
             self.assertEqual((found.dictation_pid, found.dictation_cpu), (826, 100.0))
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write("dictation busy\n")
             time.sleep(0.2)
             self.assertGreater(reader.snapshot().dictation_cpu, 100.05)  # the work shows as CPU, as the real one does
+
+    def test_the_stand_in_reads_app_lines_and_nothing_else(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "mic.txt")
+            reader = microphone.StandInReader(path)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("app chrome.exe\n"
+                             "app   Zoom.exe   # a call, with the trailing spaces and the comment trimmed\n"
+                             "app chrome.exe\n"                      # the same app twice is named once
+                             "application not-an-app\n"              # not the word `app`
+                             "app\n"                                 # no name
+                             "app   \n"                              # no name either
+                             "program 900 com.example.Call\n")
+            self.assertEqual(reader.apps(), ["chrome.exe", "Zoom.exe"])
+            self.assertEqual(reader.snapshot().apps, ("chrome.exe", "Zoom.exe"))
+            self.assertEqual(reader.snapshot(want_programs=True).programs, ((900, "com.example.Call"),))
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("app chrome.exe\n")
+            snapshot = reader.snapshot(want_programs=True)
+            self.assertEqual((snapshot.apps, snapshot.input_running, snapshot.same_device, snapshot.programs,
+                              snapshot.dictation_flag), (("chrome.exe",), False, False, (), False))
+            mic = microphone.Microphone(reader, Clock())
+            self.assertEqual(mic.look(), frozenset({("app", "chrome.exe", 0)}))
+            self.assertEqual(mic.names({("app", "chrome.exe", 0)}), ["chrome.exe"])
 
     def test_the_default_reader_is_never_the_real_microphone_under_a_stand_in_voice(self):
         saved = {name: os.environ.get(name) for name in ("VC_SAY", "VC_MIC")}
@@ -401,6 +442,9 @@ class ReaderTest(unittest.TestCase):
             # The real reader is CoreAudio's, so it is asked for as macOS asks.
             with mock.patch.object(microphone.sys, "platform", "darwin"):
                 self.assertIsInstance(microphone.default_reader(), microphone.CoreAudioReader)
+            # And on Windows it is the privacy records'.
+            with mock.patch.object(microphone.sys, "platform", "win32"):
+                self.assertIsInstance(microphone.default_reader(), microphone.WindowsReader)
         finally:
             for name, value in saved.items():
                 if value is None:
@@ -538,6 +582,294 @@ Source Output #13
         with self.pactl(self.OUTPUTS, None):                       # the second call fails: cannot tell
             self.assertIs(reader.snapshot(want_programs=True), microphone.EMPTY)
             self.assertEqual(reader.programs(), [])
+
+
+# --- Windows microphone privacy records -------------------------------------------------
+
+RECORDER = "Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe"
+CAMERA = "Microsoft.WindowsCamera_8wekyb3d8bbwe"
+CHROME_KEY = "C:#Program Files#Google#Chrome#Application#chrome.exe"
+ZOOM_KEY = "C:#Program Files#Zoom#Zoom.exe"
+
+
+def win_key(start=None, stop=None, children=None):
+    """One key of the microphone consent store as _consent_rows reads it: its times, and its children."""
+    times = {}
+    if start is not None:
+        times["LastUsedTimeStart"] = start
+    if stop is not None:
+        times["LastUsedTimeStop"] = stop
+    return times, children or {}
+
+
+def win_store(children):
+    """A microphone consent store tree with these top-level children."""
+    return {}, children
+
+
+class FakeKey:
+    """One open key of FakeWinreg: its values, its children and whether it was closed."""
+
+    def __init__(self, values, children):
+        self.values, self.children, self.closed = values, children, False
+
+
+class FakeWinreg:
+    """The read side of `winreg` over the consent store's own nested (values, children) shape.
+
+    It keeps every handle it hands out, so a test can see that each one was closed.
+    """
+
+    HKEY_CURRENT_USER = "HKEY_CURRENT_USER"
+    KEY_READ = 1
+
+    def __init__(self, stores):
+        self.stores = stores  # {path under HKEY_CURRENT_USER: (values, children)}
+        self.handles = []
+        self.opened = 0
+        self.closed = 0
+
+    def OpenKey(self, key, name, reserved=0, access=None):
+        node = self.stores.get(name) if key is self.HKEY_CURRENT_USER else key.children.get(name)
+        if node is None:
+            raise FileNotFoundError(2, "The system cannot find the file specified")
+        values, children = node
+        handle = FakeKey(values, children)
+        self.handles.append(handle)
+        self.opened += 1
+        return handle
+
+    def QueryValueEx(self, key, name):
+        if name not in key.values:
+            raise FileNotFoundError(2, "The system cannot find the file specified")
+        return key.values[name], 11
+
+    def EnumKey(self, key, index):
+        names = list(key.children)
+        if index >= len(names):
+            raise OSError(259, "No more data is available")
+        return names[index]
+
+    def CloseKey(self, key):
+        key.closed = True
+        self.closed += 1
+
+
+class DeniedWinreg(FakeWinreg):
+    """A registry that refuses to be read at all."""
+
+    def OpenKey(self, *args, **kwargs):
+        raise PermissionError(5, "Access is denied")
+
+
+class WindowsReaderTest(unittest.TestCase):
+    """Windows's microphone privacy records: an app is using the microphone while its stop time is zero."""
+
+    def reader(self, tree):
+        return microphone.WindowsReader(source=lambda: tree)
+
+    def test_an_app_whose_stop_time_is_zero_is_using_the_microphone(self):
+        reader = self.reader(win_store({
+            RECORDER: win_key(100, 0),
+            CAMERA: win_key(100, 200),
+            "NonPackaged": win_key(children={CHROME_KEY: win_key(300, 0), ZOOM_KEY: win_key(10, 20)}),
+        }))
+        snapshot = reader.snapshot(want_programs=True)
+        self.assertIsNotNone(snapshot)
+        self.assertEqual(snapshot.apps, (RECORDER, "chrome.exe"))
+        self.assertFalse(snapshot.input_running)
+        self.assertFalse(snapshot.same_device)
+        self.assertIsNone(snapshot.programs)
+        self.assertEqual(reader.programs(), [])
+
+    def test_a_record_that_never_started_or_has_stopped_is_not_in_use(self):
+        reader = self.reader(win_store({
+            CAMERA: win_key(stop=0),                 # a stop of zero with no start is no use
+            RECORDER: win_key(100, 200),             # it let the microphone go
+            "NonPackaged": win_key(children={CHROME_KEY: win_key(stop=0), ZOOM_KEY: win_key(0, 0)}),
+        }))
+        self.assertEqual(reader.snapshot().apps, ())
+
+    def test_only_a_non_zero_start_with_a_zero_stop_counts(self):
+        reader = self.reader(win_store({
+            "missing stop": win_key(100),
+            "missing start": win_key(stop=0),
+            "garbage stop": win_key(100, "not a time"),
+            "garbage start": win_key("never", 0),
+            "none times": win_key(None, None),
+            "stopped": win_key(100, 200),
+            "started": win_key(100, 0),
+        }))
+        self.assertEqual(reader.snapshot().apps, ("started",))
+        self.assertIsNone(microphone._record_int("not a time"))
+        self.assertIsNone(microphone._record_int(None))
+        self.assertIsNone(microphone._record_int({}))
+        self.assertIsNone(microphone._record_int(b"\x01\x02"))
+        self.assertEqual(microphone._record_int("17"), 17)
+        self.assertEqual(microphone._record_int(0), 0)
+
+    def test_a_desktop_key_is_its_executable_path_and_a_nested_key_belongs_to_that_app(self):
+        # A newer Windows may nest keys below the top-level app key; their values count for the same app.
+        reader = self.reader(win_store({
+            "NonPackaged": win_key(children={
+                CHROME_KEY: win_key(children={"child": win_key(300, 0)}),
+                ZOOM_KEY: win_key(300, 0),
+            }),
+        }))
+        self.assertEqual(reader.snapshot().apps, ("chrome.exe", "Zoom.exe"))
+        self.assertEqual(microphone._app_name(RECORDER, False), RECORDER)
+        self.assertEqual(microphone._app_name(CHROME_KEY, True), "chrome.exe")
+
+    def test_one_app_reported_at_two_levels_is_named_once(self):
+        reader = self.reader(win_store({
+            "NonPackaged": win_key(children={
+                CHROME_KEY: win_key(300, 0, children={"again": win_key(300, 0)}),
+            }),
+        }))
+        self.assertEqual(reader.snapshot().apps, ("chrome.exe",))
+
+    def test_a_store_that_cannot_be_read_says_cannot_tell_and_is_never_quiet(self):
+        def broken():
+            raise OSError("no registry")
+
+        for reader in (microphone.WindowsReader(source=lambda: None),
+                       microphone.WindowsReader(source=lambda: {}),
+                       microphone.WindowsReader(source=lambda: ("not", "a tree")),
+                       microphone.WindowsReader(source=broken)):
+            self.assertIsNone(reader.snapshot())
+            self.assertEqual(reader.programs(), [])
+
+    def test_a_window_that_reads_the_store_through_winreg_gets_the_same_answer(self):
+        # Inject a module with winreg's read API: OpenKey, QueryValueEx, EnumKey and CloseKey are all asked.
+        fake = FakeWinreg({microphone.CONSENT_STORE: win_store({
+            RECORDER: win_key(100, 0),
+            CAMERA: win_key(100, 200),
+            "NonPackaged": win_key(children={
+                CHROME_KEY: win_key(children={"nested": win_key(300, 0)}),
+                ZOOM_KEY: win_key(10, 20),
+            }),
+        })})
+        with mock.patch.object(microphone.sys, "platform", "win32"), \
+                mock.patch.dict(sys.modules, {"winreg": fake}):
+            tree = microphone._consent_tree()
+            self.assertIsNotNone(tree)
+            rows = microphone._consent_rows(tree)
+            self.assertEqual(sorted(name for name, _start, _stop, _packaged in rows),
+                             sorted([RECORDER, CAMERA, CHROME_KEY, CHROME_KEY, ZOOM_KEY]))
+            snapshot = microphone.WindowsReader().snapshot(want_programs=True)
+            self.assertEqual(snapshot.apps, (RECORDER, "chrome.exe"))
+        self.assertGreater(fake.opened, 3)
+        self.assertEqual(fake.closed, fake.opened)  # every handle the reader opened was closed
+        self.assertTrue(all(handle.closed for handle in fake.handles))
+
+    def test_a_missing_or_denied_store_is_cannot_tell_and_holds_nothing(self):
+        # A Windows whose store is missing, one whose tree is malformed, and one that denies access:
+        # each reads as cannot tell, and what cannot be told is never a microphone in use.
+        for fake in (FakeWinreg({}), FakeWinreg({microphone.CONSENT_STORE: ({"LastUsedTimeStart": 100}, None)}),
+                     DeniedWinreg({})):
+            with mock.patch.object(microphone.sys, "platform", "win32"), \
+                    mock.patch.dict(sys.modules, {"winreg": fake}):
+                self.assertIsNone(microphone.WindowsReader().snapshot(want_programs=True))
+                mic = microphone.Microphone(microphone.WindowsReader(), Clock())
+                self.assertEqual(mic.look(), frozenset())
+                watch, events = microphone.Watch(), []
+                for _ in range(30):
+                    event = watch.update(mic.look(), mic.clock())
+                    if event:
+                        events.append(event)
+                self.assertEqual(events, [])
+
+    def test_a_windows_app_holds_speech_with_its_name_and_no_process_id(self):
+        reader = self.reader(win_store({"NonPackaged": win_key(children={CHROME_KEY: win_key(300, 0)})}))
+        mic = microphone.Microphone(reader, Clock())
+        found = mic.look()
+        self.assertEqual(found, frozenset({("app", "chrome.exe", 0)}))
+        self.assertEqual(mic.names(found), ["chrome.exe"])
+        self.assertIn("chrome.exe is using the microphone (Windows privacy records)", mic.reason(found))
+
+    @unittest.skipUnless(sys.platform == "win32", "reads the Windows microphone privacy records")
+    def test_the_real_reader_reads_this_windows_without_error(self):
+        # Reads this user's microphone consent store. It never opens a microphone and records nothing;
+        # it decides nothing from what it finds. No look here holds speech.
+        tree = microphone._consent_tree()
+        if tree is None:
+            self.skipTest("this Windows keeps no microphone privacy store")
+        rows = microphone._consent_rows(tree)
+        self.assertIsInstance(rows, list)
+        for name, start, stop, nonpackaged in rows:
+            self.assertIsInstance(name, str)
+            self.assertTrue(start is None or isinstance(start, int), (name, start))
+            self.assertTrue(stop is None or isinstance(stop, int), (name, stop))
+            self.assertIsInstance(nonpackaged, bool)
+        reader = microphone.WindowsReader()
+        began = time.time()
+        found = reader.snapshot(want_programs=True)
+        self.assertLess(time.time() - began, 3.0)
+        self.assertIsNotNone(found, "the microphone privacy store was there and could not be read")
+        self.assertIsInstance(found.apps, tuple)
+        for name in found.apps:
+            self.assertIsInstance(name, str)
+            self.assertTrue(name)
+        self.assertEqual(reader.programs(), [])
+        # A few looks in a row are as cheap as they must be to be made five times a second.
+        began = time.time()
+        for _ in range(20):
+            self.assertIsNotNone(reader.snapshot())
+        self.assertLess((time.time() - began) / 20, 0.05)
+
+    @unittest.skipUnless(sys.platform == "win32", "writes and reads back a scratch key in this Windows registry")
+    def test_values_written_to_a_scratch_registry_key_are_read_back(self):
+        # A key of the test's own under HKCU\Software, removed afterwards. It is not the real store and not a
+        # setting of the PC: it checks winreg's own value types (REG_QWORD), nested keys and missing values.
+        import uuid
+        import winreg
+        scratch = "Software\\VoiceCompanionTest-" + uuid.uuid4().hex
+        store = scratch + "\\microphone"
+        made = []
+
+        def make(path, values=()):
+            key = winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_ALL_ACCESS)
+            made.append(path)
+            try:
+                for name, kind, value in values:
+                    winreg.SetValueEx(key, name, 0, kind, value)
+            finally:
+                winreg.CloseKey(key)
+
+        try:
+            make(store)
+            make(store + "\\" + RECORDER, [("LastUsedTimeStart", winreg.REG_QWORD, 133000000000000000),
+                                            ("LastUsedTimeStop", winreg.REG_QWORD, 0)])
+            make(store + "\\" + CAMERA, [("LastUsedTimeStart", winreg.REG_QWORD, 133000000000000000),
+                                          ("LastUsedTimeStop", winreg.REG_QWORD, 133000000000000001)])
+            make(store + "\\NonPackaged")
+            make(store + "\\NonPackaged\\" + CHROME_KEY)
+            make(store + "\\NonPackaged\\" + CHROME_KEY + "\\nested",
+                 [("LastUsedTimeStart", winreg.REG_QWORD, 133000000000000002),
+                  ("LastUsedTimeStop", winreg.REG_QWORD, 0)])
+            make(store + "\\NonPackaged\\missing-stop.exe", [("LastUsedTimeStart", winreg.REG_QWORD, 5)])
+            make(store + "\\NonPackaged\\garbage-stop.exe",
+                 [("LastUsedTimeStart", winreg.REG_QWORD, 5), ("LastUsedTimeStop", winreg.REG_SZ, "soon")])
+            with mock.patch.object(microphone, "CONSENT_STORE", store):
+                tree = microphone._consent_tree()
+                self.assertIsNotNone(tree)
+                reader = microphone.WindowsReader()
+                snapshot = reader.snapshot(want_programs=True)
+                self.assertCountEqual(snapshot.apps, [RECORDER, "chrome.exe"])
+                self.assertEqual(len(snapshot.apps), 2)
+                self.assertEqual(sorted(row[0] for row in microphone._consent_rows(tree)),
+                                 sorted([RECORDER, CAMERA, CHROME_KEY, CHROME_KEY, "missing-stop.exe",
+                                         "garbage-stop.exe"]))
+        finally:
+            for path in reversed(made):
+                try:
+                    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
+                except OSError:
+                    pass
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, scratch)
+            except OSError:
+                pass
 
 
 if __name__ == "__main__":

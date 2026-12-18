@@ -1317,9 +1317,6 @@ def test_voice(args):
 
 def _microphone_notes():
     """Lines for `vc doctor` about the microphone: the rule, whether it can be read, who has it now."""
-    if sys.platform == "win32" and not os.environ.get("VC_MIC"):
-        print("info     pausing for a microphone in use is not on Windows yet")
-        return
     from voice_companion import microphone
     print("info     speech stops while a microphone is in use")
     watching = microphone.Microphone()

@@ -42,8 +42,25 @@ class MicTest(MicCase):
         self.assertIsNone(status["pid"])
         self.assertEqual(proc_state(pid), "gone")
         self.assertEqual(self.statuses()["a"], "interrupted")  # still in the list: the previous key brings it back
-        self.assertEqual(status["held_by"], ["a program (macOS does not say which)"])
+        self.assertEqual(status["held_by"], ["a program (Windows does not say which)" if sys.platform == "win32"
+                                             else "a program (macOS does not say which)"])
         self.assertIn("MIC held: the default input device is running", self.logged())
+
+    def test_an_app_named_in_the_privacy_records_is_held_and_named(self):
+        # The Windows reader names an app, with no process id; the same stand-in line drives the rule here and there.
+        self.start_reading()
+        pid = self.status()["pid"]
+        self.mic("app chrome.exe")
+        self.assertTrue(wait_until(self.held, timeout=3))
+        status = self.status()
+        self.assertEqual(status["held_by"], ["chrome.exe"])
+        self.assertEqual((status["playing"], status["paused"], status["current"]), (False, False, None))
+        self.assertEqual(proc_state(pid), "gone")
+        self.assertEqual(self.statuses()["a"], "interrupted")
+        self.assertIn("MIC held: chrome.exe is using the microphone (Windows privacy records)", self.logged())
+        support.unlink(self.mic_file)
+        self.assertTrue(wait_until(lambda: not self.held(), timeout=4))
+        self.assertIn("MIC released: the microphone is free", self.logged())
 
     def test_what_arrives_while_a_microphone_is_in_use_is_refused_and_a_final_reply_is_listed_unheard(self):
         self.start_reading()

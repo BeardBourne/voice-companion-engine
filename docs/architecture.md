@@ -1061,8 +1061,10 @@ A voice that talks while its listener dictates, joins a call or records talks
 over them, and the microphone can pick it up. So while something is playing,
 paused, waiting or held, the controller looks at the audio system five times a
 second, and once when a reading arrives (`microphone.py`; an idle controller
-asks nobody otherwise). It reads properties of CoreAudio and libproc through
-`ctypes`. It never opens a microphone, needs no permission and records nothing.
+asks nobody otherwise). On the Mac it reads properties of CoreAudio and libproc
+through `ctypes`, on Linux it asks PulseAudio or PipeWire through `pactl`, and
+on Windows it reads Windows's microphone privacy records with `winreg`. It
+never opens a microphone, needs no permission and records nothing.
 
 The rule is the owner's ("the microphone interrupts anything"): the user is
 speaking, so what plays would be talked over, and what waits, was paused or comes
@@ -1118,6 +1120,33 @@ A controller that took it for a microphone would pause itself the moment it bega
 to speak, drop the reading, start the next and pause again. A test reproduces that
 trap.
 
+### On Windows
+
+Windows keeps, for each user, a Capability Access Manager record for every app
+that has asked for the microphone, in
+`HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone`.
+It is the store behind Settings > Privacy & security > Microphone, and it is the
+one signal (`WindowsReader`, read with the standard library's `winreg`):
+
+- A **packaged app** has its own subkey, named by its package family name
+  (`Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe`).
+- A **desktop app** is under `NonPackaged`, named by the path of its executable
+  with each backslash written as `#`
+  (`C:#Program Files#Google#Chrome#Application#chrome.exe`). It is shown by the
+  executable's file name (`chrome.exe`). A key nested under that top-level key
+  belongs to the same app.
+- An app is using the microphone while its `LastUsedTimeStart` is set and its
+  `LastUsedTimeStop` is 0. Windows writes the stop time when the app lets the
+  microphone go. A record with no start, a missing or non-numeric time, or a stop
+  other than 0 is not in use: it could not be read.
+- A record has no process id, so a held app is named without one (`chrome.exe`).
+  Nothing of ours opens a microphone, so no process of ours has to be left out.
+
+The rule is the same as on the Mac: a hold at once; released about a second after
+the last look that saw the app; what is in use at the first look is background;
+a hold ends at the ceiling. Windows's own dictation has no special signal: if
+Windows records it in this store, it counts like any other app (not tested).
+
 ### Limits
 
 - The built-in dictation rule rests on two dictations and some minutes of our own
@@ -1143,18 +1172,37 @@ trap.
   a reading was spoken unheard. That is one more reason for the pause.
 - Not tested here: a headset that is one device for input and output, a call, a
   Mac without a microphone, and a Mac that listens for a wake word.
+- On Windows a record is per app, not per device or stream: any app that records
+  counts, including one recording from a virtual input, and the store does not say
+  which device it opened.
+- Only this user's session is asked. Another user's apps, and services outside the
+  user's store, are not seen. A Windows that keeps no such store, or one where the
+  store cannot be opened, says "cannot tell" and holds nothing; `vc doctor` says so.
+- Windows writes the records itself. How quickly `LastUsedTimeStop` becomes 0 when
+  an app starts and non-zero when it stops, and whether a zero can be left behind
+  by an app that crashed, were not measured with a real recording on this PC. A
+  record left at zero is subject to the same first-look and ceiling rules as any
+  background listener.
+- A browser or a call is named by its executable or package, not by the tab or the
+  call; two apps in use at once are named separately.
+- Not tested here: a real app recording through Windows's microphone, Windows's
+  own dictation, a PC without a microphone, and Windows 10 (this PC is Windows 11).
 
 ### In the tests
 
 The tests never look at the real audio system, which would make them depend on what
 this Mac is doing. `VC_MIC` names a file that stands in for it, one line for each
 thing that is true: `input running`, `same device`, `program 900 com.example.Rec`,
-`dictation flag`, `dictation busy`. A missing file is a quiet Mac. With `VC_SAY` set
+`app chrome.exe` (an app in Windows's privacy records), `dictation flag`,
+`dictation busy`. A missing file is a quiet Mac. With `VC_SAY` set
 and no `VC_MIC`, the controller sees a quiet Mac too. `VC_MIC_FIRST_LOOK` and
 `VC_MIC_CEILING` shorten the two waits that would be too long to test. One test, in
 `tests/test_microphone.py`, does read the real audio system. It checks that every
 call works, that the values are of the right kind and that a look is quick enough
 to be made five times a second. It decides nothing from what it finds.
+The Windows reader's parsing is tested with invented store trees; its one real
+test reads this user's microphone consent store, checks the shape of the records
+and the speed of a look, and decides nothing from what it finds.
 
 ## Two copies on one Mac
 

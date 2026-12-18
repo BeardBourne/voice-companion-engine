@@ -113,8 +113,9 @@ before running it to install under another folder.
 - **Windows**: 64-bit x86 Windows with Windows PowerShell 5.1. Windows's own
   voices read with no setup; `install.ps1` brings Python 3.12 and `vc setup
   piper` adds Piper. The global shortcuts on Ctrl+Alt+Shift work; the hardware
-  media keys stay with Windows's own media controls. The microphone rule and
-  the Quick Action are not on Windows yet.
+  media keys stay with Windows's own media controls. While a program uses the
+  microphone, speech stops and returns about a second after it is free, read
+  from Windows's microphone privacy records. The Quick Action is not on Windows yet.
 - On Linux the media keys go through MPRIS, microphone use holds speech back
   through PulseAudio or PipeWire, and selected text is read with
   `vc say --selection --now` (bind it to a shortcut; needs `wl-clipboard` on
@@ -494,8 +495,10 @@ names the program; see [docs/architecture.md](docs/architecture.md).
   list of your Mac's voices, kept so that it is not asked at every start, and
   whatever you chose to download. Files there are readable only by you.
 - To stop while you dictate or talk, Voice Companion looks at whether a
-  program is recording. It reads properties of the audio system. It never opens
-  a microphone, needs no permission and records nothing.
+  program is recording. It reads the audio system's own account of microphone
+  use: CoreAudio on macOS, PulseAudio or PipeWire on Linux, and Windows's
+  microphone privacy records on Windows. It never opens a microphone, needs no
+  permission and records nothing.
 - Nothing is downloaded unless you ask: PyObjC from PyPI when you run
   `vc setup`, and an engine when you run `vc setup piper` or `vc setup kokoro`: its
   Python runtime from github.com, its packages from pypi.org (Kokoro's also from
