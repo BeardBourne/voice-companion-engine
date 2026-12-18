@@ -10,6 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cli_support  # noqa: E402
+import support  # noqa: E402
 from cli_support import CLI  # noqa: E402
 from voice_companion import cli as vc_cli  # noqa: E402
 
@@ -93,11 +94,19 @@ class SwitchTest(cli_support.CliCase):
                   "client.enqueue('s-one', 'A short reply.', 'r1', 'Samantha (English (US))', 204)\n")
         self.wait_log("A short reply.")
         self.assertEqual(self.vc("off").stdout.strip(), "Voice Companion is off.")
+        # The controller says "VC off." first and turns the switch off when the line has been said (Controller.off).
+        # Wait for the switch itself: a stand-in that takes longer to say the line (VC_SAY_SLEEP=2) showed the keys
+        # reaching the controller before it was off, and answering "Nothing to play.".
+        self.assertTrue(support.wait_until(lambda: os.path.exists(os.path.join(self.home, "disabled")), 10),
+                        "the switch did not go off after the line")
         for word in ("play", "pause", "stop", "previous", "next"):
             out = self.vc(word)
             self.assertEqual((out.returncode, out.stdout.strip()),
                              (1, "Voice Companion is off. Type `vc on` to turn it on."), word)
         self.assertEqual(self.vc("on").stdout.strip(), "Voice Companion is on.")
+        # `on` answers while the controller is still saying "VC on."; wait until the line has been said, or `pause`
+        # pauses the line and answers "Paused.".
+        self.wait_quiet(session="s-one")
         self.assertEqual(self.vc("pause").stdout.strip(), "Nothing is playing.")
 
     def test_the_keys_typed_as_commands_need_a_session(self):

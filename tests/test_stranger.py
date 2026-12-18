@@ -361,6 +361,7 @@ os.makedirs(engines.home("espeak"))
 state.write_json(engines.manifest_path("espeak"), {"engine": "espeak"})
 sound.player = lambda: None
 sound.PORTAUDIO_CHECK = "import sys; sys.exit(2)"
+sound._debian_like = lambda: False  # the shared wording, whatever system runs the test (SoundTest has Debian's)
 '''
         said, tested = self.say_and_test(setup)
         words = ("No sound output was found on this machine: there is no sound player (paplay or pw-play). "

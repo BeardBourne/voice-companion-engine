@@ -170,14 +170,14 @@ class ReaderSessionTest(BridgeCase):
         # Stopped by the front end.
         front.send(read(2, 1))
         front.expect(spoke(1))
-        self.wait_spoken(TEXTS[1])
+        self.wait_spoken_line(TEXTS[1])
         front.send({"cmd": "stop"})
         front.expect(stopped("stop"))
         self.empty_list()
         # Replaced by a new read; a second read of the same text is a new reading.
         front.send(read(3, 0, 1))
         front.expect(spoke(0))
-        self.wait_spoken(TEXTS[0])
+        self.wait_spoken_line(TEXTS[0])
         front.send(read(4, 0, 1))
         front.expect(stopped("replaced"), spoke(0), spoke(1), FINISHED)
         self.empty_list()

@@ -232,3 +232,9 @@ class BridgeCase(unittest.TestCase):
 
     def wait_spoken(self, text, timeout=8.0):
         self.assertTrue(support.wait_until(lambda: text in self.spoken(), timeout), "%r was not spoken: %s" % (text, self.spoken()))
+
+    def wait_spoken_line(self, text, timeout=8.0):
+        """Wait until the stand-in has written the whole line of this sentence, newline and all: the record is
+        complete, so stopping its process cannot leave the line to join the next sentence's arguments."""
+        self.assertTrue(support.wait_until(lambda: text in support.complete_lines(self.dir), timeout),
+                        "%r was not written whole: %s" % (text, self.spoken()))

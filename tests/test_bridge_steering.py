@@ -294,6 +294,11 @@ class StateTest(BridgeCase):
         front.get()
         front.send(read(1, 0, 1, session="vc-say"))
         self.states_until(front, "Reading a selection.")
+        # A change is told at the next look: pause, and wait for the state that says so. (Pressing five times a
+        # second from here could leave the state at every look the same as the one told last, an even number of
+        # presses later: the bridge tells only what differs, so nothing would be told in the whole window.)
+        front.send({"cmd": "toggle"})
+        self.assertEqual(self.states_until(front, "Paused: a selection."), ["Paused: a selection."])
         told, ended = [time.time()], time.time() + 4.0
         pressed = 0
         while time.time() < ended:

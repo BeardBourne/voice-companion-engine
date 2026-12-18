@@ -52,12 +52,23 @@ class CliTest(cli_support.CliCase):
         self.assertEqual(self.vc("config", "voice", "Samantah").returncode, 1)
         self.assertEqual(self.vc("config", "voice", ENGLISH_VOICE).returncode, 0)
 
+    def with_espeak_voices(self):
+        """eSpeak NG's voices, as an installed engine in the private home: a filter has voices to match on any
+        system, also where there are none of `say` (Linux). Nothing is run."""
+        folder = os.path.join(self.home, "engines", "espeak")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "installed.json"), "w", encoding="utf-8") as handle:
+            json.dump({"engine": "espeak"}, handle)
+        self.env["VC_ESPEAK"] = sys.executable  # an executable file is all that listing eSpeak's voices asks
+
     def test_a_voice_that_is_not_named_lists_the_voices_that_match_it(self):
+        self.with_espeak_voices()  # voices to match, also on a machine with no voices of `say`
         out = self.vc("voice", "en")
         self.assertEqual(out.returncode, 0, out.stdout)
         self.assertIn("No voice is named en. These voices match it:", out.stdout)
         self.assertIn("Use one of these names with `vc voice NAME`.", out.stdout)
-        self.assertNotIn("kokoro:", out.stdout)  # the voices the user has: no engine is installed in this home
+        self.assertIn("espeak:en-us", out.stdout)  # the engine voices the user has
+        self.assertNotIn("kokoro:", out.stdout)  # no kokoro is installed in this home
         self.assertFalse(os.path.exists(os.path.join(self.home, "config.json")))  # nothing was chosen
         nothing = self.vc("voice", "zzzz")
         self.assertEqual(nothing.returncode, 1)
@@ -88,6 +99,7 @@ class CliTest(cli_support.CliCase):
         self.assertEqual(bad.returncode, 1)
         self.assertIn("No installed voice is named Samantah", bad.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.home, "config.json")))  # nothing was chosen
+        self.with_espeak_voices()  # voices to match, also on a machine with no voices of `say`
         self.assertIn("vc voice others NAME", self.vc("voice", "others", "en").stdout)  # a filter lists what matches
         if not ENGLISH_VOICE:
             self.skipTest("no English voice is installed")

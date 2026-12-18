@@ -176,6 +176,16 @@ def _listening(path):
     return True
 
 
+def complete_lines(tmp):
+    """The lines of the stand-in's log that a newline has ended: a stand-in that is stopped can leave its last
+    line without one, and the next sentence's arguments then land on the same line."""
+    try:
+        log = read(os.path.join(tmp, "say.log"))
+    except OSError:
+        return []
+    return log.split("\n")[:-1]
+
+
 def spoken(tmp):
     """The lines the stand-in received as text, without its argument lines."""
     try:

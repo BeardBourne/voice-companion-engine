@@ -339,14 +339,22 @@ class ServerTest(EngineCase):
     def test_a_retiring_server_finishes_the_reading_first(self):
         self.speak("The first sentence of a reading.")
         pid = self.status()["pid"]
-        self.py("engines.stop_all('retire')")
-        # The next sentence of the same reading follows at once, as the
-        # playback controller sends it: the same server must read it.
-        for sentence in ("The second sentence.", "And the third one."):
-            code, errors = self.speak(sentence)
-            self.assertEqual((code, errors), (0, ""))
-            self.assertEqual(self.status()["pid"], pid)
-        self.assertEqual(self.status()["counts"]["spoken"], 3)
+        # The next sentence of the same reading follows at once, as the playback controller sends it: the same
+        # server must read it. One process sends `retire` and then the two sentences, each as soon as the one
+        # before it has been spoken: started as programs of their own (two for each sentence, the command and
+        # its client) their start could outlast the quiet a retiring server waits for here (0.6 s), and the
+        # server would leave between two sentences. Forced with a pause after `retire`: a new server, a new pid.
+        out = self.py('''
+def speak(text):
+    answer = engines.request("fake", {"cmd": "speak", "text": text, "next": "", "voice": "en",
+                                      "speed": engines.speed("fake", 204), "language": "en", "volume": 1.0},
+                             timeout=60.0)
+    return answer.get("ok"), engines.request("fake", {"cmd": "status"})["pid"]
+engines.request("fake", {"cmd": "retire"})
+pids = [speak("The second sentence."), speak("And the third one.")]
+print(json.dumps({"pids": pids, "spoken": engines.request("fake", {"cmd": "status"})["counts"]["spoken"]}))
+''')
+        self.assertEqual(json.loads(out), {"pids": [[True, pid], [True, pid]], "spoken": 3})
         self.assertTrue(support.wait_until(lambda: self.py("print(engines.running('fake'))") == "False"))
 
     def test_phrases_of_one_sentence_are_made_in_the_order_they_are_heard(self):
@@ -541,6 +549,7 @@ class InstallerTest(unittest.TestCase):
                        mock.patch.object(engines, "installed", side_effect=lambda name: os.path.exists(
                            os.path.join(home, "installed.json"))),
                        mock.patch.object(engines, "stop_all"), mock.patch.object(install, "kokoro_supported"),
+                       mock.patch.object(install, "_sound_ready"),  # a runner has no sound output; this is not its test
                        mock.patch.object(install, "fetch", side_effect=offline)]
             for patch in patches:
                 patch.start()
