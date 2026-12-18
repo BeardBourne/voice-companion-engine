@@ -174,9 +174,10 @@ if sys.platform == "darwin":
     CHIME_VOLUME = "0.3"
     SOUND_PLAYER = os.environ.get("VC_SOUND") or ("" if voices.STUBBED else "/usr/bin/afplay")
 elif sys.platform == "win32":
-    # Windows has no freedesktop chime file; the three short sounds play through winsound,
-    # a small helper process of Python's own (see _play). VC_SOUND may name a stand-in.
-    CHIME = None
+    # Windows has no chime file: its own notification sound plays by name. The three short sounds
+    # play WAV files through winsound, a small helper process of Python's own (see _play).
+    # VC_SOUND may name a stand-in.
+    CHIME = "SystemNotification"
     CHIME_VOLUME = ""
     SOUND_PLAYER = os.environ.get("VC_SOUND") or ("" if voices.STUBBED else "winsound")
 else:
@@ -187,6 +188,7 @@ else:
     SOUND_PLAYER = os.environ.get("VC_SOUND") or (
         "" if voices.STUBBED else (shutil.which("paplay") or shutil.which("pw-play") or ""))
 WINSOUND_PLAY = "import sys, winsound; winsound.PlaySound(sys.argv[1], winsound.SND_FILENAME)"
+WINSOUND_ALIAS = "import sys, winsound; winsound.PlaySound(sys.argv[1], winsound.SND_ALIAS)"
 
 
 # Three more short sounds, one meaning each (see Controller._sound, and docs/architecture.md, "One voice
@@ -241,9 +243,9 @@ def _spawn_speech(voice, rate, text, error_path=None, language="en", overrides=N
 
 
 def _streamable(voice, language="en", overrides=None):
-    """True when this voice's speech helper can speak a whole run in one process."""
-    if not STREAM_ENABLED or platforms.IS_WINDOWS:
-        return False  # the stream is the Mac's speech helper (speak.py), which Windows has not
+    """True when this voice's speech helper can speak a whole run in one process: speak.py, the Mac's helper."""
+    if not STREAM_ENABLED:
+        return False  # no Windows voice is a speak.py helper, so none is streamed there
     try:
         command = voices.speech_command(voice, 204, language, overrides)
     except Exception:
@@ -3386,7 +3388,9 @@ class Controller:
         if SOUND_PLAYER.lower().endswith(".py"):
             argv = [sys.executable, SOUND_PLAYER] + list(argv[1:])
         elif platforms.IS_WINDOWS and SOUND_PLAYER == "winsound":
-            argv = [sys.executable, "-c", WINSOUND_PLAY, argv[-1]]
+            # A file of the package plays by its path; the chime is the name of a Windows sound.
+            code = WINSOUND_PLAY if os.path.isfile(argv[-1]) else WINSOUND_ALIAS
+            argv = [sys.executable, "-c", code, argv[-1]]
         try:
             self.chime_proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL,
                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

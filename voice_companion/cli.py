@@ -121,6 +121,8 @@ def _shown_path(path):
     home = os.path.expanduser("~")
     if home not in ("", "/") and path.startswith(home + os.sep) and re.fullmatch(r"[\w./+-]+", path):
         return "~" + path[len(home):]
+    if platforms.IS_WINDOWS:  # cmd takes double quotes; a path without spaces needs none
+        return '"%s"' % path if any(letter in path for letter in ' \t&|<>^') else path
     return shlex.quote(path)
 
 

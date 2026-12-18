@@ -641,7 +641,8 @@ class _PipePlayer:
     def __init__(self, argv, sample_rate):
         self.sample_rate = sample_rate
         self.peak = None
-        self.name = os.path.basename(argv[0])
+        script = argv[1] if len(argv) > 1 and argv[1].lower().endswith(".py") else argv[0]
+        self.name = sound.tool_name(script)
         self.stopped = False  # a player that was killed on purpose has not failed
         self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL)

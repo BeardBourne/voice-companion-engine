@@ -664,7 +664,6 @@ for number, line in enumerate(sys.stdin, 1):
 """
 
 
-@unittest.skipIf(sys.platform == "win32", "the Mac's speech stream (speak.py) is not on Windows")
 class StreamEndTest(unittest.TestCase):
     """A reading said through one stream process is said once, however late the loop looks."""
 

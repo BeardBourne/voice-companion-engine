@@ -168,7 +168,6 @@ class MicTest(MicCase):
         wait_for(self.say_log, "Kept one.", timeout=4)
         self.assertNotEqual(self.statuses()["k"], "skipped")
 
-    @unittest.skipIf(sys.platform == "win32", "a pause that suspends a process: SIGSTOP is POSIX only")
     def test_a_hold_ends_when_the_microphone_is_free_after_the_controller_stood_still(self):
         # The Mac slept, or the controller stood still, while speech was held, and the microphone was set
         # free meanwhile. The first look after such a gap forgot the hold with what it had seen before, and
@@ -176,18 +175,17 @@ class MicTest(MicCase):
         self.start_reading()
         self.mic("input running")
         self.assertTrue(wait_until(self.held, timeout=3))
-        os.kill(self.proc.pid, signal.SIGSTOP)
+        support.suspend(self.proc.pid)
         try:
             support.unlink(self.mic_file)
             time.sleep(microphone.GAP_SECONDS + 0.5)
         finally:
-            os.kill(self.proc.pid, signal.SIGCONT)
+            support.resume(self.proc.pid)
         self.assertTrue(wait_until(lambda: not self.held(), timeout=microphone.LAPSED_SECONDS + 3))
         self.assertIn("MIC released: the microphone is free", self.logged())
         self.assertTrue(self.enqueue("b", "Second reading here.")["added"])
         wait_for(self.say_log, "Second reading here.", timeout=8)
 
-    @unittest.skipIf(sys.platform == "win32", "a pause that suspends a process: SIGSTOP is POSIX only")
     def test_a_dictation_that_goes_on_while_the_controller_stood_still_keeps_speech_held(self):
         # On a headset (one device for input and output) the built-in dictation is the only signal, and after a
         # gap it takes a second of looks to be found again. The first look after the gap let the hold go, and a
@@ -195,11 +193,11 @@ class MicTest(MicCase):
         self.start_reading()
         self.mic("same device", "dictation flag", "dictation busy")
         self.assertTrue(wait_until(self.held, timeout=5))
-        os.kill(self.proc.pid, signal.SIGSTOP)
+        support.suspend(self.proc.pid)
         try:
             time.sleep(microphone.GAP_SECONDS + 0.5)
         finally:
-            os.kill(self.proc.pid, signal.SIGCONT)
+            support.resume(self.proc.pid)
         answer = self.enqueue("f", "Burst one. Burst two.")  # it looks first, so this is the look after the gap
         self.assertEqual((answer["added"], answer["why"], answer["listed"]), (False, "held", True))
         time.sleep(microphone.LAPSED_SECONDS + 0.5)  # long enough to be let go, unless the dictation is found again

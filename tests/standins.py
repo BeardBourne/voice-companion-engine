@@ -28,10 +28,11 @@ def write(path, kind, **options):
     """Write a stand-in of this kind at `path`, whose name must end in `.py`. Return `path`.
 
     It is executable as well (VC_ESPEAK names a program, and platforms looks for one that can run), though the
-    engine starts it through the interpreter.
+    engine starts it through the interpreter. The first line says it is Python, so a stand-in that stands on a
+    PATH under the name of a program (`paplay`) also runs where the system starts it by its first line.
     """
     with open(path, "w", encoding="utf-8") as handle:
-        handle.write(source(kind, options))
+        handle.write("#!%s\n" % sys.executable + source(kind, options))
     os.chmod(path, 0o755)
     return path
 
@@ -189,6 +190,13 @@ def _sound(options):
     return 0
 
 
+def _player(options):
+    """A stand-in for the desktop's sound player: it reads the sound and leaves with the code it is told
+    (PLAYER_EXIT, or the stand-in's own `exit`)."""
+    sys.stdin.buffer.read()
+    return int(os.environ.get("PLAYER_EXIT") or options.get("exit", 0))
+
+
 def _volume(options):
     """A speech process that writes the volume it was given (VC_VOLUME) to the file named as its first word."""
     sys.stdin.buffer.read()
@@ -214,6 +222,8 @@ def main(kind, options=None):
         return _say(options)
     if kind == "sound":
         return _sound(options)
+    if kind == "player":
+        return _player(options)
     if kind == "volume":
         return _volume(options)
     if kind == "espeak":

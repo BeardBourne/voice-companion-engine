@@ -30,6 +30,7 @@ REACHES = ["voice_companion/controller.py"]
 
 # What the short sound is started with, on the platform the controller runs.
 CHIME_ARGS = ("-v 0.3 /System/Library/Sounds/Tink.aiff" if sys.platform == "darwin"
+              else "SystemNotification" if sys.platform == "win32"
               else "/usr/share/sounds/freedesktop/stereo/complete.oga")
 
 LINE = "Still working."
@@ -262,7 +263,6 @@ class ChimeTest(HeartbeatCase):
     def played(self):
         return [line for line in read(self.sound_log).split("\n") if line]
 
-    @unittest.skipIf(sys.platform == "win32", "the arrival chime sound is not on Windows yet")
     def test_a_message_that_arrives_plays_the_sound_once_quietly(self):
         self.assertEqual(self.arm(turn="t1", chime=True), {"ok": True, "armed": True, "chimed": True})
         self.assertTrue(wait_until(lambda: self.played(), timeout=5))
@@ -271,7 +271,6 @@ class ChimeTest(HeartbeatCase):
         time.sleep(0.5)
         self.assertEqual(len(self.played()), 1)
 
-    @unittest.skipIf(sys.platform == "win32", "the arrival chime sound is not on Windows yet")
     def test_no_sound_in_a_session_without_the_voice_with_the_voice_off_or_for_an_ended_turn(self):
         with open(os.path.join(self.home_dir, "owner.json"), "w", encoding="utf-8") as handle:
             json.dump({"session": "another-session", "since": time.time()}, handle)
@@ -325,7 +324,6 @@ class HeartbeatMicTest(MicCase):
 
 
 
-@unittest.skipIf(sys.platform == "win32", "the arrival chime sound is not on Windows yet")
 class ChimeMicTest(MicCase):
     """No sound for a message while a microphone is in use: the owner's rule, the microphone interrupts anything."""
 

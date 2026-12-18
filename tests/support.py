@@ -268,6 +268,47 @@ def unlink(path, attempts=20):
             time.sleep(0.05)
 
 
+def suspend(pid):
+    """Stand a process still where it is: SIGSTOP on macOS and Linux, NtSuspendProcess on Windows."""
+    if not platforms.IS_WINDOWS:
+        import signal
+        os.kill(pid, signal.SIGSTOP)
+        return
+    _nt_process(pid, "NtSuspendProcess")
+
+
+def resume(pid):
+    """Let a process that `suspend` stood still go on."""
+    if not platforms.IS_WINDOWS:
+        import signal
+        os.kill(pid, signal.SIGCONT)
+        return
+    _nt_process(pid, "NtResumeProcess")
+
+
+def _nt_process(pid, name):
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    handle = kernel32.OpenProcess(0x0800, False, int(pid))  # PROCESS_SUSPEND_RESUME
+    if not handle:
+        raise OSError(ctypes.get_last_error(), "OpenProcess for process %d" % pid)
+    try:
+        ntdll = ctypes.WinDLL("ntdll")
+        call = getattr(ntdll, name)
+        call.argtypes = [wintypes.HANDLE]
+        call.restype = ctypes.c_long
+        status = call(handle)
+        if status != 0:
+            raise OSError("%s for process %d failed: %#x" % (name, pid, status))
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def python(*code_lines):
     """The command that runs a few lines of Python against this checkout."""
     prelude = "import sys; sys.path.insert(0, %r)\n" % ROOT
