@@ -197,7 +197,12 @@ def spawn_detached(argv, **kwargs):
     kwargs.setdefault("stderr", subprocess.DEVNULL)
     kwargs.setdefault("close_fds", True)
     if IS_WINDOWS:
-        flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+        # CREATE_NO_WINDOW, never DETACHED_PROCESS: a venv's python.exe is a launcher that starts the
+        # real interpreter as its child. Started with DETACHED_PROCESS the launcher has no console, so
+        # Windows gives that console child a new console with a visible window. CREATE_NO_WINDOW gives
+        # the launcher a console without a window, and every child it starts inherits that hidden
+        # console. Do not add both: DETACHED_PROCESS wins and the window comes back.
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
         kwargs["creationflags"] = kwargs.get("creationflags", 0) | flags
         kwargs.pop("start_new_session", None)
         # A harness may run its hooks in a job object, and a child made in one ends with it unless it is allowed
