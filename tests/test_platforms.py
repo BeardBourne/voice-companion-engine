@@ -572,7 +572,7 @@ class WindowsConsoleTest(PlatformCase):
         self.assertIn("media keys: not on Windows yet", text)
         voice = subprocess.run(["cmd", "/c", vc, "voice"], env=self.env(), capture_output=True, timeout=30)
         self.assertEqual(voice.returncode, 0, voice.stderr)
-        self.assertIn("Each language gets the voice of the first installed engine", voice.stdout.decode("utf-8"))
+        self.assertIn("Each language gets its best installed Windows voice", voice.stdout.decode("utf-8"))
         session = subprocess.run(["cmd", "/c", vc, "--session", "vc-say"], env=self.env(), capture_output=True,
                                  timeout=30)
         self.assertEqual(session.returncode, 0, session.stderr)

@@ -321,6 +321,85 @@ class OthersVoiceTest(unittest.TestCase):
             self.assertEqual(voices.resolve_voice(self.SAMANTHA, "en", {"en": siri}), siri)
 
 
+WINDOWS_ROWS = [
+    {"name": "Microsoft David", "language": "en-US", "gender": "Male"},
+    {"name": "Microsoft Zira", "language": "en-US", "gender": "Female"},
+    {"name": "Microsoft Mark", "language": "en-US", "gender": "Male"},
+    {"name": "Microsoft Haruka", "language": "ja-JP", "gender": "Female"},
+    {"name": "Microsoft Ayumi", "language": "ja-JP", "gender": "Female"},
+]
+
+
+@contextlib.contextmanager
+def windows_machine(rows=None, default="Microsoft David", stubbed=False):
+    """Pretend this Windows machine has exactly these OneCore voices and this default."""
+    rows = list(WINDOWS_ROWS if rows is None else rows)
+    tmp = tempfile.TemporaryDirectory()
+    try:
+        with mock.patch.object(voices.sys, "platform", "win32"), \
+                mock.patch.object(voices, "_windows_voices", return_value=(rows, default)), \
+                mock.patch.object(voices, "STUBBED", stubbed), \
+                mock.patch.object(voices, "_stamp", lambda: ("windows-test", 0.0)), \
+                mock.patch.object(voices, "_has_avfoundation", lambda: False), \
+                mock.patch.dict(os.environ, {"VC_SYSTEM_VOICES": os.path.join(tmp.name, "system-voices.json")}):
+            voices._forget()
+            yield
+            voices._forget()
+    finally:
+        tmp.cleanup()
+
+
+class WindowsVoicesTest(unittest.TestCase):
+    """Windows's own (OneCore) voices are the system ladder on Windows, chosen and checked like `say`'s."""
+
+    def test_windows_voices_are_the_ladder_and_their_default_breaks_ties(self):
+        with windows_machine(default="Microsoft David"):
+            self.assertEqual(voices.resolve_voice("auto", "en"), "Microsoft David")
+            self.assertEqual(voices.resolve_voice("auto", "ja"), "Microsoft Ayumi")  # no default for ja: by name
+            self.assertIn("Microsoft Zira", [voice.name for voice in voices.installed()])
+        with windows_machine(default="Microsoft Zira"):
+            self.assertEqual(voices.resolve_voice("auto", "en"), "Microsoft Zira")
+
+    def test_windows_voices_are_named_checked_chosen_and_given_to_other_sessions(self):
+        with windows_machine():
+            self.assertEqual(voices.language_of("Microsoft Zira"), "en-US")
+            self.assertEqual(voices.language_of("Zira"), "en-US")
+            self.assertEqual(voices.resolve_voice("David", "en"), "Microsoft David")
+            self.assertEqual(voices.check_voice("Microsoft Zira"), (True, ""))
+            self.assertEqual(voices.check_voice("Zira"), (True, ""))
+            ok, problem = voices.check_voice("Zirra")
+            self.assertFalse(ok)
+            self.assertIn("Microsoft Zira", problem)
+            self.assertEqual(voices.language_key("Microsoft Haruka"), "ja")
+            self.assertEqual(voices.for_others(None, "Microsoft Zira", "en"), {"en": "Microsoft Zira"})
+            self.assertEqual(voices.resolve_voice("Microsoft Haruka", "en"), "Microsoft David")
+
+    def test_the_windows_speech_helper_is_told_the_voice_and_rate(self):
+        with windows_machine():
+            command = voices.speech_command("auto", 204, "en")
+            from voice_companion import windows_voices
+            self.assertEqual(command[0], sys.executable)
+            self.assertTrue(command[1].endswith("windows_voices.py"))
+            self.assertEqual(command[2:], ["--voice", "Microsoft David", "--rate", "204"])
+            self.assertEqual(voices.speech_command("auto", 180, "en", None, 0.6)[2:],
+                             ["--voice", "Microsoft David", "--rate", "180", "--volume", "0.60"])
+            self.assertEqual(voices.describe("en")[0], "Microsoft David (basic, en-US)")
+            self.assertEqual(voices.fallback_voice("en"), "Microsoft David")
+
+    def test_a_stand_in_still_speaks_the_windows_voice_chosen(self):
+        with windows_machine(stubbed=True), mock.patch.object(voices, "SAY", "/usr/bin/say"):
+            self.assertEqual(voices.speech_command("auto", 204, "en"),
+                             ["/usr/bin/say", "-v", "Microsoft David", "-r", "204"])
+
+    def test_a_language_without_a_windows_voice_keeps_its_engine(self):
+        rows = [{"name": "Microsoft David", "language": "en-US", "gender": "Male"}]
+        with windows_machine(rows=rows), \
+                mock.patch.object(voices, "_engine_default", return_value=None), \
+                mock.patch.object(voices, "_engine_fallback", return_value="espeak:ja"):
+            self.assertEqual(voices.resolve_voice("auto", "ja"), "espeak:ja")
+            self.assertEqual(voices.fallback_voice("ja"), "espeak:ja")
+
+
 class SpeakHelperTest(unittest.TestCase):
     def test_a_long_sentence_in_any_language_gets_the_time_it_needs(self):
         # A slow voice says two or three Japanese characters a second.

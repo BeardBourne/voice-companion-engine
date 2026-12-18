@@ -358,6 +358,10 @@ def print_voice_ladder():
     if sys.platform == "darwin":
         print("Each language gets a Siri voice if one is installed, then Premium, Enhanced, basic.")
         print("Download voices in System Settings, Accessibility, Spoken Content, System Voice, Manage Voices.")
+    elif sys.platform == "win32":
+        print("Each language gets its best installed Windows voice (OneCore); with none for a language, "
+              "the first installed engine.")
+        print("Add voices in Settings, Time & Language, Speech.")
     else:
         print("Each language gets the voice of the first installed engine: Piper, then Kokoro, then eSpeak.")
     print("Choose one with `%s`. `%s` lists the voices of a language, and `%s` goes back to the best one. "
@@ -513,7 +517,9 @@ def _voice_lines(needle):
     if listed is None:
         names = sorted(key for key, (_name, tag) in say.items() if keeps(tag, key))
         lines += [say[name][0] for name in names]
-        if names:
+        if names and sys.platform == "win32":
+            lines.append("Add voices in Settings, Time & Language, Speech.")
+        elif names:
             lines.append("Run `%s` to list voice identifiers and use Siri voices." % as_typed("setup"))
     else:
         for voice in listed:
