@@ -33,12 +33,22 @@ def player():
     return shutil.which("paplay") or shutil.which("pw-play")
 
 
+def tool_name(tool):
+    """The player's name as people read it: its file name, without the `.py` of a stand-in."""
+    name = os.path.basename(tool)
+    return name[:-3] if name.lower().endswith(".py") else name
+
+
 def pipe_argv(tool, sample_rate):
-    """The command that plays 16-bit mono sound that arrives on its standard input."""
+    """The command that plays 16-bit mono sound that arrives on its standard input.
+
+    A player written in Python (a stand-in named *.py) runs through the interpreter.
+    """
+    prefix = [sys.executable] if tool.lower().endswith(".py") else []
     if os.path.basename(tool).startswith("pw-play"):
         # PipeWire's player has no --raw, and wants a file name: - is its standard input (tried on PipeWire 1.0.5).
-        return [tool, "--rate", str(sample_rate), "--channels", "1", "--format", "s16", "-"]
-    return [tool, "--raw", "--format=s16le", "--rate=%d" % sample_rate, "--channels=1"]
+        return prefix + [tool, "--rate", str(sample_rate), "--channels", "1", "--format", "s16", "-"]
+    return prefix + [tool, "--raw", "--format=s16le", "--rate=%d" % sample_rate, "--channels=1"]
 
 
 def _plays(tool):
@@ -144,10 +154,10 @@ def check(portaudio=True):
         return True, "", ""  # a Mac always has an output
     tool = player()
     if tool and _plays(tool):
-        return True, "through " + os.path.basename(tool), ""
+        return True, "through " + tool_name(tool), ""
     if portaudio and _portaudio_has_output():
         return True, "through PortAudio", ""
-    found = ("%s is installed, but no sound server answered it" % os.path.basename(tool) if tool
+    found = ("%s is installed, but no sound server answered it" % tool_name(tool) if tool
              else "there is no sound player (paplay or pw-play)")
     if portaudio:
         found += ", and PortAudio has no sound output"

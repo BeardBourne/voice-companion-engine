@@ -348,6 +348,7 @@ class PlayKeyTest(BridgeCase):
         front.quiet(0.5)
 
     def test_play_while_the_front_end_reads_is_the_key_as_ever(self):
+        self.env["VC_SAY_SLEEP"] = "30"  # the sentences last until the test pauses: 0.1 s raced the pause on a slow runner
         front = self.start()
         front.send({"cmd": "hello", "client": "test", "keys": ["play"]})
         front.get()
@@ -441,11 +442,3 @@ class PlayFromTheFrontEndTest(BridgeCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

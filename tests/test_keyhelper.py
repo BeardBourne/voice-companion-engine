@@ -470,9 +470,16 @@ class PlayWithoutControllerTest(unittest.TestCase):
                 self.assertEqual(front.take(), [("play", self.SESSION)])
 
     def test_a_socket_that_nobody_listens_on_is_no_controller_either(self):
-        stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        stale.bind(os.path.join(self.control, self.SESSION + ".sock"))
-        stale.close()  # what a controller that was killed leaves behind: the file, and nobody
+        from voice_companion import platforms
+        stale_path = os.path.join(self.control, self.SESSION + ".sock")
+        if platforms.IS_WINDOWS:
+            stale = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            platforms.bind_endpoint(stale, stale_path)  # an endpoint file that names a port nobody listens on
+            stale.close()
+        else:
+            stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            stale.bind(stale_path)
+            stale.close()  # what a controller that was killed leaves behind: the file, and nobody
         front = self.front_end()
         for platform in ("mac", "linux"):
             self.helper(platform).play()
@@ -558,11 +565,3 @@ class PlayWithoutControllerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("tests the Mac and Linux media-key helpers and their shell launchers")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

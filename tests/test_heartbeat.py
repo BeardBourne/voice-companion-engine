@@ -20,7 +20,9 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from playback_support import ControllerCase, MicCase, read, wait_for, wait_until, write_executable  # noqa: E402
+import support  # noqa: E402
+import standins  # noqa: E402
+from playback_support import ControllerCase, MicCase, read, wait_for, wait_until  # noqa: E402
 from voice_companion import controller as vc_controller  # noqa: E402
 
 # What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the controller.
@@ -28,18 +30,13 @@ REACHES = ["voice_companion/controller.py"]
 
 # What the short sound is started with, on the platform the controller runs.
 CHIME_ARGS = ("-v 0.3 /System/Library/Sounds/Tink.aiff" if sys.platform == "darwin"
+              else "SystemNotification" if sys.platform == "win32"
               else "/usr/share/sounds/freedesktop/stereo/complete.oga")
 
 LINE = "Still working."
 # What Claude Code writes in its transcript when the user stops a turn with Esc, as the plugin names it: each line
 # whole, up to its closing quote.
 STOPPED = ('"text":"[Request interrupted by user]"', '"text":"[Request interrupted by user for tool use]"')
-# A stand-in for the player of the short sound: it writes down what it was asked to play, and plays nothing.
-SOUND_STUB = """#!/bin/sh
-printf '%s\\n' "$*" >> "$VC_SOUND_LOG"
-"""
-
-
 def stopped_record(variant="]"):
     """The line Claude Code writes when Esc stops a turn, compact as it writes it."""
     return json.dumps({"type": "user", "message": {"role": "user", "content": [
@@ -171,7 +168,7 @@ class HeartbeatTest(HeartbeatCase):
         self.arm(after=0.4)
         time.sleep(1.5)
         self.assertEqual(self.count(), 0)
-        os.unlink(os.path.join(self.home_dir, "owner.json"))  # the voice is free: no other session has it
+        support.unlink(os.path.join(self.home_dir, "owner.json"))  # the voice is free: no other session has it
         self.assertTrue(self.heard_within(5))
 
     def test_a_number_that_makes_no_sense_is_the_default(self):
@@ -258,8 +255,8 @@ class ChimeTest(HeartbeatCase):
         sound = tempfile.TemporaryDirectory()
         self.addCleanup(sound.cleanup)
         self.sound_log = os.path.join(sound.name, "sound.log")
-        write_executable(os.path.join(sound.name, "sound-stub"), SOUND_STUB)
-        self.EXTRA_ENV = dict(HeartbeatCase.EXTRA_ENV, VC_SOUND=os.path.join(sound.name, "sound-stub"),
+        standins.write(os.path.join(sound.name, "sound-stub.py"), "sound", style="args")  # see standins.py
+        self.EXTRA_ENV = dict(HeartbeatCase.EXTRA_ENV, VC_SOUND=os.path.join(sound.name, "sound-stub.py"),
                               VC_SOUND_LOG=self.sound_log)
         super().setUp()
 
@@ -278,7 +275,7 @@ class ChimeTest(HeartbeatCase):
         with open(os.path.join(self.home_dir, "owner.json"), "w", encoding="utf-8") as handle:
             json.dump({"session": "another-session", "since": time.time()}, handle)
         self.assertFalse(self.arm(turn="t1", chime=True)["chimed"])
-        os.unlink(os.path.join(self.home_dir, "owner.json"))
+        support.unlink(os.path.join(self.home_dir, "owner.json"))
         self.end(turn="t2")
         self.assertEqual(self.arm(turn="t2", chime=True), {"ok": True, "armed": False, "why": "ended"})
         self.request({"cmd": "off"})  # the home folder is the test's own: nothing outside it is turned off
@@ -296,14 +293,14 @@ class ChimeTest(HeartbeatCase):
                     given.pop(name, None)
             done = subprocess.run([sys.executable, "-c", "from voice_companion import controller; "
                                    "print(controller.SOUND_PLAYER)"], cwd=ROOT, env=given, capture_output=True,
-                                  text=True, timeout=30)
+                                  encoding="utf-8", text=True, timeout=30)
             self.assertEqual(done.returncode, 0, done.stderr)
             return done.stdout.strip()
 
         self.assertEqual(player(VC_SAY="/bin/true"), "")  # every test that stands in for `say` hears no sound
         self.assertEqual(player(VC_SAY="/bin/true", VC_SOUND="/bin/true"), "/bin/true")
-        expected = "/usr/bin/afplay" if sys.platform == "darwin" else (
-            shutil.which("paplay") or shutil.which("pw-play") or "")
+        expected = "winsound" if sys.platform == "win32" else (
+            "/usr/bin/afplay" if sys.platform == "darwin" else (shutil.which("paplay") or shutil.which("pw-play") or ""))
         self.assertEqual(player(), expected)  # only read here: nothing is played
 
 
@@ -319,7 +316,7 @@ class HeartbeatMicTest(MicCase):
         self.assertTrue(wait_until(self.held, timeout=4))
         time.sleep(1.5)
         self.assertNotIn(LINE, read(self.say_log))
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         self.assertTrue(wait_until(lambda: not self.held(), timeout=5))
         freed = time.time()
         wait_for(self.say_log, LINE, timeout=6)
@@ -334,8 +331,8 @@ class ChimeMicTest(MicCase):
         sound = tempfile.TemporaryDirectory()
         self.addCleanup(sound.cleanup)
         self.sound_log = os.path.join(sound.name, "sound.log")
-        write_executable(os.path.join(sound.name, "sound-stub"), SOUND_STUB)
-        self.EXTRA_ENV = dict(MicCase.EXTRA_ENV, VC_SOUND=os.path.join(sound.name, "sound-stub"),
+        standins.write(os.path.join(sound.name, "sound-stub.py"), "sound", style="args")
+        self.EXTRA_ENV = dict(MicCase.EXTRA_ENV, VC_SOUND=os.path.join(sound.name, "sound-stub.py"),
                               VC_SOUND_LOG=self.sound_log)
         super().setUp()
 
@@ -347,7 +344,7 @@ class ChimeMicTest(MicCase):
         self.mic("input running")
         self.assertEqual(self.chime("t1"), {"ok": True, "armed": True, "chimed": False})
         self.assertTrue(self.held())
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         self.assertTrue(wait_until(lambda: not self.held(), timeout=5))
         self.assertTrue(self.chime("t2")["chimed"])
         self.assertTrue(wait_until(lambda: os.path.exists(self.sound_log), timeout=5))
@@ -356,11 +353,3 @@ class ChimeMicTest(MicCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

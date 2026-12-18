@@ -112,6 +112,7 @@ class PureRulebookTest(unittest.TestCase):
             self.assertEqual(names & {"os", "sys", "subprocess", "socket", "time", "state", "voices"}, set(), name)
 
 
+@unittest.skipIf(sys.platform == "win32", "the launchers (bin/vc, bin/vc-python, install.sh) are POSIX shell scripts")
 class LauncherTest(unittest.TestCase):
     """bin/vc-python picks the interpreter. Before the Command Line Tools, /usr/bin/python3 is a stub that asks
     to install them and fails, so it is never picked then. The launcher is run as a copy that names the
@@ -200,7 +201,11 @@ class DocsTest(unittest.TestCase):
     def test_launchers_and_installer_exist_and_run(self):
         for name in (("bin", "vc"), ("bin", "vc-python"), ("install.sh",)):
             path = os.path.join(ROOT, *name)
-            self.assertTrue(os.access(path, os.X_OK), name)
+            self.assertTrue(os.path.isfile(path), name)
+            if sys.platform != "win32":  # Windows keeps no mode bits; it has its own launchers
+                self.assertTrue(os.access(path, os.X_OK), name)
+        for name in (("bin", "vc.cmd"), ("bin", "vc-python.cmd")):
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, *name)), name)
 
     def test_every_setting_is_documented(self):
         from voice_companion import cli
@@ -251,11 +256,3 @@ class DocsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("tests the POSIX shell launchers (bin/vc, bin/vc-python, install.sh)")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

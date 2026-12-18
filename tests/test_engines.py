@@ -10,7 +10,7 @@ import importlib.util
 import io
 import json
 import os
-import shlex
+import pathlib
 import subprocess
 import sys
 import sysconfig
@@ -24,6 +24,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import standins  # noqa: E402
 import support  # noqa: E402
 from voice_companion import engines  # noqa: E402
 from voice_companion.engines import install  # noqa: E402
@@ -206,13 +207,14 @@ class EngineCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = self.tmp.name
         self.home = os.path.join(self.dir, "home")
-        support.write_executable(os.path.join(self.dir, "say-stub"), support.STUB_SAY)
+        support.write_say(os.path.join(self.dir, support.SAY))
         self.env = support.env_for(self.dir)
         self.env.update({"VC_FAKE_ENGINE": "1", "VC_FAKE_ENGINE_CPS": "0.02", "VC_ENGINE_IDLE": "30",
                          "VC_ENGINE_RETIRE_QUIET": "0.6"})
 
     def tearDown(self):
-        self.py("engines.stop_all('shutdown')")
+        self.py(support.STOP_ENGINES)
+        support.wait_unlinked(os.path.join(self.dir, "home", "engines"))
         support.stop_controllers(self.dir)
         self.tmp.cleanup()
 
@@ -339,14 +341,22 @@ class ServerTest(EngineCase):
     def test_a_retiring_server_finishes_the_reading_first(self):
         self.speak("The first sentence of a reading.")
         pid = self.status()["pid"]
-        self.py("engines.stop_all('retire')")
-        # The next sentence of the same reading follows at once, as the
-        # playback controller sends it: the same server must read it.
-        for sentence in ("The second sentence.", "And the third one."):
-            code, errors = self.speak(sentence)
-            self.assertEqual((code, errors), (0, ""))
-            self.assertEqual(self.status()["pid"], pid)
-        self.assertEqual(self.status()["counts"]["spoken"], 3)
+        # The next sentence of the same reading follows at once, as the playback controller sends it: the same
+        # server must read it. One process sends `retire` and then the two sentences, each as soon as the one
+        # before it has been spoken: started as programs of their own (two for each sentence, the command and
+        # its client) their start could outlast the quiet a retiring server waits for here (0.6 s), and the
+        # server would leave between two sentences. Forced with a pause after `retire`: a new server, a new pid.
+        out = self.py('''
+def speak(text):
+    answer = engines.request("fake", {"cmd": "speak", "text": text, "next": "", "voice": "en",
+                                      "speed": engines.speed("fake", 204), "language": "en", "volume": 1.0},
+                             timeout=60.0)
+    return answer.get("ok"), engines.request("fake", {"cmd": "status"})["pid"]
+engines.request("fake", {"cmd": "retire"})
+pids = [speak("The second sentence."), speak("And the third one.")]
+print(json.dumps({"pids": pids, "spoken": engines.request("fake", {"cmd": "status"})["counts"]["spoken"]}))
+''')
+        self.assertEqual(json.loads(out), {"pids": [[True, pid], [True, pid]], "spoken": 3})
         self.assertTrue(support.wait_until(lambda: self.py("print(engines.running('fake'))") == "False"))
 
     def test_phrases_of_one_sentence_are_made_in_the_order_they_are_heard(self):
@@ -541,6 +551,7 @@ class InstallerTest(unittest.TestCase):
                        mock.patch.object(engines, "installed", side_effect=lambda name: os.path.exists(
                            os.path.join(home, "installed.json"))),
                        mock.patch.object(engines, "stop_all"), mock.patch.object(install, "kokoro_supported"),
+                       mock.patch.object(install, "_sound_ready"),  # a runner has no sound output; this is not its test
                        mock.patch.object(install, "fetch", side_effect=offline)]
             for patch in patches:
                 patch.start()
@@ -600,17 +611,18 @@ class InstallerTest(unittest.TestCase):
                 handle.write(b"voice data")
             good = hashlib.sha256(b"voice data").hexdigest()
             target = os.path.join(tmp, "out", "file.bin")
-            self.assertEqual(install.fetch("file://" + source, target, good), target)
+            uri = pathlib.Path(source).as_uri()  # a file URL that names a Windows drive letter too
+            self.assertEqual(install.fetch(uri, target, good), target)
             with open(target, "rb") as handle:
                 self.assertEqual(handle.read(), b"voice data")
             other = os.path.join(tmp, "out", "other.bin")
             with self.assertRaises(install.SetupError) as raised:
-                install.fetch("file://" + source, other, "0" * 64)
+                install.fetch(uri, other, "0" * 64)
             self.assertIn("not the expected file", str(raised.exception))
             self.assertFalse(os.path.exists(other))
             self.assertFalse(os.path.exists(other + ".part"))
             with self.assertRaises(install.SetupError):
-                install.fetch("file://" + source + ".missing", other, good)
+                install.fetch(pathlib.Path(source + ".missing").as_uri(), other, good)
 
     def test_archive_cannot_write_outside_its_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -762,7 +774,7 @@ class RemoveLinkTest(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def folder(self, name, files):
-        path = os.path.join(self.root, name)
+        path = os.path.join(self.root, *name.split("/"))  # a path of this system, not a typed one
         os.makedirs(path, exist_ok=True)
         for relative, content in files.items():
             os.makedirs(os.path.dirname(os.path.join(path, relative)), exist_ok=True)
@@ -949,7 +961,7 @@ class StopOneServerTest(unittest.TestCase):
         return done.stdout.strip()
 
     def test_it_stops_the_server_that_runs_and_says_none_ran_after(self):
-        self.addCleanup(self.py, "engines.stop_all('shutdown')")
+        self.addCleanup(self.py, support.STOP_ENGINES)
         self.assertEqual(self.py("print(engines.start_server('fake'))"), "True")
         self.assertEqual(self.py("print(engines.stop('fake'), engines.running('fake'))"), "True False")
         self.assertEqual(self.py("print(engines.stop('fake'))"), "None")
@@ -957,11 +969,15 @@ class StopOneServerTest(unittest.TestCase):
 
 class LongPathTest(unittest.TestCase):
     def test_a_long_home_folder_still_gets_a_socket_path(self):
-        from voice_companion import state
+        from voice_companion import platforms, state
         short = os.path.join("/Users/someone/.voice-companion/control", "s" * 36 + ".sock")
         self.assertEqual(state.socket_file(short), short)
         long_path = os.path.join("/Users", "x" * 90, ".voice-companion/control", "s" * 36 + ".sock")
         moved = state.socket_file(long_path)
+        if platforms.IS_WINDOWS:
+            # Windows has no 104-character limit on a socket's path: the endpoint is a file that names a port.
+            self.assertEqual(moved, long_path)
+            return
         self.assertNotEqual(moved, long_path)
         self.assertLessEqual(len(moved.encode("utf-8")), state.MAX_SOCKET_PATH)
         self.assertEqual(moved, state.socket_file(long_path))  # stable for the same place
@@ -1041,6 +1057,33 @@ class PlatformSupportTest(unittest.TestCase):
         with mock.patch.object(install.sys, "platform", "darwin"), \
                 mock.patch.object(install.platform, "machine", return_value="arm64"):
             self.assertIn("aarch64-apple-darwin", install._runtime()["file"])
+        with mock.patch.object(install.sys, "platform", "win32"), \
+                mock.patch.object(install.platform, "machine", return_value="AMD64"):
+            self.assertIn("x86_64-pc-windows-msvc", install._runtime()["file"])
+
+    def test_the_unpacked_runtime_python_is_the_platforms(self):
+        with mock.patch.object(install.sys, "platform", "win32"):
+            self.assertEqual(install._runtime_python("h"), os.path.join("h", "python", "python.exe"))
+        with mock.patch.object(install.sys, "platform", "linux"):
+            self.assertEqual(install._runtime_python("h"), os.path.join("h", "python", "bin", "python3"))
+
+    def test_piper_accepts_64_bit_windows_and_its_packages_are_the_windows_list(self):
+        with mock.patch.object(install.sys, "platform", "win32"), \
+                mock.patch.object(install.platform, "machine", return_value="AMD64"):
+            install.piper_supported()
+            self.assertEqual(install._piper_requirements(), install.PIPER_REQUIREMENTS_WINDOWS)
+        with mock.patch.object(install.sys, "platform", "win32"), \
+                mock.patch.object(install.platform, "machine", return_value="ARM64"):
+            with self.assertRaises(install.SetupError) as raised:
+                install.piper_supported()
+        self.assertIn("64-bit x86 Windows", str(raised.exception))
+
+    def test_kokoro_still_refuses_windows(self):
+        with mock.patch.object(install.sys, "platform", "win32"), \
+                mock.patch.object(install.platform, "machine", return_value="AMD64"):
+            with self.assertRaises(install.SetupError) as raised:
+                install.kokoro_supported()
+        self.assertIn("not set up on Windows yet", str(raised.exception))
 
     def test_piper_accepts_linux_and_apple_silicon(self):
         with mock.patch.object(install.sys, "platform", "linux"), \
@@ -1223,9 +1266,7 @@ class ESpeakBackendTest(unittest.TestCase):
             handle.setframerate(rate)
             handle.writeframes(value.to_bytes(2, "little", signed=True) * frames)
         log = os.path.join(tmp, "text.log")
-        binary = os.path.join(tmp, "espeak-stub")
-        support.write_executable(binary, "#!/bin/sh\ncat > %s\ncat %s\n" % (
-            shlex.quote(log), shlex.quote(wav)))
+        binary = standins.write(os.path.join(tmp, "espeak-stub.py"), "espeak", log=log, wav=wav)  # see standins.py
         return binary, log, frames
 
     def test_reads_the_wav_the_program_writes_and_keeps_the_text_off_the_command_line(self):
@@ -1405,11 +1446,3 @@ class RunAsFileTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("starts engine servers with POSIX stand-ins and Unix sockets")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

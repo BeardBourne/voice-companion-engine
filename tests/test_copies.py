@@ -10,6 +10,7 @@ import json
 import os
 import plistlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -48,20 +49,30 @@ class HomeCase(unittest.TestCase):
         self.tmp.cleanup()
 
     def py(self, *code):
-        done = subprocess.run(support.python(*code), env=self.env, capture_output=True, text=True, timeout=60)
+        done = subprocess.run(support.python(*code), env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout.strip()
 
     def copy_with_vc(self, folder, name):
         """A folder with a `vc` that says who answered, as a copy of the engine would."""
         os.makedirs(os.path.join(folder, "bin"), exist_ok=True)
+        if sys.platform == "win32":
+            # On Windows a copy's `vc` is bin/vc.cmd: a launcher that starts its own Python script.
+            support.write_executable(os.path.join(folder, "bin", "vc-copy.py"),
+                                     "import os, sys\n"
+                                     "line = '|'.join([%r, os.environ.get('VC_LAUNCH_ROOT', ''), ' '.join(sys.argv[1:])])\n"
+                                     "os.write(1, (line + '\\n').encode('utf-8'))\n" % name)
+            support.write_executable(os.path.join(folder, "bin", "vc.cmd"),
+                                     '@echo off\n"%s" "%%~dp0vc-copy.py" %%*\n' % sys.executable)
+            return folder
         support.write_executable(os.path.join(folder, "bin", "vc"),
                                  '#!/bin/sh\nprintf "%s|%s|%s\\n" "' + name + '" "$VC_LAUNCH_ROOT" "$*"\n')
         return folder
 
     def shim(self, *args):
-        return subprocess.run([os.path.join(self.home, "bin", "vc"), *args], env=self.env, capture_output=True,
-                              text=True, timeout=30)
+        shim = os.path.join(self.home, "bin", "vc.cmd" if sys.platform == "win32" else "vc")
+        # Windows starts a .cmd file itself; `cmd /c` would misread the quotes of an argument with a space.
+        return subprocess.run([shim, *args], env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=30)
 
 
 class WhichCopyAnswersTest(HomeCase):
@@ -89,20 +100,20 @@ class WhichCopyAnswersTest(HomeCase):
         self.py("from voice_companion import state\nstate.record_plugin_root(%r)" % moved)
         self.assertEqual(answer(), (0, "plugin|%s|status now" % moved, ""))
         # Its old folder goes, as an update leaves it; nothing changes.
-        subprocess.run(["rm", "-rf", plugin], check=True)
+        shutil.rmtree(plugin)
         self.assertEqual(answer()[1], "plugin|%s|status now" % moved)
         # The plugin is removed, and its record names a folder that is gone: the reader answers again.
-        subprocess.run(["rm", "-rf", moved], check=True)
+        shutil.rmtree(moved)
         self.assertEqual(answer(), (0, "reader|%s|status now" % reader, ""))
         self.assertEqual(python_says(), reader)
         # A Mac with only a plugin: it answers, so plugin-only users keep `vc`.
-        subprocess.run(["rm", "-rf", reader], check=True)
+        shutil.rmtree(reader)
         alone = self.copy_with_vc(os.path.join(self.dir, "plugin-3"), "plugin")
         self.py("from voice_companion import state\nstate.record_plugin_root(%r)" % alone)
         self.assertEqual(answer(), (0, "plugin|%s|status now" % alone, ""))
         self.assertEqual(python_says(), alone)
         # Both are gone: it says so, and fails.
-        subprocess.run(["rm", "-rf", alone], check=True)
+        shutil.rmtree(alone)
         code, out, err = answer()
         self.assertEqual((code, out), (1, ""))
         self.assertIn("not installed", err)
@@ -114,36 +125,47 @@ class WhichCopyAnswersTest(HomeCase):
         out = self.shim("say", "two words", "--now").stdout.strip()
         self.assertEqual(out, "reader|%s|say two words --now" % reader)
 
+    @unittest.skipIf(sys.platform == "win32", "the Quick Action is macOS-only")
     def test_the_command_for_the_quick_action_is_the_shim(self):
         command = self.py("from voice_companion import quick_action\nprint(quick_action.command())")
         self.assertEqual(command, os.path.join(self.home, "bin", "vc") + " say --now")
 
 
 class ShimWritingTest(HomeCase):
+    def shim_path(self):
+        return os.path.join(self.home, "bin", "vc.cmd" if sys.platform == "win32" else "vc")
+
     def written(self):
-        with open(os.path.join(self.home, "bin", "vc"), encoding="utf-8") as handle:
+        with open(self.shim_path(), encoding="utf-8") as handle:
             return handle.read()
 
     def test_a_copy_does_not_write_over_a_script_with_a_higher_number(self):
         os.makedirs(os.path.join(self.home, "bin"))
-        newer = "#!/bin/sh\n# vc-shim 99\necho the future\n"
-        support.write_executable(os.path.join(self.home, "bin", "vc"), newer)
+        newer = ("@echo off\nrem vc-shim 99\necho the future\n" if sys.platform == "win32"
+                 else "#!/bin/sh\n# vc-shim 99\necho the future\n")
+        support.write_executable(self.shim_path(), newer)
         self.assertEqual(self.py("from voice_companion import state\nprint(state.ensure_cli_shim())"), "False")
         self.assertEqual(self.written(), newer)
 
     def test_an_older_or_unnumbered_script_is_replaced_and_a_current_one_is_left(self):
         os.makedirs(os.path.join(self.home, "bin"))
-        support.write_executable(os.path.join(self.home, "bin", "vc"), OLD_SHIM)
+        old = "@echo off\necho the old one\n" if sys.platform == "win32" else OLD_SHIM
+        support.write_executable(self.shim_path(), old)
         self.assertEqual(self.py("from voice_companion import state\nprint(state.ensure_cli_shim())"), "True")
-        self.assertEqual(re.search(r"^# vc-shim (\d+)$", self.written(), re.M).group(1), "2")
+        self.assertEqual(re.search(r"^(?:#|rem) vc-shim (\d+)$", self.written(), re.M | re.I).group(1), "2")
         self.assertEqual(self.py("from voice_companion import state\nprint(state.ensure_cli_shim())"), "False")
-        self.assertTrue(os.access(os.path.join(self.home, "bin", "vc"), os.X_OK))
+        if sys.platform != "win32":  # Windows has no mode bits: the shim lives in the user's own home folder
+            self.assertTrue(os.access(self.shim_path(), os.X_OK))
         self.assertEqual(self.py("from voice_companion import state\nprint(state.shim_version(open(state.CLI_SHIM).read()))"), "2")
 
     def test_the_script_is_private_to_the_user_and_names_the_folder_it_belongs_to(self):
         self.py("from voice_companion import state\nstate.ensure_cli_shim()")
-        self.assertIn("VC_HOME=${VC_HOME:-%s}" % self.home, self.written())
-        self.assertEqual(oct(os.stat(os.path.join(self.home, "bin")).st_mode & 0o777), "0o700")
+        if sys.platform == "win32":
+            self.assertIn('if not defined VC_HOME set "VC_HOME=%~dp0.."', self.written())
+            self.assertTrue(os.path.isfile(os.path.join(self.home, "bin", "vc-shim.py")))
+        else:
+            self.assertIn("VC_HOME=${VC_HOME:-%s}" % self.home, self.written())
+            self.assertEqual(oct(os.stat(os.path.join(self.home, "bin")).st_mode & 0o777), "0o700")
 
 
 class SharedSettingsTest(HomeCase):
@@ -156,7 +178,7 @@ class SharedSettingsTest(HomeCase):
             json.dump({"rate": 200, "summary": False, "summary_min_chars": 500, "future": [1, 2], "voices": {"ja": "Kyoko"}},
                       handle)
         done = subprocess.run([sys.executable, os.path.join(ROOT, "voice_companion", "cli.py"), "config", "rate", "230"],
-                              env=self.env, capture_output=True, text=True, timeout=30)
+                              env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         config = self.config()
         self.assertEqual(config["rate"], 230)
@@ -186,7 +208,7 @@ class SharedSettingsTest(HomeCase):
         self.assertEqual(out, [1, 204, 204, None, None])  # as for any other speed that is no number
         for words, said in ((("speed",), "1\u00d7 (204 words a minute; normal speed 204)"), (("config", "speed"), "speed=1")):
             done = subprocess.run([sys.executable, os.path.join(ROOT, "voice_companion", "cli.py"), *words],
-                                  env=self.env, capture_output=True, text=True, timeout=30)
+                                  env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=30)
             self.assertEqual((done.returncode, done.stderr, done.stdout.splitlines()[:1]), (0, "", [said]), words)
 
     def test_a_multiple_of_zero_or_less_reads_as_the_normal_speed_like_one_that_is_no_number(self):
@@ -248,11 +270,11 @@ class SharedSettingsTest(HomeCase):
         done = subprocess.run(support.python(
             "from voice_companion import state\n"
             "state.add_settings({'final': ('everything', ('full', 'brief'))})"),
-            env=self.env, capture_output=True, text=True, timeout=60)
+            env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=60)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("The default of final must be one of full, brief", done.stderr)
         done = subprocess.run(support.python("from voice_companion import state\nstate.add_settings({'x': ('a', ())})"),
-                              env=self.env, capture_output=True, text=True, timeout=60)
+                              env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=60)
         self.assertNotEqual(done.returncode, 0)
 
     def test_a_setting_of_phrases_is_a_list_and_reads_as_its_default_when_it_has_none(self):
@@ -295,7 +317,7 @@ class SharedSettingsTest(HomeCase):
 
     def vc_with_words(self, *args):
         return subprocess.run([sys.executable, "-c", self.VC_WITH_WORDS, *args], env=dict(self.env, PYTHONPATH=ROOT),
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, encoding="utf-8", text=True, timeout=60)
 
     def test_vc_config_takes_one_of_the_words_and_refuses_any_other(self):
         done = self.vc_with_words("config", "final")
@@ -429,6 +451,7 @@ class MediaAppTest(unittest.TestCase):
 
 
 class MediaWrapperTest(HomeCase):
+    @unittest.skipIf(sys.platform == "win32", "the Now Playing helper is started by a POSIX shell script")
     def test_the_app_starts_the_helper_through_the_shared_command(self):
         wrapper = os.path.join(ROOT, "native", "VoiceCompanionMedia.app", "Contents", "MacOS", "VoiceCompanionMedia")
         os.makedirs(os.path.join(self.home, "bin"))
@@ -438,6 +461,7 @@ class MediaWrapperTest(HomeCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(support.read(os.path.join(self.dir, "ran")), "media")
 
+    @unittest.skipIf(sys.platform == "win32", "the Now Playing helper is started by a POSIX shell script")
     def test_without_the_shared_command_it_leaves_quietly(self):
         wrapper = os.path.join(ROOT, "native", "VoiceCompanionMedia.app", "Contents", "MacOS", "VoiceCompanionMedia")
         done = subprocess.run(["sh", wrapper], env=self.env, capture_output=True, timeout=20)
@@ -446,7 +470,8 @@ class MediaWrapperTest(HomeCase):
     def test_a_helper_of_a_copy_that_no_longer_answers_is_stopped_by_the_controller(self):
         plugin = os.path.join(self.dir, "plugin")
         os.makedirs(os.path.join(plugin, "bin"))
-        support.write_executable(os.path.join(plugin, "bin", "vc"), "#!/bin/sh\n")
+        support.write_executable(os.path.join(plugin, "bin", "vc.cmd" if sys.platform == "win32" else "vc"),
+                                 "@echo off\n" if sys.platform == "win32" else "#!/bin/sh\n")
         out = self.py(
             "import os, time\n"
             "from unittest import mock\n"
@@ -467,11 +492,3 @@ class MediaWrapperTest(HomeCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("compares copies and launchers that are POSIX shell scripts")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

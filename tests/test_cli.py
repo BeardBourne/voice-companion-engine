@@ -37,45 +37,62 @@ class CliTest(cli_support.CliCase):
         self.assertIn("No installed voice is named Samantah", bad.stdout)
         self.assertIn("Run `vc voice` to list them", bad.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.home, "config.json")))  # nothing was chosen
-        if not ENGLISH_VOICE:
-            self.skipTest("no English voice is installed")
-        good = self.vc("voice", ENGLISH_VOICE)
+        voice = self.english_voice()
+        good = self.vc("voice", voice)
         self.assertEqual(good.returncode, 0, good.stdout)
         self.assertIn("The voice is now ", good.stdout)
-        self.assertEqual(self.config()["voice"], ENGLISH_VOICE)
+        self.assertEqual(self.config()["voice"], voice)
         # The name may be typed as several words, as in a typed command.
-        self.assertEqual(self.vc("voice", *ENGLISH_VOICE.split()).returncode, 0)
-        self.assertEqual(self.config()["voice"], ENGLISH_VOICE)
+        self.assertEqual(self.vc("voice", *voice.split()).returncode, 0)
+        self.assertEqual(self.config()["voice"], voice)
         self.assertEqual(self.vc("voice", "auto").returncode, 0)
         self.assertEqual(self.config()["voice"], "auto")
         # The settings file takes the same words, as an escape hatch.
         self.assertEqual(self.vc("config", "voice", "Samantah").returncode, 1)
-        self.assertEqual(self.vc("config", "voice", ENGLISH_VOICE).returncode, 0)
+        self.assertEqual(self.vc("config", "voice", voice).returncode, 0)
+
+    def with_espeak_voices(self):
+        """eSpeak NG's voices, as an installed engine in the private home: a filter has voices to match on any
+        system, also where there are none of `say` (Linux). Nothing is run."""
+        folder = os.path.join(self.home, "engines", "espeak")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "installed.json"), "w", encoding="utf-8") as handle:
+            json.dump({"engine": "espeak"}, handle)
+        self.env["VC_ESPEAK"] = sys.executable  # an executable file is all that listing eSpeak's voices asks
+
+    def english_voice(self):
+        """A voice this machine has: `say`'s where it lists English voices (the Mac), else eSpeak NG's in the
+        private home, which Linux and Windows have (see with_espeak_voices)."""
+        if ENGLISH_VOICE:
+            return ENGLISH_VOICE
+        self.with_espeak_voices()
+        return "espeak:en-us"
 
     def test_a_voice_that_is_not_named_lists_the_voices_that_match_it(self):
+        self.with_espeak_voices()  # voices to match, also on a machine with no voices of `say`
         out = self.vc("voice", "en")
         self.assertEqual(out.returncode, 0, out.stdout)
         self.assertIn("No voice is named en. These voices match it:", out.stdout)
         self.assertIn("Use one of these names with `vc voice NAME`.", out.stdout)
-        self.assertNotIn("kokoro:", out.stdout)  # the voices the user has: no engine is installed in this home
+        self.assertIn("espeak:en-us", out.stdout)  # the engine voices the user has
+        self.assertNotIn("kokoro:", out.stdout)  # no kokoro is installed in this home
         self.assertFalse(os.path.exists(os.path.join(self.home, "config.json")))  # nothing was chosen
         nothing = self.vc("voice", "zzzz")
         self.assertEqual(nothing.returncode, 1)
         self.assertNotIn("These voices match", nothing.stdout)
 
     def test_voice_for_one_language(self):
-        if not ENGLISH_VOICE:
-            self.skipTest("no English voice is installed")
+        voice = self.english_voice()
         self.assertEqual(self.vc("config", "voice.en").stdout.strip(), "voice.en=auto")
-        good = self.vc("config", "voice.EN", ENGLISH_VOICE)
-        self.assertEqual(good.stdout.strip(), "voice.en=" + ENGLISH_VOICE)
-        self.assertEqual(self.config()["voices"], {"en": ENGLISH_VOICE})
-        self.assertIn("voice.en=" + ENGLISH_VOICE, self.vc("config").stdout)
+        good = self.vc("config", "voice.EN", voice)
+        self.assertEqual(good.stdout.strip(), "voice.en=" + voice)
+        self.assertEqual(self.config()["voices"], {"en": voice})
+        self.assertIn("voice.en=" + voice, self.vc("config").stdout)
         self.assertIn("(your choice)", self.vc("voice").stdout)
         bad = self.vc("config", "voice.ja", "Kyokoo")
         self.assertEqual(bad.returncode, 1)
         self.assertIn("vc voice ja", bad.stdout)
-        self.assertEqual(self.vc("config", "voice.japanese!", ENGLISH_VOICE).returncode, 1)
+        self.assertEqual(self.vc("config", "voice.japanese!", voice).returncode, 1)
         self.assertEqual(self.vc("config", "voice.en", "auto").stdout.strip(), "voice.en=auto")
         self.assertEqual(self.config()["voices"], {})
 
@@ -88,18 +105,18 @@ class CliTest(cli_support.CliCase):
         self.assertEqual(bad.returncode, 1)
         self.assertIn("No installed voice is named Samantah", bad.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.home, "config.json")))  # nothing was chosen
+        self.with_espeak_voices()  # voices to match, also on a machine with no voices of `say`
         self.assertIn("vc voice others NAME", self.vc("voice", "others", "en").stdout)  # a filter lists what matches
-        if not ENGLISH_VOICE:
-            self.skipTest("no English voice is installed")
-        good = self.vc("voice", "others", *ENGLISH_VOICE.split())  # typed as several words, too
+        voice = self.english_voice()
+        good = self.vc("voice", "others", *voice.split())  # typed as several words, too
         self.assertEqual(good.returncode, 0, good.stdout)
         self.assertIn("en: other sessions now speak in ", good.stdout)
-        self.assertEqual(self.config()["others_voices"], {"en": ENGLISH_VOICE})  # under its own language
+        self.assertEqual(self.config()["others_voices"], {"en": voice})  # under its own language
         self.assertEqual(self.config().get("voice", "auto"), "auto")  # the voice of all is left alone
         shown = self.vc("voice", "others").stdout
         self.assertIn("en: other sessions speak in ", shown)
         self.assertIn("vc voice others auto` gives them the main session's voice again", shown)
-        self.assertIn("others_voice.en=" + ENGLISH_VOICE, self.vc("config").stdout)
+        self.assertIn("others_voice.en=" + voice, self.vc("config").stdout)
         self.assertIn("vc voice others auto", self.vc("voice").stdout)
         self.assertEqual(self.vc("voice", "others", "auto").stdout.strip(),
                          "Other sessions speak in the main session's voice again.")
@@ -108,8 +125,8 @@ class CliTest(cli_support.CliCase):
         self.assertEqual(self.config()["others_voices"], {})
         # The settings file takes the same words, as an escape hatch.
         self.assertEqual(self.vc("config", "others-voice", "Samantah").returncode, 1)
-        self.assertTrue(self.vc("config", "others-voice", ENGLISH_VOICE).stdout.strip().startswith("en: other sessions now"))
-        self.assertEqual(self.vc("config", "others-voice.en").stdout.strip(), "others_voice.en=" + ENGLISH_VOICE)
+        self.assertTrue(self.vc("config", "others-voice", voice).stdout.strip().startswith("en: other sessions now"))
+        self.assertEqual(self.vc("config", "others-voice.en").stdout.strip(), "others_voice.en=" + voice)
 
     def test_voice_alone_lists_a_voice_per_language(self):
         out = self.vc("voice").stdout
@@ -618,7 +635,7 @@ class SetupReaderTest(unittest.TestCase):
             env = dict(os.environ, VC_HOME=os.path.join(folder, "home"), VC_MEDIA="0")
             for option, said in refused:
                 real = subprocess.Popen([sys.executable, CLI, "setup", "reader", option], stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE, text=True, env=env)
+                                        stderr=subprocess.PIPE, encoding="utf-8", text=True, env=env)
                 out, err = real.communicate(timeout=30)
                 self.assertEqual((real.returncode, out.strip(), err), (1, said, ""), option)  # not 2: install.sh is not run
         self.assertEqual(self.calls, [])
@@ -628,7 +645,7 @@ class SetupReaderTest(unittest.TestCase):
         self.assertEqual(words[words.index("setup quick-action") + 1], "setup reader")
         with tempfile.TemporaryDirectory() as folder:  # the real command, whose dry run starts nothing
             real = subprocess.Popen([sys.executable, CLI, "setup", "reader", "--dry-run", "--app-dir", "/Apps",
-                                     "--no-launch"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                     "--no-launch"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", text=True,
                                     env=dict(os.environ, VC_HOME=os.path.join(folder, "home"), VC_MEDIA="0"))
             out, err = real.communicate(timeout=30)
         self.assertEqual(err, "")
@@ -640,11 +657,3 @@ class SetupReaderTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

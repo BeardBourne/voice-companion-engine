@@ -24,6 +24,7 @@ import wave
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import standins  # noqa: E402
 import support  # noqa: E402
 from bridge_support import FINISHED, TEXTS, append, read as read_batch, spoke, stopped  # noqa: E402
 from voices_support import BridgeVoiceCase, VOICE, VoicesCase, read, wait_until  # noqa: E402
@@ -34,19 +35,6 @@ from voice_companion import controller as vc_controller  # noqa: E402
 # What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the script
 # that makes the sounds, and the sounds.
 REACHES = ["scripts/make_sounds.py", "voice_companion/sounds"]
-
-# A stand-in for the player of a short sound. Its last word is the file it was asked to play: the name of
-# that file, without its ending, goes into VC_SOUND_LOG, and with VC_SOUND_SAID into the log of the voice.
-SOUND_STUB = """#!/bin/sh
-for last; do :; done
-name=$(basename "$last")
-name=${name%.*}
-printf '%s\\n' "$name" >> "$VC_SOUND_LOG"
-if [ -n "$VC_SOUND_SAID" ]; then
-    printf '(%s)\\n' "$name" >> "$VC_SAY_LOG"
-fi
-"""
-
 
 def sounds(path):
     """The names of the sounds a stand-in player was asked for, in order."""
@@ -60,8 +48,8 @@ class SoundsOfControllers:
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.sound_log = os.path.join(folder.name, "sound.log")
-        support.write_executable(os.path.join(folder.name, "sound-stub"), SOUND_STUB)
-        self.EXTRA_ENV = dict(type(self).EXTRA_ENV, VC_SOUND=os.path.join(folder.name, "sound-stub"),
+        standins.write(os.path.join(folder.name, "sound-stub.py"), "sound")  # see standins.py
+        self.EXTRA_ENV = dict(type(self).EXTRA_ENV, VC_SOUND=os.path.join(folder.name, "sound-stub.py"),
                               VC_SOUND_LOG=self.sound_log)
         super().setUp()
 
@@ -81,8 +69,9 @@ class HeardCase(VoicesCase):
 
     def more_env(self):
         self.sound_log = os.path.join(self.dir, "sound.log")
-        support.write_executable(os.path.join(self.dir, "sound-stub"), SOUND_STUB)
-        return {"VC_SOUND": os.path.join(self.dir, "sound-stub"), "VC_SOUND_LOG": self.sound_log, "VC_SOUND_SAID": "1"}
+        standins.write(os.path.join(self.dir, "sound-stub.py"), "sound")
+        return {"VC_SOUND": os.path.join(self.dir, "sound-stub.py"), "VC_SOUND_LOG": self.sound_log,
+                "VC_SOUND_SAID": "1"}
 
     def heard(self):
         return sounds(self.sound_log)
@@ -289,9 +278,9 @@ class EndCase(BridgeVoiceCase):
     def setUp(self):
         super().setUp()
         self.sound_log = os.path.join(self.dir, "sound.log")
-        support.write_executable(os.path.join(self.dir, "sound-stub"), SOUND_STUB)
+        standins.write(os.path.join(self.dir, "sound-stub.py"), "sound")
         # The voice is kept long for a batch that may still come: the sound of the end is what lets it go.
-        self.env.update({"VC_SOUND": os.path.join(self.dir, "sound-stub"), "VC_SOUND_LOG": self.sound_log,
+        self.env.update({"VC_SOUND": os.path.join(self.dir, "sound-stub.py"), "VC_SOUND_LOG": self.sound_log,
                          "VC_SOUND_SAID": "1", "VC_VOICE_KEEP": "3"})
 
     def heard(self):
@@ -536,7 +525,7 @@ class NothingMicTest(SoundsOfControllers, PingCase):
         self.assertEqual(self.request({"cmd": "cue", "name": "nothing"}), {"ok": True, "played": False})
         self.assertTrue(self.request({"cmd": "status"})["held"])
         self.assert_heard()
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         self.assertTrue(wait_until(lambda: not self.request({"cmd": "status"})["held"], 5))
         self.request({"cmd": "resume"})
         self.assert_heard("nothing")
@@ -616,11 +605,3 @@ class FilesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

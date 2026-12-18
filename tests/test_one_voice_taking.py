@@ -3,13 +3,14 @@
 """
 import json
 import os
-import signal
 import sys
+import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import standins  # noqa: E402
 from voices_support import VoicesCase, wait_until  # noqa: E402
 
 
@@ -100,7 +101,12 @@ class TakeForgottenTest(VoicesCase):
 class EndSoundTest(VoicesCase):
     """The sound of an end is played with the voice: never over a reading of another controller."""
 
-    EXTRA_ENV = {"VC_SOUND": "/usr/bin/true"}  # a stand-in for the player of the short sounds
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        # a stand-in for the player of the short sounds that plays nothing
+        self.EXTRA_ENV = {"VC_SOUND": standins.write(os.path.join(folder.name, "sound-stub.py"), "sound", style="quiet")}
+        super().setUp()
 
     def test_it_is_not_played_over_the_voice_of_another_controller(self):
         self.add("one", "b1", "Batch one.", reads_on=True)
@@ -135,7 +141,7 @@ class GhostTest(VoicesCase):
         self.add("one", "r", "The app reads this.")
         self.wait_said("The app reads this.")
         self.add("two", "g", "Alpha replied: done.", "ping")
-        os.kill(self.procs["one"].pid, signal.SIGKILL)
+        self.procs["one"].kill()  # no goodbye: the system frees its lock
         self.procs["one"].wait(timeout=5)
         self.stop_voices()
         # The record it left names its process number. This test's own number stands for a process that got it.
@@ -152,7 +158,7 @@ class DiesTest(VoicesCase):
         self.wait_said("The app reads this.")
         self.add("two", "g", "Alpha replied: done.", "ping")
         self.assertEqual(self.holder(), "one")
-        os.kill(self.procs["one"].pid, signal.SIGKILL)  # no goodbye: the kernel frees its lock
+        self.procs["one"].kill()  # no goodbye: the system frees its lock
         self.procs["one"].wait(timeout=5)
         self.stop_voices()  # the stand-in it had started lasts on by itself; a real voice ends with its sentence
         self.wait_said("The app reads this.", "Alpha replied: done.")
@@ -163,11 +169,3 @@ class DiesTest(VoicesCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

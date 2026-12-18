@@ -174,9 +174,10 @@ if sys.platform == "darwin":
     CHIME_VOLUME = "0.3"
     SOUND_PLAYER = os.environ.get("VC_SOUND") or ("" if voices.STUBBED else "/usr/bin/afplay")
 elif sys.platform == "win32":
-    # Windows has no freedesktop chime file; the three short sounds play through winsound,
-    # a small helper process of Python's own (see _play). VC_SOUND may name a stand-in.
-    CHIME = None
+    # Windows has no chime file: its own notification sound plays by name. The three short sounds
+    # play WAV files through winsound, a small helper process of Python's own (see _play).
+    # VC_SOUND may name a stand-in.
+    CHIME = "SystemNotification"
     CHIME_VOLUME = ""
     SOUND_PLAYER = os.environ.get("VC_SOUND") or ("" if voices.STUBBED else "winsound")
 else:
@@ -187,6 +188,7 @@ else:
     SOUND_PLAYER = os.environ.get("VC_SOUND") or (
         "" if voices.STUBBED else (shutil.which("paplay") or shutil.which("pw-play") or ""))
 WINSOUND_PLAY = "import sys, winsound; winsound.PlaySound(sys.argv[1], winsound.SND_FILENAME)"
+WINSOUND_ALIAS = "import sys, winsound; winsound.PlaySound(sys.argv[1], winsound.SND_ALIAS)"
 
 
 # Three more short sounds, one meaning each (see Controller._sound, and docs/architecture.md, "One voice
@@ -241,9 +243,9 @@ def _spawn_speech(voice, rate, text, error_path=None, language="en", overrides=N
 
 
 def _streamable(voice, language="en", overrides=None):
-    """True when this voice's speech helper can speak a whole run in one process."""
-    if not STREAM_ENABLED or platforms.IS_WINDOWS:
-        return False  # the stream is the Mac's speech helper (speak.py), which Windows has not
+    """True when this voice's speech helper can speak a whole run in one process: speak.py, the Mac's helper."""
+    if not STREAM_ENABLED:
+        return False  # no Windows voice is a speak.py helper, so none is streamed there
     try:
         command = voices.speech_command(voice, 204, language, overrides)
     except Exception:
@@ -1220,7 +1222,15 @@ class Controller:
             # Windows selects on sockets only: a thread reads the pipe (see platforms.PipeReader).
             if self.stream_reader is None:
                 self.stream_reader = platforms.PipeReader(stream)
-            self.stream_buffer += self.stream_reader.read_available()
+            if self.stream_proc.poll() is not None:
+                # The process has ended but the thread may not have read to the end of the pipe yet:
+                # wait a moment for it, so every report the stream left is taken before it is judged.
+                deadline = time.monotonic() + 5.0
+                while not self.stream_reader.eof and time.monotonic() < deadline:
+                    self.stream_buffer += self.stream_reader.read_available(wait=0.05)
+                self.stream_buffer += self.stream_reader.read_available()
+            else:
+                self.stream_buffer += self.stream_reader.read_available()
         finished = False
         while b"\n" in self.stream_buffer:
             line, self.stream_buffer = self.stream_buffer.split(b"\n", 1)
@@ -1686,36 +1696,53 @@ class Controller:
         self._reap_live()  # it takes the reports of the open stream first, a replay's too
         self._reap_replay()
 
+    def _forget_stream(self):
+        """Forget the open stream without closing its pipe yet (see _stop_proc on Windows)."""
+        self.stream_proc = None
+        self.stream_buffer = b""
+
     def _stop_stream(self):
         """Forget the open stream, which has ended by itself."""
         if self.stream_reader is not None:
             self.stream_reader.close()
             self.stream_reader = None
-        self.stream_proc = None
-        self.stream_buffer = b""
+        self._forget_stream()
 
-    def _stop_proc(self, proc):
-        if proc is not None and proc is self.stream_proc:
-            self._stop_stream()
-        if not proc:
-            return
-        if platforms.IS_WINDOWS:
-            # Windows ends a process at once; there is no polite signal to ask it with.
+    def _end_proc_now(self, proc):
+        """Windows ends a process at once; there is no polite signal to ask it with."""
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
             try:
-                proc.terminate()
+                proc.kill()
             except OSError:
                 pass
             try:
                 proc.wait(timeout=1)
             except subprocess.TimeoutExpired:
-                try:
-                    proc.kill()
-                except OSError:
-                    pass
-                try:
-                    proc.wait(timeout=1)
-                except subprocess.TimeoutExpired:
-                    pass
+                pass
+
+    def _stop_proc(self, proc):
+        if proc is not None and proc is self.stream_proc:
+            if platforms.IS_WINDOWS:
+                # End the process before closing its pipe. On Windows closing a pipe whose read is
+                # still waiting blocks until the writer writes or ends: closing first waited for the
+                # stream's next line, and a paused stream said its next sentence meanwhile.
+                self._forget_stream()
+                self._end_proc_now(proc)
+                if self.stream_reader is not None:
+                    self.stream_reader.close()
+                    self.stream_reader = None
+                return
+            self._stop_stream()
+        if not proc:
+            return
+        if platforms.IS_WINDOWS:
+            self._end_proc_now(proc)
             return
         self._signal(proc, signal.SIGCONT)
         try:
@@ -3380,13 +3407,15 @@ class Controller:
         self._mic_tick(force=True, anyway=True)  # a microphone that came into use holds this back too
         if self.held or (self.chime_proc is not None and self.chime_proc.poll() is None):
             return False
-        if platforms.IS_WINDOWS:
-            # winsound plays a WAV file in a small helper of Python's own, so one sound at a time
-            # and the same rules as elsewhere hold. A stand-in named in VC_SOUND is run as Python.
-            if SOUND_PLAYER.lower().endswith(".py"):
-                argv = [sys.executable, SOUND_PLAYER] + list(argv[1:])
-            elif SOUND_PLAYER == "winsound":
-                argv = [sys.executable, "-c", WINSOUND_PLAY, argv[-1]]
+        # A stand-in named in VC_SOUND is written in Python and run through the interpreter, on every
+        # platform, as a stand-in voice is (see voices.speech_command). On Windows, winsound plays a WAV
+        # file in a small helper of Python's own, so one sound at a time and the same rules as elsewhere hold.
+        if SOUND_PLAYER.lower().endswith(".py"):
+            argv = [sys.executable, SOUND_PLAYER] + list(argv[1:])
+        elif platforms.IS_WINDOWS and SOUND_PLAYER == "winsound":
+            # A file of the package plays by its path; the chime is the name of a Windows sound.
+            code = WINSOUND_PLAY if os.path.isfile(argv[-1]) else WINSOUND_ALIAS
+            argv = [sys.executable, "-c", code, argv[-1]]
         try:
             self.chime_proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL,
                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

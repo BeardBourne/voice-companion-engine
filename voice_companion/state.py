@@ -20,8 +20,9 @@ PLUGIN_ROOT_FILE = os.path.join(VC_HOME, "plugin-root")
 CONTROL_DIR = os.path.join(VC_HOME, "control")
 # A private Python environment made by `vc setup`; bin/vc-python prefers it.
 VENV = os.path.join(VC_HOME, "venv")
-# A `vc` command at a path that does not move when a copy is updated.
-CLI_SHIM = os.path.join(VC_HOME, "bin", "vc")
+# A `vc` command at a path that does not move when a copy is updated: a shell script on macOS and
+# Linux, a .cmd batch on Windows.
+CLI_SHIM = os.path.join(VC_HOME, "bin", "vc.cmd" if platforms.IS_WINDOWS else "vc")
 DISABLED = os.path.join(VC_HOME, "disabled")
 CURRENT = os.path.join(VC_HOME, "current")
 # The session the user pinned the keys to ("vc keys --session NAME"): the media keys act on it whenever nothing
@@ -169,15 +170,20 @@ def same_folder(first, second):
     return os.path.realpath(first) == os.path.realpath(second)
 
 
+def copy_launcher(root):
+    """The `vc` of a copy of the engine at `root`: bin/vc on macOS and Linux, bin/vc.cmd on Windows."""
+    return os.path.join(root, "bin", "vc.cmd" if platforms.IS_WINDOWS else "vc")
+
+
 def answering_root():
     """The folder whose bin/vc answers the shared `vc` command now, or None.
 
-    The shell script below says the same thing; a test runs both.
+    The script below says the same thing; a test runs both.
     """
     root = recorded_plugin_root()
-    if root and os.path.isfile(os.path.join(root, "bin", "vc")):
+    if root and os.path.isfile(copy_launcher(root)):
         return root
-    if os.path.isfile(os.path.join(STANDALONE, "bin", "vc")):
+    if os.path.isfile(copy_launcher(STANDALONE)):
         return STANDALONE
     return None
 
@@ -207,9 +213,57 @@ exec sh "$VC_LAUNCH_ROOT/bin/vc" "$@"
 """
 
 
+# On Windows the shim is a batch file that starts a small Python script beside it: cmd cannot read a
+# UTF-8 path (plugin-root holds one) or pass Unicode arguments safely, but Python can. The home
+# folder is this file's own folder's parent, so the batch file holds no path of its own.
+_SHIM_WINDOWS = """@echo off
+rem vc-shim {version}
+rem Voice Companion command line, at a path that stays put. The plugin that
+rem recorded its folder in plugin-root answers while that folder is there; the
+rem folder moves with every update of the plugin. Otherwise the standalone
+rem reader's own copy answers.
+setlocal
+if not defined VC_HOME set "VC_HOME=%~dp0.."
+if exist "%VC_HOME%\\venv\\Scripts\\python.exe" (
+    "%VC_HOME%\\venv\\Scripts\\python.exe" "%~dp0vc-shim.py" %*
+    exit /b %ERRORLEVEL%
+)
+set "PY=python"
+where python >nul 2>nul || (where py >nul 2>nul && set "PY=py -3")
+%PY% "%~dp0vc-shim.py" %*
+exit /b %ERRORLEVEL%
+"""
+_SHIM_WINDOWS_PY = """# vc-shim {version}: the shared `vc` command on Windows (started by vc.cmd beside this file).
+import os
+import subprocess
+import sys
+
+home = os.path.abspath(os.environ.get("VC_HOME") or os.path.join(os.path.expanduser("~"), ".voice-companion"))
+root = None
+try:
+    with open(os.path.join(home, "plugin-root"), "r", encoding="utf-8") as handle:
+        root = handle.read().strip() or None
+except OSError:
+    pass
+launcher = None
+for candidate in ([root] if root else []) + [os.path.join(home, "engine")]:
+    path = os.path.join(candidate, "bin", "vc.cmd")
+    if os.path.isfile(path):
+        launcher = path
+        break
+if launcher is None:
+    message = ("Voice Companion is not installed here: no plugin recorded in %s\\\\plugin-root and no "
+               "standalone reader in %s\\\\engine.\\n" % (home, home))
+    os.write(2, message.encode("utf-8"))
+    sys.exit(1)
+env = dict(os.environ, VC_LAUNCH_ROOT=os.path.dirname(os.path.dirname(launcher)))
+sys.exit(subprocess.call([launcher] + sys.argv[1:], env=env))
+"""
+
+
 def shim_version(text):
     """The version a script of ours says it has; 0 for any other text."""
-    found = re.search(r"^# vc-shim (\d+)$", text or "", re.M)
+    found = re.search(r"^(?:#|rem) vc-shim (\d+)$", text or "", re.M | re.I)
     return int(found.group(1)) if found else 0
 
 
@@ -221,22 +275,39 @@ def ensure_cli_shim():
     was written.
     """
     import shlex
-    content = _SHIM % {"version": SHIM_VERSION, "home": shlex.quote(VC_HOME)}
+    helper = None
+    if platforms.IS_WINDOWS:
+        content = _SHIM_WINDOWS.format(version=SHIM_VERSION)
+        helper_content = _SHIM_WINDOWS_PY.format(version=SHIM_VERSION)
+        helper = os.path.join(os.path.dirname(CLI_SHIM), "vc-shim.py")
+    else:
+        content = _SHIM % {"version": SHIM_VERSION, "home": shlex.quote(VC_HOME)}
     try:
         with open(CLI_SHIM, "r", encoding="utf-8") as handle:
             current = handle.read()
     except OSError:
         current = None
-    if current == content:
-        return False
     if current is not None and shim_version(current) > SHIM_VERSION:
         return False  # a newer copy wrote it; going back would undo its work
+    try:
+        with open(helper, "r", encoding="utf-8") as handle:
+            current_helper = handle.read()
+    except (OSError, TypeError):
+        current_helper = None
+    if current == content and (helper is None or current_helper == helper_content):
+        return False
     ensure_dirs()
     os.makedirs(os.path.dirname(CLI_SHIM), mode=0o700, exist_ok=True)
+    if helper is not None:
+        tmp = helper + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            handle.write(helper_content)
+        platforms.replace_file(tmp, helper)
     tmp = CLI_SHIM + ".tmp"
     with open(tmp, "w", encoding="utf-8") as handle:
         handle.write(content)
-    os.chmod(tmp, 0o755)
+    if not platforms.IS_WINDOWS:
+        os.chmod(tmp, 0o755)
     platforms.replace_file(tmp, CLI_SHIM)
     return True
 

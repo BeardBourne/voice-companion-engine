@@ -180,7 +180,7 @@ class BridgeCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = self.tmp.name
         self.home = os.path.join(self.dir, "home")
-        support.write_executable(os.path.join(self.dir, "say-stub"), support.STUB_SAY)
+        support.write_say(os.path.join(self.dir, support.SAY), sleep_file=True)
         support.write_config(self.dir)
         self.env = support.env_for(self.dir, sleep=self.SLEEP)
         self.fronts = []
@@ -190,6 +190,19 @@ class BridgeCase(unittest.TestCase):
             front.close()
         support.stop_controllers(self.dir)
         self.tmp.cleanup()
+
+    def say_seconds(self, seconds):
+        """How long each sentence the stand-in begins from now on lasts; None: VC_SAY_SLEEP again (see standins.py)."""
+        path = os.path.join(self.dir, "say-seconds")
+        if seconds is None:
+            try:
+                os.unlink(path)
+            except FileNotFoundError:
+                pass
+            return
+        with open(path + ".new", "w", encoding="utf-8") as handle:
+            handle.write(str(seconds))
+        os.replace(path + ".new", path)
 
     def start(self):
         front = Front(self.env)
@@ -232,3 +245,9 @@ class BridgeCase(unittest.TestCase):
 
     def wait_spoken(self, text, timeout=8.0):
         self.assertTrue(support.wait_until(lambda: text in self.spoken(), timeout), "%r was not spoken: %s" % (text, self.spoken()))
+
+    def wait_spoken_line(self, text, timeout=8.0):
+        """Wait until the stand-in has written the whole line of this sentence, newline and all: the record is
+        complete, so stopping its process cannot leave the line to join the next sentence's arguments."""
+        self.assertTrue(support.wait_until(lambda: text in support.complete_lines(self.dir), timeout),
+                        "%r was not written whole: %s" % (text, self.spoken()))

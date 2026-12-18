@@ -7,6 +7,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import support  # noqa: E402
 from priorities_support import CUT, PriorityCase  # noqa: E402
 from playback_support import wait_for, wait_until  # noqa: E402
 
@@ -145,22 +146,8 @@ for _kind in ("prompt", "ping"):
 
 # A stand-in for `say` that holds sentence n (the n-th process it is started as) until the file "allow"
 # next to its log holds a number of n or more (RunTest.allow): a test lets the voice go on sentence by
-# sentence. It gives up holding after half a minute, so that nothing is left behind.
-COUNTING_SAY = """#!/bin/sh
-echo "$$" >> "$VC_SAY_PID_LOG"
-n=$(wc -l < "$VC_SAY_PID_LOG" | tr -d ' ')
-printf '%s\\n' "$@" >> "$VC_SAY_LOG"
-text=$(cat)
-printf '%s\\n' "$text" >> "$VC_SAY_LOG"
-allow="$(dirname "$VC_SAY_LOG")/allow"
-held=0
-while [ "$held" -lt 600 ]; do
-    k=$(cat "$allow" 2>/dev/null)
-    [ "${k:-0}" -ge "$n" ] && exit 0
-    sleep 0.05
-    held=$((held + 1))
-done
-"""
+# sentence. It gives up holding after half a minute, so that nothing is left behind. (See standins.py.)
+COUNTING_SAY = {"pid_log": True, "counting": True}
 
 
 class RunTest(PriorityCase):
@@ -173,7 +160,7 @@ class RunTest(PriorityCase):
     not replay it, and the queue reads it live, in its turn.
     """
 
-    SAY_STUB = COUNTING_SAY
+    SAY_OPTIONS = COUNTING_SAY
 
     def allow(self, count):
         """Let the voice end its sentences up to the count-th process."""
@@ -277,7 +264,7 @@ class HoldTest(PriorityCase):
             with open(self.mic_file, "w", encoding="utf-8") as handle:
                 handle.write("input running\n")
         else:
-            os.unlink(self.mic_file)
+            support.unlink(self.mic_file)
 
     def held(self):
         return self.request({"cmd": "status"})["held"]
@@ -492,11 +479,3 @@ class HushTest(PriorityCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

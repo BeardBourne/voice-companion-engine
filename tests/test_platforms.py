@@ -232,6 +232,95 @@ class ProcessTest(PlatformCase):
         self.assertGreater(started, time.time() - 365 * 86400)
         self.assertIsNotNone(ownership.boot_time())
 
+    @unittest.skipUnless(WINDOWS, "job objects and the breakaway flag are Windows's")
+    def test_spawn_detached_asks_to_break_away_from_a_job_and_falls_back_without_it(self):
+        from unittest import mock
+        calls = []
+        real_popen = subprocess.Popen
+
+        def popen(argv, **kwargs):
+            calls.append(kwargs.get("creationflags", 0))
+            if len(calls) == 1:
+                error = OSError(13, "Access is denied")
+                error.winerror = 5  # ERROR_ACCESS_DENIED: the job does not allow leaving it
+                raise error
+            return real_popen(argv, **kwargs)
+
+        with mock.patch.object(platforms.subprocess, "Popen", side_effect=popen):
+            child = platforms.spawn_detached([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.addCleanup(lambda: child.poll() is None and (child.kill(), child.wait()))
+        self.assertIsNone(child.poll())
+        breakaway = platforms.subprocess.CREATE_BREAKAWAY_FROM_JOB
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(calls[0] & breakaway, "breakaway is asked for first")
+        self.assertFalse(calls[1] & breakaway, "refused, the child is made again without it")
+        self.assertTrue(calls[1] & platforms.subprocess.DETACHED_PROCESS)
+        child.kill()
+        child.wait(timeout=10)
+
+    @unittest.skipUnless(WINDOWS, "job objects and the breakaway flag are Windows's")
+    def test_spawn_detached_leaves_a_job_that_allows_it_and_starts_in_one_that_does_not(self):
+        # Both ways, in a child process of its own so that the job made here holds nothing else of the suite.
+        for allowed, in_job in ((True, False), (False, True)):
+            done = subprocess.run([sys.executable, "-c", JOB_HELPER % {"root": ROOT}, "1" if allowed else "0"],
+                                  capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            answer = json.loads(done.stdout.strip().splitlines()[-1])
+            self.assertTrue(answer["alive"], answer)
+            self.assertEqual(answer["in_job"], in_job, (allowed, answer))
+
+
+JOB_HELPER = r'''
+import ctypes, json, sys, time
+import ctypes.wintypes as wintypes
+sys.path.insert(0, %(root)r)
+from voice_companion import platforms
+allowed = sys.argv[1] == "1"
+
+class Basic(ctypes.Structure):
+    _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong),
+                ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD), ("SchedulingClass", wintypes.DWORD)]
+
+class Io(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_ulonglong) for name in (
+        "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+        "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+class Extended(ctypes.Structure):
+    _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", Io), ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+k32.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
+k32.CreateJobObjectW.restype = wintypes.HANDLE
+k32.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+k32.SetInformationJobObject.restype = wintypes.BOOL
+k32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+k32.AssignProcessToJobObject.restype = wintypes.BOOL
+k32.GetCurrentProcess.restype = wintypes.HANDLE
+k32.IsProcessInJob.argtypes = (wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL))
+k32.IsProcessInJob.restype = wintypes.BOOL
+k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+k32.CloseHandle.restype = wintypes.BOOL
+
+job = k32.CreateJobObjectW(None, None)
+assert job, ctypes.get_last_error()
+info = Extended()
+info.BasicLimitInformation.LimitFlags = 0x800 if allowed else 0  # JOB_OBJECT_LIMIT_BREAKAWAY_OK
+assert k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)), ctypes.get_last_error()
+assert k32.AssignProcessToJobObject(job, k32.GetCurrentProcess()), ctypes.get_last_error()
+child = platforms.spawn_detached([sys.executable, "-c", "import time; time.sleep(30)"])
+inside = wintypes.BOOL()
+assert k32.IsProcessInJob(int(child._handle), job, ctypes.byref(inside)), ctypes.get_last_error()
+print(json.dumps({"alive": child.poll() is None, "in_job": bool(inside.value)}))
+platforms.terminate_pid(child.pid)
+child.wait(timeout=10)
+k32.CloseHandle(job)
+'''
+
 
 class ReplaceTest(PlatformCase):
     """A file another program is reading is replaced: at once on Unix, after a retry on Windows."""

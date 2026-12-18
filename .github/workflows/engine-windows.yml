@@ -1,0 +1,113 @@
+name: engines on Windows
+
+# Started by hand (workflow_dispatch) and when a pull request touches the engines' code; never on a push.
+#
+#   lock   prints Piper's package list, locked with the hashes of its Windows wheels, between two marked lines
+#          of the log; the list is then committed as voice_companion/engines/piper-requirements-windows.txt
+#   piper  runs `vc setup piper` on the Windows runner, which installs Piper into the engine's own environment,
+#          fetches the voice en_GB-alba-medium and runs the engine's first test, and then has the server speak a
+#          sentence into the null sink (VC_ENGINE_SINK=null) and reads from the server how much sound it made
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "what to run: all, lock or piper"
+        default: all
+        type: choice
+        options: [all, lock, piper]
+  pull_request:
+    paths:
+      - "voice_companion/engines/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lock:
+    if: github.event_name == 'workflow_dispatch' && (inputs.task == 'all' || inputs.task == 'lock')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Lock Piper's packages for 64-bit Windows
+        shell: pwsh
+        run: |
+          python scripts/dev/lock_engine_packages.py voice_companion/engines/piper-requirements.txt --platform windows --output piper-requirements-windows.txt
+      - name: Print the locked file between the markers
+        shell: pwsh
+        run: |
+          Write-Output "=== BEGIN piper-requirements-windows.txt ==="
+          Get-Content -Raw piper-requirements-windows.txt
+          Write-Output "=== END piper-requirements-windows.txt ==="
+
+  piper:
+    if: github.event_name == 'pull_request' || inputs.task == 'all' || inputs.task == 'piper'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: vc setup piper
+        shell: pwsh
+        env:
+          VC_HOME: ${{ runner.temp }}/vc piper home
+          VC_ENGINE_SINK: "null"
+          VC_MEDIA: "0"
+        run: |
+          .\bin\vc.cmd setup piper
+      - name: What sound devices the runner has
+        shell: pwsh
+        env:
+          VC_HOME: ${{ runner.temp }}/vc piper home
+          VC_MEDIA: "0"
+        run: |
+          @'
+          import os, subprocess, sys
+          sys.path.insert(0, os.getcwd())
+          from voice_companion import engines
+          from voice_companion.engines import sound
+          listed = subprocess.run([engines.python("piper"), "-c",
+                                   "import sounddevice, json; print(json.dumps([str(d['name']) for d in sounddevice.query_devices()]))"],
+                                  capture_output=True, text=True)
+          print("sounddevice devices:", listed.stdout.strip() or listed.stderr.strip()[-300:])
+          print("sound.check() without the null sink:", sound.check())
+          '@ | python -
+      - name: Speak a sentence and read from the server how much sound it made
+        shell: pwsh
+        env:
+          VC_HOME: ${{ runner.temp }}/vc piper home
+          VC_ENGINE_SINK: "null"
+          VC_MEDIA: "0"
+        run: |
+          @'
+          import json, os, sys
+          sys.path.insert(0, os.getcwd())
+          from voice_companion import engines
+          assert engines.installed("piper"), "Piper is not installed"
+          voices = sorted(os.listdir(os.path.join(engines.home("piper"), "voices")))
+          print("voice files:", voices)
+          assert any(name.startswith("en_GB-alba-medium") for name in voices), voices
+          assert engines.start_server("piper"), "the server did not start: %s" % (
+              engines.why_not_started("piper") or "no reason in its log")
+          answer = engines.request("piper", {"cmd": "speak", "text": "The engine speaks on Windows.", "next": "",
+                                              "voice": "en_GB-alba-medium", "speed": engines.speed("piper", 204),
+                                              "language": "en", "volume": 1.0}, timeout=300.0)
+          print("speak:", json.dumps(answer))
+          status = engines.request("piper", {"cmd": "status"})
+          print("status:", json.dumps(status))
+          assert answer.get("ok"), answer
+          assert status["loaded"] is True, status
+          assert status["counts"]["synthesized"] == 1 and status["counts"]["spoken"] == 1, status["counts"]
+          engines.stop_all("shutdown")
+          print("Piper spoke on Windows: synthesized %d, spoken %d"
+                % (status["counts"]["synthesized"], status["counts"]["spoken"]))
+          '@ | python -

@@ -294,25 +294,33 @@ class StateTest(BridgeCase):
         front.get()
         front.send(read(1, 0, 1, session="vc-say"))
         self.states_until(front, "Reading a selection.")
+        # A change is told at the next look: pause, and wait for the state that says so. Then the state is
+        # flipped again right after every telling, so the bridge would tell at once if it did not wait its
+        # second. (A fixed rhythm of presses, five a second, could leave the state at every look the same as
+        # the one told last, an even number of presses later: the bridge tells only what differs, so nothing
+        # would be told in the whole window, as the slow runner showed twice.)
+        front.send({"cmd": "toggle"})
+        self.assertEqual(self.states_until(front, "Paused: a selection."), ["Paused: a selection."])
         told, ended = [time.time()], time.time() + 4.0
-        pressed = 0
+        front.send({"cmd": "toggle"})  # playing again, before the next look
         while time.time() < ended:
-            if pressed < 12 and time.time() >= told[0] + 0.2 * pressed:
-                front.send({"cmd": "toggle"})  # the listener pauses and plays five times a second
-                pressed += 1
             try:
-                event = front.events.get(timeout=0.05)
+                event = front.events.get(timeout=max(0.05, ended - time.time()))
             except queue.Empty:
-                continue
-            if event is not None and event.get("event") == "state":
+                break
+            if event is None:
+                break
+            if event.get("event") == "state":
                 told.append(time.time())
+                if time.time() < ended:
+                    front.send({"cmd": "toggle"})  # flip it again: the next look differs from what was told
         self.assertGreaterEqual(len(told), 2, "no change was told")
-        # Counted, not timed: the bridge looks at most once a second by its own clock, so of twelve changes at
-        # most four can be told in these four seconds (five allows for one at the edge). The time between two
-        # tellings as this process received them proved nothing on a busy machine, where one came late and the
-        # next on time (a gap under 0.8 s, found 2026-12-17 beside another run).
+        # Counted, not timed: the bridge looks at most once a second by its own clock, so in these four seconds
+        # at most four changes can be told (five allows for one at the edge). The time between two tellings as
+        # this process received them proved nothing on a busy machine, where one came late and the next on
+        # time (a gap under 0.8 s, found 2026-12-17 beside another run).
         after = [round(at - told[0], 2) for at in told[1:]]
-        self.assertLessEqual(len(after), 5, "twelve changes in 2.4 s were told more often than once a second: %s" % after)
+        self.assertLessEqual(len(after), 5, "changes were told more often than once a second: %s" % after)
 
 
 class FocusTest(BridgeCase):
@@ -397,12 +405,11 @@ class OwnerTest(BridgeCase):
     reading plays in its own session, and the reply of the agent's session waits in its own."""
 
     # A reply with "interminably" in it lasts until it is cut off; any other text takes VC_SAY_SLEEP seconds.
-    STUB = ("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$VC_SAY_LOG\"\ntext=$(cat)\nprintf '%s\\n' \"$text\" >> \"$VC_SAY_LOG\"\n"
-            "case \"$text\" in *interminably*) sleep 30 ;; *) sleep \"${VC_SAY_SLEEP:-0.1}\" ;; esac\n")
+    SAY_OPTIONS = {"interminably": True, "sleep": "0.1"}  # a sentence with "interminably" in it lasts 30 s
 
     def setUp(self):
         super().setUp()
-        support.write_executable(os.path.join(self.dir, "say-stub"), self.STUB)
+        support.write_say(os.path.join(self.dir, support.SAY), **self.SAY_OPTIONS)
 
     def test_the_bridge_reads_in_its_own_session_and_a_reply_of_the_agent_s_waits_its_turn(self):
         self.first_reading_of_another_front_end("s-one", "r1", "A reply that is being read interminably.", owner=True)
@@ -441,11 +448,3 @@ class OwnerTest(BridgeCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

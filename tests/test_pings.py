@@ -22,6 +22,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import standins  # noqa: E402
 import support  # noqa: E402
 from playback_support import wait_for, wait_until  # noqa: E402
 from priorities_support import PriorityCase  # noqa: E402
@@ -278,7 +279,7 @@ class ClientTest(PingCase):
 
     def client(self, code):
         script = "import json, sys\nsys.path.insert(0, %r)\nfrom voice_companion import client\n" % ROOT + code
-        done = subprocess.run([sys.executable, "-c", script], env=self.env, capture_output=True, text=True, timeout=30)
+        done = subprocess.run([sys.executable, "-c", script], env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 
@@ -313,7 +314,7 @@ class CommandTest(PingCase):
 
     def vc(self, *args):
         cli = os.path.join(ROOT, "voice_companion", "cli.py")
-        return subprocess.run([sys.executable, cli, *args], env=self.env, capture_output=True, text=True, timeout=30)
+        return subprocess.run([sys.executable, cli, *args], env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=30)
 
     def own(self, session):
         with open(os.path.join(self.home_dir, "owner.json"), "w", encoding="utf-8") as handle:
@@ -343,7 +344,7 @@ class HoldTest(PingCase):
         self.assertTrue(wait_until(lambda: self.request({"cmd": "status"})["held"], timeout=5))
         self.request({"cmd": "resume"})
         wait_for(self.say_log, "The whole reply.")
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         self.quiet()
 
 
@@ -358,8 +359,9 @@ class ReaderKeyCase(PingCase):
         self.folder = os.path.join(self.home_dir, "readers")
         os.makedirs(self.folder, mode=0o700, exist_ok=True)
         self.socket_path = os.path.join(self.folder, "%d.sock" % os.getpid())
-        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-        self.listener.bind(self.socket_path)
+        from voice_companion import platforms
+        self.listener = platforms.datagram_socket()
+        platforms.datagram_bind(self.listener, self.socket_path)  # a Unix datagram socket, or UDP with a token
         self.listener.settimeout(3)
         self.entry = os.path.join(self.folder, "%d.json" % os.getpid())
         self.register(os.getpid(), self.socket_path, ["play"])
@@ -374,7 +376,9 @@ class ReaderKeyCase(PingCase):
 
     def handed(self):
         """The key a controller handed over, as the bridge would read it."""
-        return json.loads(self.listener.recv(4096).decode("utf-8"))
+        message = json.loads(self.listener.recv(4096).decode("utf-8"))
+        message.pop("token", None)  # carried on Windows only (see platforms.datagram_send)
+        return message
 
 
 class ReaderKeyTest(ReaderKeyCase):
@@ -448,7 +452,7 @@ class ReaderKeyTest(ReaderKeyCase):
 
     def test_a_reader_that_is_gone_is_forgotten_and_play_does_what_it_did(self):
         self.listener.close()
-        os.unlink(self.socket_path)  # nobody listens there any more
+        support.unlink(self.socket_path)  # nobody listens there any more
         self.ping("g", "Engine replied: done.", reply="The whole reply.")
         self.quiet()
         self.request({"cmd": "resume"})
@@ -457,7 +461,7 @@ class ReaderKeyTest(ReaderKeyCase):
         self.assertFalse(os.path.exists(self.entry))
 
     def test_the_entry_of_a_process_that_ended_is_removed(self):
-        os.unlink(self.entry)
+        support.unlink(self.entry)
         gone = os.path.join(self.folder, "999999.json")
         self.register(999999, self.socket_path, ["play"])  # no such process
         self.ping("g", "Engine replied: done.", reply="The whole reply.")
@@ -468,9 +472,10 @@ class ReaderKeyTest(ReaderKeyCase):
         self.assertFalse(os.path.exists(gone))
 
     def test_the_newest_reader_is_asked(self):
+        from voice_companion import platforms
         older = os.path.join(self.dir, "older.sock")
-        other = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-        other.bind(older)
+        other = platforms.datagram_socket()
+        platforms.datagram_bind(other, older)
         other.settimeout(0.5)
         try:
             self.register(os.getppid(), older, ["play"], at=time.time() - 60)
@@ -503,7 +508,7 @@ class ReaderKeyHoldTest(ReaderKeyCase):
         self.request({"cmd": "resume"})
         self.assertEqual(self.handed()["key"], "play")
         self.assertFalse(self.request({"cmd": "status"})["held"])
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         self.quiet()
 
 
@@ -587,14 +592,6 @@ class OthersVoiceTest(PingCase):
         self.assertEqual(status["handed"][0]["voice"], "Test Voice")  # the voice of all: the sender decides there
 
 
-# A stand-in for the player of a short sound: writes the name of the sound it was asked for into VC_SOUND_LOG.
-SOUND_STUB = """#!/bin/sh
-for last; do :; done
-name=$(basename "$last")
-printf '%s\\n' "${name%.*}" >> "$VC_SOUND_LOG"
-"""
-
-
 class DuringAFinalTest(PingCase):
     """A ping that arrives while a final reply plays in the same controller.
 
@@ -607,8 +604,8 @@ class DuringAFinalTest(PingCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.sound_log = os.path.join(folder.name, "sound.log")
-        support.write_executable(os.path.join(folder.name, "sound-stub"), SOUND_STUB)
-        self.EXTRA_ENV = dict(self.EXTRA_ENV, VC_SOUND=os.path.join(folder.name, "sound-stub"),
+        standins.write(os.path.join(folder.name, "sound-stub.py"), "sound")  # see standins.py
+        self.EXTRA_ENV = dict(self.EXTRA_ENV, VC_SOUND=os.path.join(folder.name, "sound-stub.py"),
                               VC_SOUND_LOG=self.sound_log)
         super().setUp()
 
@@ -643,11 +640,3 @@ class DuringAFinalTest(PingCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

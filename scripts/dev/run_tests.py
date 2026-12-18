@@ -161,6 +161,29 @@ def ran(out):
     return 0
 
 
+def skipped(out):
+    """How many tests a unittest output says were skipped: what its last line, "OK (skipped=N)", counts."""
+    for line in reversed(out.splitlines()):
+        if line.startswith(("OK (", "FAILED (")):
+            found = re.search(r"skipped=(\d+)", line)
+            return int(found.group(1)) if found else 0
+    return 0
+
+
+def summary(results, processes, seconds):
+    """The last line of a run: how many tests ran, how many were skipped, in how many modules, and what failed."""
+    failed = [result[0] for result in results if result[1]]
+    return summary_of(sum(ran(result[2]) for result in results), sum(skipped(result[2]) for result in results),
+                      len(results), processes, seconds, failed)
+
+
+def summary_of(tests, skipped_tests, modules, processes, seconds, failed):
+    """One line that tells how many tests ran and how many were skipped, and names the modules that failed."""
+    return "Ran %s tests, %s skipped, in %d modules, %s, %.1f s%s" % (
+        "{:,}".format(tests), "{:,}".format(skipped_tests), modules, processes, seconds,
+        "; failed: " + " ".join(failed) if failed else "")
+
+
 def print_durations(results, wall, jobs):
     print("\nModule times, the slowest first:")
     for name, _code, out, seconds, _times in sorted(results, key=lambda result: -result[3]):
@@ -449,8 +472,18 @@ def main():
     started = time.time()
     try:
         if args.serial:
-            code = subprocess.run([sys.executable, "-W", "error::ResourceWarning", "-m", "unittest", *names],
-                                  cwd=ROOT, env=env).returncode
+            process = subprocess.Popen([sys.executable, "-W", "error::ResourceWarning", "-m", "unittest", *names],
+                                       cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            out = []
+            for line in process.stdout:
+                sys.stdout.write(line)
+                sys.stdout.flush()
+                out.append(line)
+            code = process.wait()
+            seconds = time.time() - started
+            shutil.rmtree(shared, ignore_errors=True)
+            print(summary_of(ran("".join(out)), skipped("".join(out)), len(names), "one after another", seconds,
+                             names if code else []))
             sys.exit(code)
         jobs = max(1, min(len(names), args.jobs or min(8, (os.cpu_count() or 2) - 1)))
         with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -470,10 +503,7 @@ def main():
         print_slowest(results, args.slowest)
     if args.save_durations:
         save_durations(results)
-    failed = [result[0] for result in results if result[1]]
-    print("Ran %d tests in %d modules, %d processes at once, %.1f s%s"
-          % (sum(ran(result[2]) for result in results), len(results), jobs, seconds,
-             "; failed: " + " ".join(failed) if failed else ""))
+    print(summary(results, "%d processes at once" % jobs, seconds))
     sys.exit(code)
 
 

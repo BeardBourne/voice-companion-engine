@@ -12,6 +12,7 @@ import tempfile
 import time
 import unittest
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
 
@@ -23,16 +24,18 @@ REACHES = []
 # down, and a second later it writes in its folder once more, as a real one did in its second clean-up.
 SLOW_CONTROLLER = r'''
 import os, socket, sys, time
+sys.path.insert(0, @ROOT@)
+from voice_companion import platforms
 control = sys.argv[1]
 os.makedirs(control, exist_ok=True)
 name = os.path.join(control, "slow")
-server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-server.bind(name + ".sock")
+server = socket.socket(socket.AF_INET if platforms.IS_WINDOWS else socket.AF_UNIX, socket.SOCK_STREAM)
+platforms.bind_endpoint(server, name + ".sock")
 server.listen(1)
 with open(name + ".pid", "w") as handle:
     handle.write(str(os.getpid()))
 connection, _ = server.accept()
-connection.recv(4096)
+platforms.read_request(connection)
 os.unlink(name + ".sock")
 os.unlink(name + ".pid")
 connection.close()
@@ -46,14 +49,16 @@ class StopControllersTest(unittest.TestCase):
     def test_it_waits_for_the_process_to_end_and_not_only_for_the_socket_to_go(self):
         with tempfile.TemporaryDirectory() as tmp:
             control = os.path.join(tmp, "home", "control")
-            proc = subprocess.Popen([sys.executable, "-c", SLOW_CONTROLLER, control], stdin=subprocess.DEVNULL,
+            proc = subprocess.Popen([sys.executable, "-c", SLOW_CONTROLLER.replace("@ROOT@", repr(ROOT)), control],
+                                    stdin=subprocess.DEVNULL,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
                 self.assertTrue(support.wait_until(lambda: os.path.exists(os.path.join(control, "slow.pid"))))
                 started = time.time()
                 support.stop_controllers(tmp)
                 self.assertGreaterEqual(time.time() - started, 0.9)  # it was there for the last write
-                self.assertIsNotNone(proc.poll())
+                self.assertTrue(support.wait_until(lambda: proc.poll() is not None, 5),
+                                "the controller's process has not ended")
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -82,11 +87,3 @@ class StopControllersTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("its stand-in controller listens on a Unix socket")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

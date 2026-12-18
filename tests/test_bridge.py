@@ -45,7 +45,12 @@ class ReadingTest(BridgeCase):
 
     def test_the_vc_launcher_runs_it_with_the_same_pipes(self):
         # What an app starts: the `vc` script, which hands over to the right Python and then is the bridge.
-        proc = subprocess.Popen([os.path.join(ROOT, "bin", "vc"), "bridge"], stdin=subprocess.PIPE,
+        # Windows starts `bin/vc.cmd` through cmd, as a shell there does.
+        if sys.platform == "win32":
+            command = ["cmd", "/c", os.path.join(ROOT, "bin", "vc.cmd"), "bridge"]
+        else:
+            command = [os.path.join(ROOT, "bin", "vc"), "bridge"]
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env)
         try:
             out, err = proc.communicate(b'{"cmd":"hello","client":"reader-mac","version":"0.1"}\n{"cmd":"quit"}\n',
@@ -666,11 +671,3 @@ class UnitTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

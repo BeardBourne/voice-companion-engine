@@ -34,7 +34,7 @@ class InstallCase(unittest.TestCase):
         self.dir = self.tmp.name
         self.home = os.path.join(self.dir, "home")
         self.services = os.path.join(self.dir, "Services")
-        support.write_executable(os.path.join(self.dir, "say-stub"), support.STUB_SAY)
+        support.write_say(os.path.join(self.dir, support.SAY))
         self.env = support.env_for(self.dir)
         self.env.update({"PYTHONDONTWRITEBYTECODE": "1"})
 
@@ -348,7 +348,7 @@ if __name__ == "__main__":
 
 if sys.platform == "win32":  # skipped on Windows, for the reason given
     import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
+    _win_skip = _win_unittest.skip("the installer install.sh is a POSIX shell script for macOS and Linux")
     for _win_name, _win_value in list(globals().items()):
         if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
                 and _win_value is not _win_unittest.TestCase):

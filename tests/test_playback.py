@@ -21,6 +21,7 @@ from playback_support import (  # noqa: E402
     wait_until, write_executable,
 )
 from voice_companion import controller as vc_controller  # noqa: E402
+from voice_companion import platforms  # noqa: E402
 from voice_companion import voices  # noqa: E402
 from unittest import mock  # noqa: E402
 
@@ -256,23 +257,8 @@ class PlaybackTest(ControllerCase):
         self.assertEqual(history[1]["status"], "dropped")
 
     def test_second_controller_for_same_session_exits(self):
-        second = subprocess.Popen(
-            [
-                sys.executable,
-                CONTROLLER,
-                "--session",
-                "test",
-                "--voice",
-                "Test Voice",
-                "--rate",
-                "200",
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            env=self.env,
-            start_new_session=True,
-        )
+        second = platforms.spawn_detached(
+            [sys.executable, CONTROLLER, "--session", "test", "--voice", "Test Voice", "--rate", "200"], env=self.env)
         self.assertEqual(second.wait(timeout=3), 0)
         self.assertTrue(self.request({"cmd": "ping"})["ok"])
 
@@ -462,25 +448,41 @@ class ReviewFixesTest(ControllerCase):
 
     def test_a_folder_that_cannot_be_written_does_not_stop_the_voice(self):
         control = os.path.join(self.home_dir, "control")
-        os.chmod(control, 0o500)
+        if platforms.IS_WINDOWS:
+            # Windows has no mode bits that stop writing: deny adding a file or writing in the folder
+            # to this user, as a full disk or a locked-down profile would.
+            user = os.environ.get("USERNAME") or os.environ.get("USER", "")
+            denied = subprocess.run(["icacls", control, "/deny", "%s:(WD,AD)" % user],
+                                    capture_output=True, text=True, timeout=30)
+            if denied.returncode != 0:
+                self.skipTest("could not deny writing to a folder here: %s" % (denied.stderr or denied.stdout).strip())
+        else:
+            os.chmod(control, 0o500)
         try:
             self.enqueue("a", "Read in spite of it.")
             wait_for(self.say_log, "Read in spite of it.")
             self.assertTrue(wait_until(lambda: self.statuses() == {"a": "played"}, timeout=6))
             self.assertIsNone(self.proc.poll())
         finally:
-            os.chmod(control, 0o700)
+            if platforms.IS_WINDOWS:
+                subprocess.run(["icacls", control, "/remove:d", user], capture_output=True, text=True, timeout=30)
+            else:
+                os.chmod(control, 0o700)
 
     def test_resume_of_a_sentence_that_cannot_start_goes_on_with_the_queue(self):
         self.enqueue("a", "First reading here.")
         self.enqueue("b", "Second reading here.")
         wait_for(self.say_log, "First reading here.")
         self.request({"cmd": "pause"})
-        stub = os.path.join(self.dir, "say-stub")
+        stub = os.path.join(self.dir, "say-stub.py")
         os.rename(stub, stub + ".away")  # the voice is gone for a moment
         self.request({"cmd": "resume"})
+        # A stand-in written in Python is started through the interpreter: the interpreter starts, finds no
+        # script and leaves with a failure. The stand-in is put back only once the reading has failed: put back
+        # at once, the interpreter found it and read the sentence ("played", seen when the stand-in became
+        # Python; the shell script was executed, or not, at the moment `resume` ran).
+        self.assertTrue(wait_until(lambda: self.statuses()["a"] == "failed", timeout=8), self.statuses())
         os.rename(stub + ".away", stub)
-        self.assertEqual(self.statuses()["a"], "failed")
         self.enqueue("c", "Third reading here.")
         wait_for(self.say_log, "Third reading here.", timeout=8)
 
@@ -505,16 +507,14 @@ class VolumeTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.out = os.path.join(self.tmp.name, "volume")
-        self.voice = os.path.join(self.tmp.name, "voice")
-        with open(self.voice, "w", encoding="utf-8") as handle:
-            handle.write('#!/bin/sh\ncat > /dev/null\nprintf "%s" "${VC_VOLUME-unset}" > "$1"\n')
-        os.chmod(self.voice, 0o755)
+        import standins
+        self.voice = standins.write(os.path.join(self.tmp.name, "voice.py"), "volume")
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def volume_heard(self, volume):
-        with mock.patch.object(vc_controller.voices, "speech_command", return_value=[self.voice, self.out]):
+        with mock.patch.object(vc_controller.voices, "speech_command", return_value=[sys.executable, self.voice, self.out]):
             proc = vc_controller._spawn_speech("Test Voice", 200, "Table on screen.", volume=volume)
         proc.wait(timeout=8)
         with open(self.out, encoding="utf-8") as handle:
@@ -817,6 +817,7 @@ class StreamEndTest(unittest.TestCase):
                 run_until(lambda: controller.stream_done == 0)
                 self.assertEqual((controller.replay_chunk, controller.where()["chunk"]), (1, 1))
                 self.assertTrue(controller.pause()["paused"])
+                self.assertIsNotNone(spawned[0].poll())  # the paused stream's process has ended
                 self.assertTrue(controller.resume()["playing"])  # the sentence it was in, again
                 let_end("open")
                 run_until(lambda: controller.replay_reading is None)
@@ -852,11 +853,3 @@ class RestartFailureTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

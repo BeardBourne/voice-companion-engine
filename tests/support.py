@@ -3,7 +3,8 @@
 
 No test here makes a sound. Every voice goes to a stand-in script that writes
 what it was asked to say into a log (VC_SAY), the media-key helper is off
-(VC_MEDIA=0) and every state folder is a temporary one (VC_HOME).
+(VC_MEDIA=0) and every state folder is a temporary one (VC_HOME). The stand-ins
+themselves are in standins.py, in Python, and run on every system alike.
 """
 import json
 import os
@@ -24,12 +25,15 @@ REACHES = []
 
 VOICE = "Samantha (English (US))"
 
-STUB_SAY = """#!/bin/sh
-printf '%s\\n' "$@" >> "$VC_SAY_LOG"
-cat >> "$VC_SAY_LOG"
-printf '\\n' >> "$VC_SAY_LOG"
-sleep "${VC_SAY_SLEEP:-0.1}"
-"""
+# The stand-in voice every test that names none gets: it writes what it was asked to say into VC_SAY_LOG
+# and lasts VC_SAY_SLEEP seconds (0.1 when that is not set). Its file is "say-stub.py" in the test's folder.
+SAY = "say-stub.py"
+
+
+def write_say(path, **options):
+    """Write the stand-in voice at `path`: the plain one unless `options` ask for more (see standins.py)."""
+    import standins
+    return standins.write(path, "say", **options)
 
 
 def write_executable(path, content):
@@ -75,7 +79,7 @@ def env_for(tmp, sleep="0.05"):
     env.update(
         {
             "VC_HOME": os.path.join(tmp, "home"),
-            "VC_SAY": os.path.join(tmp, "say-stub"),
+            "VC_SAY": os.path.join(tmp, SAY),
             "VC_SAY_LOG": os.path.join(tmp, "say.log"),
             "VC_SAY_SLEEP": sleep,
             "VC_MEDIA": "0",
@@ -176,6 +180,16 @@ def _listening(path):
     return True
 
 
+def complete_lines(tmp):
+    """The lines of the stand-in's log that a newline has ended: a stand-in that is stopped can leave its last
+    line without one, and the next sentence's arguments then land on the same line."""
+    try:
+        log = read(os.path.join(tmp, "say.log"))
+    except OSError:
+        return []
+    return log.split("\n")[:-1]
+
+
 def spoken(tmp):
     """The lines the stand-in received as text, without its argument lines."""
     try:
@@ -198,7 +212,106 @@ def wait_until(predicate, timeout=8.0):
     return False
 
 
+# Code for support.python: stop every engine's server at once and wait until their processes are gone.
+# On Windows a server's log file stays open (and cannot be removed) until its process has ended.
+STOP_ENGINES = (
+    "from voice_companion import engines, platforms\n"
+    "import time\n"
+    "pids = []\n"
+    "for name in engines.live():\n"
+    "    try:\n"
+    "        pids.append(engines.request(name, {'cmd': 'status'}, timeout=1.0).get('pid'))\n"
+    "    except (OSError, ValueError):\n"
+    "        pass\n"
+    "engines.stop_all('shutdown', wait=5)\n"
+    "deadline = time.time() + 5\n"
+    "while any(platforms.pid_alive(pid) for pid in pids if pid) and time.time() < deadline:\n"
+    "    time.sleep(0.02)\n"
+)
+
+
+def wait_unlinked(folder, timeout=10.0):
+    """Remove the files under `folder`, waiting up to `timeout` seconds for each that another process is closing.
+
+    On Windows a voice server's log file cannot be removed while its process still holds it, which can be a
+    moment after the server stopped answering. Returns True when all are gone.
+    """
+    deadline = time.time() + timeout
+    for base, _dirs, names in os.walk(folder):
+        for name in names:
+            path = os.path.join(base, name)
+            while True:
+                try:
+                    os.unlink(path)
+                    break
+                except FileNotFoundError:
+                    break
+                except PermissionError:
+                    if time.time() >= deadline:
+                        return False
+                    time.sleep(0.05)
+                except OSError:
+                    break
+    return True
+
+
+def unlink(path, attempts=20):
+    """Remove a file, trying again for a moment where Windows refuses because another program is reading it
+    (a controller polls the microphone stand-in file five times a second)."""
+    for number in range(attempts):
+        try:
+            os.unlink(path)
+            return
+        except PermissionError:
+            if not platforms.IS_WINDOWS or number == attempts - 1:
+                raise
+            time.sleep(0.05)
+
+
+def suspend(pid):
+    """Stand a process still where it is: SIGSTOP on macOS and Linux, NtSuspendProcess on Windows."""
+    if not platforms.IS_WINDOWS:
+        import signal
+        os.kill(pid, signal.SIGSTOP)
+        return
+    _nt_process(pid, "NtSuspendProcess")
+
+
+def resume(pid):
+    """Let a process that `suspend` stood still go on."""
+    if not platforms.IS_WINDOWS:
+        import signal
+        os.kill(pid, signal.SIGCONT)
+        return
+    _nt_process(pid, "NtResumeProcess")
+
+
+def _nt_process(pid, name):
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    handle = kernel32.OpenProcess(0x0800, False, int(pid))  # PROCESS_SUSPEND_RESUME
+    if not handle:
+        raise OSError(ctypes.get_last_error(), "OpenProcess for process %d" % pid)
+    try:
+        ntdll = ctypes.WinDLL("ntdll")
+        call = getattr(ntdll, name)
+        call.argtypes = [wintypes.HANDLE]
+        call.restype = ctypes.c_long
+        status = call(handle)
+        if status != 0:
+            raise OSError("%s for process %d failed: %#x" % (name, pid, status))
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def python(*code_lines):
-    """The command that runs a few lines of Python against this checkout."""
-    prelude = "import sys; sys.path.insert(0, %r)\n" % ROOT
+    """The command that runs a few lines of Python against this checkout. Its output is UTF-8, as a test
+    reads it: on Windows a pipe is given the console code page unless the child asks for UTF-8."""
+    prelude = ("import sys; sys.path.insert(0, %r)\n"
+               "sys.stdout.reconfigure(encoding='utf-8'); sys.stderr.reconfigure(encoding='utf-8')\n" % ROOT)
     return [sys.executable, "-c", prelude + "\n".join(code_lines)]

@@ -2,13 +2,14 @@
 """Add the SHA-256 of every wheel to an engine's package list.
 
 Usage: lock_engine_packages.py [path/to/requirements.txt]
-                               [--platform macos-arm64|linux] [--output PATH]
+                               [--platform macos-arm64|linux|windows] [--output PATH]
 
 The list names exact versions. This asks PyPI which files each of those
 versions has, keeps the wheels for the chosen platform with Python 3.12, and
 writes their SHA-256 next to the version. Setup then installs with pip's
 --require-hashes: a file that is not one of these is refused. `linux` keeps
 the manylinux wheels of both x86_64 and aarch64, so one list serves either.
+`windows` keeps the 64-bit x86 wheels (win_amd64).
 
 Run it after changing a version, and look at the diff before committing: a
 hash that changes for a version that did not is a reason to stop and ask.
@@ -26,7 +27,7 @@ PYTHON_TAGS = ("cp312", "abi3", "py3", "py2.py3")
 PIN = re.compile(r"^([A-Za-z0-9_.-]+)==([^\s\\]+)")
 
 
-PLATFORMS = ("macos-arm64", "linux")
+PLATFORMS = ("macos-arm64", "linux", "windows")
 
 
 def fits(filename, target="macos-arm64"):
@@ -53,6 +54,8 @@ def fits(filename, target="macos-arm64"):
             return False
         return ("manylinux" in platform or platform.startswith("linux")) and (
             "x86_64" in platform or "aarch64" in platform)
+    if target == "windows":
+        return platform.startswith("win_amd64")
     return "macosx" in platform and ("arm64" in platform or "universal2" in platform)
 
 

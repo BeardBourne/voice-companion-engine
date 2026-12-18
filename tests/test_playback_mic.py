@@ -11,6 +11,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import support  # noqa: E402
 from playback_support import (  # noqa: E402
     ControllerCase, MicCase, proc_state, read, wait_for, wait_for_count,
     wait_pids, wait_until,
@@ -66,7 +67,7 @@ class MicTest(MicCase):
         self.enqueue("f", "The final reply here.")
         self.enqueue("x", "This needs you now.", "prompt")
         before = read(self.say_log)
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         self.assertTrue(wait_until(lambda: not self.held(), timeout=4))
         self.assertIn("MIC released: the microphone is free", self.logged())
         time.sleep(0.6)
@@ -80,12 +81,12 @@ class MicTest(MicCase):
         self.start_reading()
         self.mic("input running")
         self.assertTrue(wait_until(self.held, timeout=3))
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         time.sleep(0.5)
         self.assertTrue(self.held())  # not yet: a flicker is no release
         self.mic("input running")
         time.sleep(0.9)
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         time.sleep(0.5)
         self.assertTrue(self.held())
         self.assertTrue(wait_until(lambda: not self.held(), timeout=4))
@@ -139,7 +140,7 @@ class MicTest(MicCase):
         """A final reply comes while the microphone is in use, and the microphone is free again."""
         self.mic("input running")
         self.assertTrue(self.enqueue("k", text)["listed"])
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         self.assertTrue(wait_until(lambda: not self.held(), timeout=4))
 
     def test_next_after_the_hold_reads_the_reply_kept_meanwhile_from_its_start(self):
@@ -174,12 +175,12 @@ class MicTest(MicCase):
         self.start_reading()
         self.mic("input running")
         self.assertTrue(wait_until(self.held, timeout=3))
-        os.kill(self.proc.pid, signal.SIGSTOP)
+        support.suspend(self.proc.pid)
         try:
-            os.unlink(self.mic_file)
+            support.unlink(self.mic_file)
             time.sleep(microphone.GAP_SECONDS + 0.5)
         finally:
-            os.kill(self.proc.pid, signal.SIGCONT)
+            support.resume(self.proc.pid)
         self.assertTrue(wait_until(lambda: not self.held(), timeout=microphone.LAPSED_SECONDS + 3))
         self.assertIn("MIC released: the microphone is free", self.logged())
         self.assertTrue(self.enqueue("b", "Second reading here.")["added"])
@@ -192,11 +193,11 @@ class MicTest(MicCase):
         self.start_reading()
         self.mic("same device", "dictation flag", "dictation busy")
         self.assertTrue(wait_until(self.held, timeout=5))
-        os.kill(self.proc.pid, signal.SIGSTOP)
+        support.suspend(self.proc.pid)
         try:
             time.sleep(microphone.GAP_SECONDS + 0.5)
         finally:
-            os.kill(self.proc.pid, signal.SIGCONT)
+            support.resume(self.proc.pid)
         answer = self.enqueue("f", "Burst one. Burst two.")  # it looks first, so this is the look after the gap
         self.assertEqual((answer["added"], answer["why"], answer["listed"]), (False, "held", True))
         time.sleep(microphone.LAPSED_SECONDS + 0.5)  # long enough to be let go, unless the dictation is found again
@@ -263,6 +264,7 @@ class StepMicTest(MicCase):
         wait_for(self.say_log, "Reading.")
 
 
+@unittest.skipIf(sys.platform == "win32", "a pause that suspends a process: VC_RESUME_MODE=signal is POSIX only")
 class MicPausedSignalTest(MicCase):
     """A reading paused with a signal (VC_RESUME_MODE, not the default) has a process held: the hold ends it too."""
 
@@ -335,7 +337,7 @@ class MicFirstLookTest(ControllerCase):
         deadline = time.time() + 30
         held = False
         while not held and time.time() < deadline:
-            os.unlink(self.mic_file)
+            support.unlink(self.mic_file)
             time.sleep(0.6)  # the controller looks five times a second: this is about three looks
             self.mic("input running")
             held = wait_until(self.held, timeout=2)
@@ -386,11 +388,3 @@ class MicIdleTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

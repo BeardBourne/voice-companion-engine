@@ -54,8 +54,8 @@ class VoiceCase(unittest.TestCase):
     def install_engine(self, name, record=None, files=()):
         """An engine that counts as installed: its record, its Python, and the voice files named."""
         home = engines.home(name)
-        os.makedirs(os.path.join(home, "venv", "bin"), exist_ok=True)
-        python = os.path.join(home, "venv", "bin", "python3")
+        python = engines.python(name)
+        os.makedirs(os.path.dirname(python), exist_ok=True)
         with open(python, "w", encoding="utf-8") as handle:
             handle.write("#!/bin/sh\n")
         os.chmod(python, 0o755)
@@ -416,11 +416,3 @@ class ResampleTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("starts engine servers with POSIX stand-ins and Unix sockets")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

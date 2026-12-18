@@ -10,8 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from playback_support import (  # noqa: E402
-    ControllerCase, STUB_SAY, proc_state, read, wait_for, wait_for_count,
-    wait_until, write_executable,
+    ControllerCase, proc_state, read, wait_for, wait_for_count, wait_until,
 )
 from voice_companion import controller as vc_controller  # noqa: E402
 
@@ -106,14 +105,9 @@ class PlaylistTest(ControllerCase):
 class EndTest(ControllerCase):
     """`end` ends the readings that are named and leaves every other reading alone."""
 
-    # "SHORT" is over at once; anything else lasts VC_SAY_SLEEP seconds.
-    STUB = STUB_SAY.replace('sleep "${VC_SAY_SLEEP:-0.3}"',
-                            'case "$text" in *SHORT*) sleep 0.1 ;; *) sleep "${VC_SAY_SLEEP:-0.3}" ;; esac')
+    # "SHORT" is over at once (0.1 s); anything else lasts VC_SAY_SLEEP seconds (3).
+    SAY_OPTIONS = {"pid_log": True, "broken": True, "sleep_file": True, "sleep": "0.3", "short_fast": True}
     EXTRA_ENV = {"VC_SAY_SLEEP": "3"}
-
-    def setUp(self):
-        super().setUp()
-        write_executable(os.path.join(self.dir, "say-stub"), self.STUB)  # read again at every call
 
     def end(self, *ids):
         return self.request({"cmd": "end", "readings": list(ids)})
@@ -377,11 +371,3 @@ class ReaderListTest(ControllerCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

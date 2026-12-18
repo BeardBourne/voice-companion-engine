@@ -5,6 +5,7 @@ input it cannot read.
 import os
 import sys
 import time
+import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -170,18 +171,25 @@ class ReaderSessionTest(BridgeCase):
         # Stopped by the front end.
         front.send(read(2, 1))
         front.expect(spoke(1))
-        self.wait_spoken(TEXTS[1])
+        self.wait_spoken_line(TEXTS[1])
         front.send({"cmd": "stop"})
         front.expect(stopped("stop"))
         self.empty_list()
-        # Replaced by a new read; a second read of the same text is a new reading.
+        # Replaced by a new read; a second read of the same text is a new reading. The first sentence of the
+        # reading that is replaced lasts long and is waited for (the same words were written before, so the count
+        # is waited for, not the text: on a slow runner the replaced reading once got its second sentence out
+        # first, and on a fast one the new read replaced it before the voice wrote its line). The new read's
+        # sentences are short.
+        self.say_seconds(30)
         front.send(read(3, 0, 1))
         front.expect(spoke(0))
-        self.wait_spoken(TEXTS[0])
+        self.assertTrue(support.wait_until(
+            lambda: support.complete_lines(self.dir).count(TEXTS[0]) == 2, 8), self.spoken())
+        self.say_seconds(0.2)
         front.send(read(4, 0, 1))
         front.expect(stopped("replaced"), spoke(0), spoke(1), FINISHED)
         self.empty_list()
-        self.assertEqual(self.spoken(), [TEXTS[0], TEXTS[1], TEXTS[0], TEXTS[1]])
+        self.assertEqual(self.spoken(), [TEXTS[0], TEXTS[1], TEXTS[0], TEXTS[0], TEXTS[1]])
 
     def test_a_ping_that_waits_in_the_reader_s_own_session_is_said_after_the_reading(self):
         # Nobody has the voice: a ping for that session waits in the reader's controller, behind the reading.
@@ -272,6 +280,7 @@ class EndOfInputTest(BridgeCase):
         self.check_it_ended_only_its_own()
         self.assertEqual(front.errors, [])
 
+    @unittest.skipIf(sys.platform == "win32", "a signal that ends a process politely (SIGTERM) is POSIX's")
     def test_a_signal_ends_it_the_same_way(self):
         front = self.reading_with_another_waiting()
         front.proc.terminate()
@@ -330,11 +339,3 @@ class BadInputTest(BridgeCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

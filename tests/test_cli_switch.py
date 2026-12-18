@@ -10,6 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cli_support  # noqa: E402
+import support  # noqa: E402
 from cli_support import CLI  # noqa: E402
 from voice_companion import cli as vc_cli  # noqa: E402
 
@@ -48,7 +49,7 @@ class SwitchTest(cli_support.CliCase):
         slow = self.slow_playback(switches=False, late=30.0)
         with open(os.path.join(self.dir, "slow-on"), "w"):
             pass  # `pause` is as slow as `on`: see SLOW_PLAYBACK
-        done = subprocess.run([sys.executable, CLI, "--session", "vc-say", "pause"], capture_output=True, text=True,
+        done = subprocess.run([sys.executable, CLI, "--session", "vc-say", "pause"], capture_output=True, encoding="utf-8", text=True,
                               env=self.env, timeout=20)
         self.assertEqual((done.returncode, done.stderr), (1, ""))
         self.assertEqual(done.stdout.strip(), "Playback did not answer in time. Try again in a moment.")
@@ -68,7 +69,7 @@ class SwitchTest(cli_support.CliCase):
         # A missing helper has no process id. Signalling id 0 would stop every
         # process in the caller's group, so this runs in a group of its own.
         result = subprocess.run([sys.executable, CLI, "config", "media-keys", "off"], capture_output=True,
-                                text=True, env=self.env, timeout=20, start_new_session=True)
+                                encoding="utf-8", text=True, env=self.env, timeout=20, start_new_session=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "media_keys=off")
 
@@ -93,11 +94,19 @@ class SwitchTest(cli_support.CliCase):
                   "client.enqueue('s-one', 'A short reply.', 'r1', 'Samantha (English (US))', 204)\n")
         self.wait_log("A short reply.")
         self.assertEqual(self.vc("off").stdout.strip(), "Voice Companion is off.")
+        # The controller says "VC off." first and turns the switch off when the line has been said (Controller.off).
+        # Wait for the switch itself: a stand-in that takes longer to say the line (VC_SAY_SLEEP=2) showed the keys
+        # reaching the controller before it was off, and answering "Nothing to play.".
+        self.assertTrue(support.wait_until(lambda: os.path.exists(os.path.join(self.home, "disabled")), 10),
+                        "the switch did not go off after the line")
         for word in ("play", "pause", "stop", "previous", "next"):
             out = self.vc(word)
             self.assertEqual((out.returncode, out.stdout.strip()),
                              (1, "Voice Companion is off. Type `vc on` to turn it on."), word)
         self.assertEqual(self.vc("on").stdout.strip(), "Voice Companion is on.")
+        # `on` answers while the controller is still saying "VC on."; wait until the line has been said, or `pause`
+        # pauses the line and answers "Paused.".
+        self.wait_quiet(session="s-one")
         self.assertEqual(self.vc("pause").stdout.strip(), "Nothing is playing.")
 
     def test_the_keys_typed_as_commands_need_a_session(self):
@@ -148,8 +157,11 @@ class SwitchTest(cli_support.CliCase):
             self.assertIn("Unknown setting", gone.stdout)
             self.assertNotIn(key, self.vc("config").stdout)
         out = self.vc("doctor").stdout
-        self.assertIn("info     speech stops while a microphone is in use\n", out)
-        self.assertIn("no microphone is in use", out)  # a stand-in voice never asks the real microphone
+        if sys.platform == "win32":
+            self.assertIn("info     pausing for a microphone in use is not on Windows yet\n", out)
+        else:
+            self.assertIn("info     speech stops while a microphone is in use\n", out)
+            self.assertIn("no microphone is in use", out)  # a stand-in voice never asks the real microphone
         self.env["VC_MIC"] = os.path.join(self.dir, "mic.txt")
         with open(os.path.join(self.dir, "mic.txt"), "w", encoding="utf-8") as handle:
             handle.write("same device\nprogram 900 com.example.Call\n")
@@ -203,11 +215,3 @@ class SwitchTest(cli_support.CliCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

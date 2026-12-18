@@ -44,11 +44,11 @@ class SayCommandTest(cli_support.CliCase):
         self.assertIn("in this.", log)
         self.assertNotIn("session.py", log)
         # Piped in, the same.
-        piped = subprocess.run([sys.executable, CLI, "say"], input="Piped text is read too.", text=True,
+        piped = subprocess.run([sys.executable, CLI, "say"], input="Piped text is read too.", encoding="utf-8", text=True,
                                capture_output=True, env=self.env, timeout=20)
         self.assertEqual(piped.returncode, 0, piped.stdout)
         self.wait_log("Piped text is read too.")
-        nothing = subprocess.run([sys.executable, CLI, "say"], input="   ", text=True, capture_output=True,
+        nothing = subprocess.run([sys.executable, CLI, "say"], input="   ", encoding="utf-8", text=True, capture_output=True,
                                  env=self.env, timeout=20)
         self.assertEqual(nothing.returncode, 1)
         self.assertIn("nothing to read", nothing.stdout)
@@ -144,7 +144,7 @@ class SayCommandTest(cli_support.CliCase):
             "import sys; sys.path.insert(0, %r)\n"
             "from voice_companion import mcp_server\n"
             "print(mcp_server.call_tool('stop_speaking', {})['content'][0]['text'])" % ROOT)],
-            capture_output=True, text=True, env=self.env, timeout=20)
+            capture_output=True, encoding="utf-8", text=True, env=self.env, timeout=20)
         self.assertEqual(done.stdout.strip(), "Stopped.", done.stderr)
         status = support.request(self.dir, "vc-say", {"cmd": "status"})
         self.assertEqual((status["playing"], status["paused"], status["current"]), (False, False, None))
@@ -381,11 +381,3 @@ class SayTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

@@ -17,6 +17,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import standins  # noqa: E402
 import support  # noqa: E402
 from voice_companion import cli as vc_cli  # noqa: E402
 
@@ -47,7 +48,7 @@ class Linux(unittest.TestCase):
 
     def child(self, code, **extra):
         env = dict(self.env, **extra)
-        done = subprocess.run([sys.executable, "-c", PRELUDE + code], env=env, capture_output=True, text=True,
+        done = subprocess.run([sys.executable, "-c", PRELUDE + code], env=env, capture_output=True, encoding="utf-8", text=True,
                               timeout=90)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done.stdout
@@ -109,32 +110,37 @@ print(json.dumps(out))
     def test_the_player_is_really_asked_to_play(self):
         bin_dir = os.path.join(self.dir, "bin")
         os.makedirs(bin_dir)
-        support.write_executable(os.path.join(bin_dir, "paplay"), '#!/bin/sh\ncat >/dev/null\nexit "${PLAYER_EXIT:-0}"\n')
+        # On Windows PATH holds no extensionless program that the system starts by its first line: the
+        # stand-in is a Python file, named as the player (see sound.pipe_argv).
+        name = "paplay.py" if sys.platform == "win32" else "paplay"
+        standins.write(os.path.join(bin_dir, name), "player")
+        told = ("sound.player = lambda: %r\n" % os.path.join(bin_dir, name)) if sys.platform == "win32" else ""
         code = '''
 from voice_companion.engines import sound
 sys.platform = "linux"
 sound.PORTAUDIO_CHECK = "import sys; sys.exit(2)"
 os.environ["PATH"] = %r
-print(json.dumps(sound.check()))
-''' % bin_dir
+%sprint(json.dumps(sound.check()))
+''' % (bin_dir, told)
         self.assertEqual(json.loads(self.child(code))[:2], [True, "through paplay"])
         failed = json.loads(self.child(code, PLAYER_EXIT="1"))
         self.assertEqual(failed[0], False)
         self.assertIn("paplay is installed, but no sound server answered it", failed[1])
 
     def test_a_player_that_dies_is_no_sound_and_a_sink_without_portaudio_says_so(self):
-        stub = os.path.join(self.dir, "player")
-        support.write_executable(stub, '#!/bin/sh\ncat >/dev/null\nexit 3\n')
+        stub = standins.write(os.path.join(self.dir, "player.py" if sys.platform == "win32" else "player"),
+                              "player", exit=3)
         out = json.loads(self.child('''
-from voice_companion.engines import server
+from voice_companion.engines import server, sound
 out = {}
-player = server._PipePlayer([%r], 24000)
+argv = sound.pipe_argv(%r, 24000)
+player = server._PipePlayer(argv, 24000)
 player.write(b"\\x00" * 4000, lambda: False)
 try:
     player.finish()
 except server.NoSound as error:
     out["died"] = str(error)
-quiet = server._PipePlayer([%r], 24000)
+quiet = server._PipePlayer(argv, 24000)
 quiet.abort()
 out["aborted"] = quiet.finish() is True
 sys.platform = "linux"
@@ -149,7 +155,7 @@ except server.NoSound as error:
 server._pipe_tool = lambda: "/usr/bin/paplay"
 out["pipe"] = type(server.make_sink("piper")).__name__
 print(json.dumps(out))
-''' % (stub, stub)))
+''' % (stub,)))
         self.assertEqual(out["died"], "no sound output (player stopped with exit code 3)")
         self.assertTrue(out["aborted"])  # a player that was killed on purpose has not failed
         self.assertEqual(out["no_sink"], "no sound output (OSError: PortAudio library not found)")
@@ -211,6 +217,7 @@ def download(*args, **keywords):
 install.sound.check = no_sound
 install.fetch = download
 install.piper_supported = install.kokoro_supported = lambda: None
+install.platform.machine = lambda: "x86_64"  # as the Linux machine the test pretends to be (on Windows machine() reads sys.platform)
 os.environ["VC_ESPEAK"] = sys.executable
 messages = {}
 for name in ("piper", "kokoro", "espeak"):
@@ -361,6 +368,7 @@ os.makedirs(engines.home("espeak"))
 state.write_json(engines.manifest_path("espeak"), {"engine": "espeak"})
 sound.player = lambda: None
 sound.PORTAUDIO_CHECK = "import sys; sys.exit(2)"
+sound._debian_like = lambda: False  # the shared wording, whatever system runs the test (SoundTest has Debian's)
 '''
         said, tested = self.say_and_test(setup)
         words = ("No sound output was found on this machine: there is no sound player (paplay or pw-play). "
@@ -462,24 +470,29 @@ class PathTest(Linux):
 
     def launcher(self, *words, on_path=False):
         env = dict(self.env)
-        env["PATH"] = "/usr/bin:/bin"
+        name = "vc.cmd" if sys.platform == "win32" else "vc"
+        script = os.path.join(ROOT, "bin", name)
+        if sys.platform != "win32":
+            env["PATH"] = "/usr/bin:/bin"
         if on_path:
             folder = os.path.join(self.dir, "on-path")
             os.makedirs(folder, exist_ok=True)
-            link = os.path.join(folder, "vc")
+            link = os.path.join(folder, name)
             if not os.path.exists(link):
-                os.symlink(os.path.join(ROOT, "bin", "vc"), link)
+                os.symlink(script, link)
             env["PATH"] = folder + os.pathsep + env["PATH"]
-        return subprocess.run(["sh", os.path.join(ROOT, "bin", "vc"), *words], env=env, capture_output=True,
-                              text=True, timeout=60)
+        command = ["cmd", "/c", script, *words] if sys.platform == "win32" else ["sh", script, *words]
+        return subprocess.run(command, env=env, capture_output=True, encoding="utf-8", text=True, timeout=60)
 
     def test_messages_name_the_launcher_in_full_when_vc_is_on_no_path(self):
         done = self.launcher("nonsense")
         self.assertEqual(done.returncode, 1)
-        self.assertIn("/bin/vc help` for the commands.", done.stdout)
+        name = "vc.cmd" if sys.platform == "win32" else "vc"
+        self.assertIn(os.sep + os.path.join("bin", name) + " help` for the commands.", done.stdout)
         self.assertNotIn("`vc help`", done.stdout)
         shown = re.search(r"Type `(\S+) help`", done.stdout).group(1)
-        self.assertEqual(os.path.realpath(os.path.expanduser(shown)), os.path.realpath(os.path.join(ROOT, "bin", "vc")))
+        self.assertEqual(os.path.realpath(os.path.expanduser(shown)),
+                         os.path.realpath(os.path.join(ROOT, "bin", name)))
         helped = self.launcher("help").stdout
         self.assertTrue(helped.startswith("`vc` is not on your PATH here. Type %s where the list says vc." % shown))
         self.assertIn("\nvc setup", helped)  # the list itself keeps its short name
@@ -491,17 +504,9 @@ class PathTest(Linux):
 
     def test_a_program_that_was_not_started_by_the_launcher_has_no_terminal_to_write_for(self):
         done = subprocess.run([sys.executable, os.path.join(ROOT, "voice_companion", "cli.py"), "nonsense"],
-                              env=dict(self.env, PATH="/usr/bin:/bin"), capture_output=True, text=True, timeout=60)
+                              env=dict(self.env, PATH="/usr/bin:/bin"), capture_output=True, encoding="utf-8", text=True, timeout=60)
         self.assertEqual(done.stdout.strip(), "`nonsense` is not a command. Type `vc help` for the commands.")
 
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("installs and runs POSIX shell launchers")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)
