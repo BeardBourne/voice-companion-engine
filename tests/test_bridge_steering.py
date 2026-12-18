@@ -294,30 +294,33 @@ class StateTest(BridgeCase):
         front.get()
         front.send(read(1, 0, 1, session="vc-say"))
         self.states_until(front, "Reading a selection.")
-        # A change is told at the next look: pause, and wait for the state that says so. (Pressing five times a
-        # second from here could leave the state at every look the same as the one told last, an even number of
-        # presses later: the bridge tells only what differs, so nothing would be told in the whole window.)
+        # A change is told at the next look: pause, and wait for the state that says so. Then the state is
+        # flipped again right after every telling, so the bridge would tell at once if it did not wait its
+        # second. (A fixed rhythm of presses, five a second, could leave the state at every look the same as
+        # the one told last, an even number of presses later: the bridge tells only what differs, so nothing
+        # would be told in the whole window, as the slow runner showed twice.)
         front.send({"cmd": "toggle"})
         self.assertEqual(self.states_until(front, "Paused: a selection."), ["Paused: a selection."])
         told, ended = [time.time()], time.time() + 4.0
-        pressed = 0
+        front.send({"cmd": "toggle"})  # playing again, before the next look
         while time.time() < ended:
-            if pressed < 12 and time.time() >= told[0] + 0.2 * pressed:
-                front.send({"cmd": "toggle"})  # the listener pauses and plays five times a second
-                pressed += 1
             try:
-                event = front.events.get(timeout=0.05)
+                event = front.events.get(timeout=max(0.05, ended - time.time()))
             except queue.Empty:
-                continue
-            if event is not None and event.get("event") == "state":
+                break
+            if event is None:
+                break
+            if event.get("event") == "state":
                 told.append(time.time())
+                if time.time() < ended:
+                    front.send({"cmd": "toggle"})  # flip it again: the next look differs from what was told
         self.assertGreaterEqual(len(told), 2, "no change was told")
-        # Counted, not timed: the bridge looks at most once a second by its own clock, so of twelve changes at
-        # most four can be told in these four seconds (five allows for one at the edge). The time between two
-        # tellings as this process received them proved nothing on a busy machine, where one came late and the
-        # next on time (a gap under 0.8 s, found 2026-12-17 beside another run).
+        # Counted, not timed: the bridge looks at most once a second by its own clock, so in these four seconds
+        # at most four changes can be told (five allows for one at the edge). The time between two tellings as
+        # this process received them proved nothing on a busy machine, where one came late and the next on
+        # time (a gap under 0.8 s, found 2026-12-17 beside another run).
         after = [round(at - told[0], 2) for at in told[1:]]
-        self.assertLessEqual(len(after), 5, "twelve changes in 2.4 s were told more often than once a second: %s" % after)
+        self.assertLessEqual(len(after), 5, "changes were told more often than once a second: %s" % after)
 
 
 class FocusTest(BridgeCase):
