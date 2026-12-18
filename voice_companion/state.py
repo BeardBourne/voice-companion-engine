@@ -191,7 +191,9 @@ def answering_root():
 # Raise the number when the script changes. A copy never writes over a script
 # with a higher number than its own, so an older copy cannot undo a newer one.
 # Number 2: the plugin's copy answers before the standalone reader's (it was the other way round).
-SHIM_VERSION = 2
+# Number 3: on Windows the shim starts the copy's Python with its cli.py directly, so a second cmd.exe
+# never reads the arguments.
+SHIM_VERSION = 3
 _SHIM = """#!/bin/sh
 # vc-shim %(version)d
 # Voice Companion command line, at a path that stays put. The plugin that
@@ -245,19 +247,22 @@ try:
         root = handle.read().strip() or None
 except OSError:
     pass
-launcher = None
+chosen = None
 for candidate in ([root] if root else []) + [os.path.join(home, "engine")]:
-    path = os.path.join(candidate, "bin", "vc.cmd")
-    if os.path.isfile(path):
-        launcher = path
+    if candidate and os.path.isfile(os.path.join(candidate, "bin", "vc.cmd")):
+        chosen = candidate
         break
-if launcher is None:
+if chosen is None:
     message = ("Voice Companion is not installed here: no plugin recorded in %s\\\\plugin-root and no "
                "standalone reader in %s\\\\engine.\\n" % (home, home))
     os.write(2, message.encode("utf-8"))
     sys.exit(1)
-env = dict(os.environ, VC_LAUNCH_ROOT=os.path.dirname(os.path.dirname(launcher)))
-sys.exit(subprocess.call([launcher] + sys.argv[1:], env=env))
+# Run the copy's own Python with its cli.py, as bin/vc-python.cmd would choose it (this script
+# was started with that interpreter): the arguments go from this Python to that one directly, without
+# a second cmd.exe, which would misread the backslash-quote escaping Python writes.
+cli = os.path.join(chosen, "voice_companion", "cli.py")
+env = dict(os.environ, VC_LAUNCH_ROOT=chosen, VC_LAUNCHER=os.path.join(chosen, "bin", "vc.cmd"))
+sys.exit(subprocess.call([sys.executable, cli] + sys.argv[1:], env=env))
 """
 
 

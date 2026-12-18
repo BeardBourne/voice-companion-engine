@@ -57,13 +57,14 @@ class HomeCase(unittest.TestCase):
         """A folder with a `vc` that says who answered, as a copy of the engine would."""
         os.makedirs(os.path.join(folder, "bin"), exist_ok=True)
         if sys.platform == "win32":
-            # On Windows a copy's `vc` is bin/vc.cmd: a launcher that starts its own Python script.
-            support.write_executable(os.path.join(folder, "bin", "vc-copy.py"),
+            # A Windows copy has bin/vc.cmd and voice_companion/cli.py; the shared shim runs the copy's
+            # Python with cli.py directly, so the stand-in copy's cli.py says who answered.
+            os.makedirs(os.path.join(folder, "voice_companion"), exist_ok=True)
+            support.write_executable(os.path.join(folder, "voice_companion", "cli.py"),
                                      "import os, sys\n"
                                      "line = '|'.join([%r, os.environ.get('VC_LAUNCH_ROOT', ''), ' '.join(sys.argv[1:])])\n"
                                      "os.write(1, (line + '\\n').encode('utf-8'))\n" % name)
-            support.write_executable(os.path.join(folder, "bin", "vc.cmd"),
-                                     '@echo off\n"%s" "%%~dp0vc-copy.py" %%*\n' % sys.executable)
+            support.write_executable(os.path.join(folder, "bin", "vc.cmd"), "@echo off\n")
             return folder
         support.write_executable(os.path.join(folder, "bin", "vc"),
                                  '#!/bin/sh\nprintf "%s|%s|%s\\n" "' + name + '" "$VC_LAUNCH_ROOT" "$*"\n')
@@ -152,11 +153,11 @@ class ShimWritingTest(HomeCase):
         old = "@echo off\necho the old one\n" if sys.platform == "win32" else OLD_SHIM
         support.write_executable(self.shim_path(), old)
         self.assertEqual(self.py("from voice_companion import state\nprint(state.ensure_cli_shim())"), "True")
-        self.assertEqual(re.search(r"^(?:#|rem) vc-shim (\d+)$", self.written(), re.M | re.I).group(1), "2")
+        self.assertEqual(re.search(r"^(?:#|rem) vc-shim (\d+)$", self.written(), re.M | re.I).group(1), "3")
         self.assertEqual(self.py("from voice_companion import state\nprint(state.ensure_cli_shim())"), "False")
         if sys.platform != "win32":  # Windows has no mode bits: the shim lives in the user's own home folder
             self.assertTrue(os.access(self.shim_path(), os.X_OK))
-        self.assertEqual(self.py("from voice_companion import state\nprint(state.shim_version(open(state.CLI_SHIM).read()))"), "2")
+        self.assertEqual(self.py("from voice_companion import state\nprint(state.shim_version(open(state.CLI_SHIM).read()))"), "3")
 
     def test_the_script_is_private_to_the_user_and_names_the_folder_it_belongs_to(self):
         self.py("from voice_companion import state\nstate.ensure_cli_shim()")
