@@ -16,6 +16,9 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import support  # noqa: E402
+from voice_companion import platforms  # noqa: E402
 
 # What the tests built on this module reach other than by an import, for
 # scripts/dev/run_tests.py --changed: the controller.
@@ -24,18 +27,10 @@ REACHES = ["voice_companion/controller.py"]
 
 CONTROLLER = os.path.join(ROOT, "voice_companion", "controller.py")
 
-STUB_SAY = """#!/bin/sh
-echo "$$" >> "$VC_SAY_PID_LOG"
-printf '%s\\n' "$@" >> "$VC_SAY_LOG"
-text=$(cat)
-printf '%s\\n' "$text" >> "$VC_SAY_LOG"
-case "$text" in
-    *BROKENVOICE*) echo "Voice not found." >&2; exit 3 ;;
-esac
-# A test may say how long a sentence lasts from now on (ControllerCase.sentence_seconds).
-seconds=$(cat "$(dirname "$VC_SAY_LOG")/say-seconds" 2>/dev/null)
-sleep "${seconds:-${VC_SAY_SLEEP:-0.3}}"
-"""
+# The stand-in voice of these tests (see standins.py): it writes down its process number and what it was given,
+# fails on a sentence that says BROKENVOICE, and sleeps VC_SAY_SLEEP seconds (2 here), or the seconds a test
+# gives in "say-seconds" beside its log (ControllerCase.sentence_seconds).
+SAY_OPTIONS = {"pid_log": True, "broken": True, "sleep_file": True, "sleep": "0.3"}
 
 
 def write_executable(path, content):
@@ -91,8 +86,14 @@ def wait_pids(path, count, timeout=8.0):
 
 
 def proc_state(pid):
+    """The state of a process as `ps` gives it ("T" while stopped, "gone" when it has ended).
+
+    Windows has no `ps` and no stopped process: one is "running" while it lives, as platforms says.
+    """
     if not pid:
         return "gone"
+    if platforms.IS_WINDOWS:
+        return "running" if platforms.pid_alive(pid) else "gone"
     result = subprocess.run(
         ["ps", "-o", "state=", "-p", str(pid)],
         capture_output=True,
@@ -115,7 +116,7 @@ class ControllerCase(unittest.TestCase):
     """Starts one controller with a slow stand-in for `say`; holds no tests."""
 
     EXTRA_ENV = {}
-    SAY_STUB = STUB_SAY  # the stand-in for `say`
+    SAY_OPTIONS = SAY_OPTIONS  # the stand-in for `say` (see standins.py)
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -123,13 +124,14 @@ class ControllerCase(unittest.TestCase):
         self.home_dir = os.path.join(self.dir, "home")
         self.say_log = os.path.join(self.dir, "say.log")
         self.pid_log = os.path.join(self.dir, "say.pids")
-        write_executable(os.path.join(self.dir, "say-stub"), self.SAY_STUB)
+        self.say_stub = os.path.join(self.dir, support.SAY)
+        support.write_say(self.say_stub, **self.SAY_OPTIONS)
         self.sock_path = os.path.join(self.home_dir, "control", "test.sock")
         self.env = dict(os.environ)
         self.env.update(
             {
                 "VC_HOME": self.home_dir,
-                "VC_SAY": os.path.join(self.dir, "say-stub"),
+                "VC_SAY": os.path.join(self.dir, support.SAY),
                 "VC_SAY_LOG": self.say_log,
                 "VC_SAY_PID_LOG": self.pid_log,
                 "VC_SAY_SLEEP": "2",
@@ -142,7 +144,7 @@ class ControllerCase(unittest.TestCase):
         )
         self.env.update(self.EXTRA_ENV)
         self.mic_file = os.path.join(self.dir, "mic.txt")
-        self.proc = subprocess.Popen(
+        self.proc = platforms.spawn_detached(
             [
                 sys.executable,
                 CONTROLLER,
@@ -153,11 +155,7 @@ class ControllerCase(unittest.TestCase):
                 "--rate",
                 "200",
             ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
             env=self.env,
-            start_new_session=True,
         )
         # The socket file is there a moment before the controller listens on it; the pid file comes
         # once it listens. A request sent in that moment is refused.
@@ -182,23 +180,10 @@ class ControllerCase(unittest.TestCase):
         self.tmp.cleanup()
 
     def request(self, payload):
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         # The first reading of a controller lists the voices (`say -v ?`), which takes most of a
         # second alone and seconds while every shard of the suite starts controllers: as patient
         # as the client is (client.ENQUEUE_TIMEOUT), and more.
-        sock.settimeout(10)
-        try:
-            sock.connect(self.sock_path)
-            sock.sendall((json.dumps(payload) + "\n").encode("utf-8"))
-            data = b""
-            while not data.endswith(b"\n"):
-                chunk = sock.recv(65536)
-                if not chunk:
-                    break
-                data += chunk
-        finally:
-            sock.close()
-        return json.loads(data.decode("utf-8")) if data.strip() else {}
+        return support.request(self.dir, "test", payload, timeout=10)
 
     def sentence_seconds(self, seconds):
         """How long each sentence the stand-in begins from now on lasts; None: VC_SAY_SLEEP again.

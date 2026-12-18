@@ -106,6 +106,7 @@ print(json.dumps(out))
         self.assertEqual(sound.pipe_argv("/usr/bin/pw-play", 24000),
                          ["/usr/bin/pw-play", "--rate", "24000", "--channels", "1", "--format", "s16", "-"])
 
+    @unittest.skipIf(sys.platform == "win32", "a POSIX shell stand-in for the player (paplay)")
     def test_the_player_is_really_asked_to_play(self):
         bin_dir = os.path.join(self.dir, "bin")
         os.makedirs(bin_dir)
@@ -122,6 +123,7 @@ print(json.dumps(sound.check()))
         self.assertEqual(failed[0], False)
         self.assertIn("paplay is installed, but no sound server answered it", failed[1])
 
+    @unittest.skipIf(sys.platform == "win32", "a POSIX shell stand-in for the player (paplay)")
     def test_a_player_that_dies_is_no_sound_and_a_sink_without_portaudio_says_so(self):
         stub = os.path.join(self.dir, "player")
         support.write_executable(stub, '#!/bin/sh\ncat >/dev/null\nexit 3\n')
@@ -474,6 +476,7 @@ class PathTest(Linux):
         return subprocess.run(["sh", os.path.join(ROOT, "bin", "vc"), *words], env=env, capture_output=True,
                               text=True, timeout=60)
 
+    @unittest.skipIf(sys.platform == "win32", "the launcher bin/vc is a POSIX shell script")
     def test_messages_name_the_launcher_in_full_when_vc_is_on_no_path(self):
         done = self.launcher("nonsense")
         self.assertEqual(done.returncode, 1)
@@ -485,6 +488,7 @@ class PathTest(Linux):
         self.assertTrue(helped.startswith("`vc` is not on your PATH here. Type %s where the list says vc." % shown))
         self.assertIn("\nvc setup", helped)  # the list itself keeps its short name
 
+    @unittest.skipIf(sys.platform == "win32", "the launcher bin/vc is a POSIX shell script")
     def test_with_vc_on_the_path_the_messages_say_vc(self):
         done = self.launcher("nonsense", on_path=True)
         self.assertEqual(done.stdout.strip(), "`nonsense` is not a command. Type `vc help` for the commands.")
@@ -498,11 +502,3 @@ class PathTest(Linux):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("installs and runs POSIX shell launchers")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

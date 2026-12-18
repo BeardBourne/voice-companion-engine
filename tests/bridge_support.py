@@ -180,7 +180,7 @@ class BridgeCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = self.tmp.name
         self.home = os.path.join(self.dir, "home")
-        support.write_executable(os.path.join(self.dir, "say-stub"), support.STUB_SAY)
+        support.write_say(os.path.join(self.dir, support.SAY))
         support.write_config(self.dir)
         self.env = support.env_for(self.dir, sleep=self.SLEEP)
         self.fronts = []

@@ -564,6 +564,7 @@ class StreamCutTest(unittest.TestCase):
         self.assertIn("said Reading.\nwith 200 0.6\n", read(self.log))
 
 
+@unittest.skipIf(sys.platform == "win32", "the Mac's speech stream (speak.py) and its stop signal are not on Windows")
 class StopSignalTest(unittest.TestCase):
     """The ask to stop is a signal macOS ignores by default, so an early ask never ends a stream."""
 
@@ -616,11 +617,3 @@ class SwitchAnnounceTest(PriorityCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

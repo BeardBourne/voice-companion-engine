@@ -22,19 +22,12 @@ import support  # noqa: E402
 REACHES = ["voice_companion/cli.py"]
 
 CLI = os.path.join(ROOT, "voice_companion", "cli.py")
-STUB_SAY = """#!/bin/sh
-printf '%s\\n' "$@" >> "$VC_SAY_LOG"
-cat >> "$VC_SAY_LOG"
-printf '\\n' >> "$VC_SAY_LOG"
-sleep "${VC_SAY_SLEEP:-0}"
-"""
+# The stand-in voice of these tests (see standins.py): it logs what it was given and is over at once.
+SAY_OPTIONS = {"sleep": "0"}
 # The same stand-in, holding every sentence until the file "open" is next to its log (CliCase.let_go),
 # so that what is cut and what follows never depends on how fast the test is. It gives up after half a
 # minute, so that nothing is left behind.
-GATED_STUB_SAY = STUB_SAY.replace(
-    'sleep "${VC_SAY_SLEEP:-0}"\n',
-    'gate="$(dirname "$VC_SAY_LOG")/open"\nheld=0\n'
-    'while [ ! -e "$gate" ] && [ "$held" -lt 600 ]; do\n    sleep 0.05\n    held=$((held + 1))\ndone\n')
+GATED_OPTIONS = {"sleep": "0", "gate": True}
 
 
 # A controller made slow on purpose: it says who it is at once, as a controller does, and answers `on` (and, once the
@@ -43,22 +36,21 @@ GATED_STUB_SAY = STUB_SAY.replace(
 SLOW_PLAYBACK = """
 import json, os, socket, sys, time
 sys.path.insert(0, %(root)r)
-from voice_companion import protocol, state
+from voice_companion import platforms, protocol, state
 state.ensure_dirs()
-server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-server.bind(state.socket_path(%(session)r))
+server = socket.socket(socket.AF_INET if platforms.IS_WINDOWS else socket.AF_UNIX, socket.SOCK_STREAM)
+plate = state.socket_path(%(session)r)
+platforms.bind_endpoint(server, plate)
 server.listen(8)
 with open(state.pid_path(%(session)r), "w") as handle:
     handle.write(str(os.getpid()))
 everything = os.path.join(os.path.dirname(state.VC_HOME), "slow-on")
 while True:
     conn, _ = server.accept()
-    data = b""
-    while not data.endswith(b"\\n"):
-        chunk = conn.recv(4096)
-        if not chunk:
-            break
-        data += chunk
+    try:
+        data = platforms.read_request(conn)
+    except ValueError:
+        data = b""
     asked = json.loads(data.decode() or "{}").get("cmd")
     if asked == "shutdown":
         break
@@ -94,10 +86,8 @@ class CliCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = self.tmp.name
         self.home = os.path.join(self.dir, "home")
-        stub = os.path.join(self.dir, "say-stub")
-        with open(stub, "w", encoding="utf-8") as handle:
-            handle.write(STUB_SAY)
-        os.chmod(stub, 0o755)
+        stub = os.path.join(self.dir, support.SAY)
+        support.write_say(stub, **SAY_OPTIONS)
         self.env = dict(os.environ)
         for name in ("CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "VC_OFF"):
             self.env.pop(name, None)
@@ -221,7 +211,7 @@ class CliCase(unittest.TestCase):
 
     def hold_voice(self):
         """Every sentence of the stand-in voice is held until `let_go`."""
-        support.write_executable(os.path.join(self.dir, "say-stub"), GATED_STUB_SAY)
+        support.write_say(os.path.join(self.dir, support.SAY), **GATED_OPTIONS)
 
     def let_go(self):
         with open(os.path.join(self.dir, "open"), "w", encoding="utf-8"):

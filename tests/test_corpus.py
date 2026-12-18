@@ -81,6 +81,7 @@ class CorpusTest(unittest.TestCase):
         spec.loader.exec_module(module)
         return path, module
 
+    @unittest.skipIf(sys.platform == "win32", "the voice marks tool is the Mac's, and its message names /usr/bin/python3")
     def test_the_voice_marks_tool_says_plainly_and_stops_without_the_speech_bindings(self):
         path, module = self.voice_marks()
         # A child process in which the speech bindings cannot be imported, as on a Python that has none.
@@ -154,11 +155,3 @@ class CorpusTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("checks a script's message that names /usr/bin/python3, and the Mac's voice marks tool")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

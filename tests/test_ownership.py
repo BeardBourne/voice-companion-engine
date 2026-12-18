@@ -205,8 +205,6 @@ class CurrentTest(unittest.TestCase):
             self.assertIn(handle.read(), ("alpha", "beta"))
 
 
-@unittest.skipIf(sys.platform == "win32",
-                 "needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
 class ReaderKeepsTheVoiceTest(VoicesCase):
     """A reading that a reader front end starts never moves the voice. It is one-time and sounds in a session
     of its own; the owner and the keys are exactly as they were before it, during it and after it."""

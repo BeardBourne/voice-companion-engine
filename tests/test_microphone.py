@@ -331,6 +331,7 @@ class WatchTest(unittest.TestCase):
 
 
 class ReaderTest(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "darwin", "reads CoreAudio on the Mac")
     def test_the_real_reader_reads_this_mac_without_error(self):
         # Reads properties of CoreAudio and libproc. It never opens a microphone, and nothing is recorded.
         reader = microphone.CoreAudioReader()
@@ -356,6 +357,7 @@ class ReaderTest(unittest.TestCase):
         self.assertIsNone(reader.cpu_seconds(2 ** 22 + 12345))
         self.assertGreater(reader.cpu_seconds(os.getpid()), 0.0)
 
+    @unittest.skipUnless(sys.platform == "darwin", "reads CoreAudio on the Mac")
     def test_the_cpu_of_a_process_can_be_asked_first_and_a_bad_question_is_no_signal(self):
         reader = microphone.CoreAudioReader()  # nothing has been loaded yet
         seconds = reader.cpu_seconds(os.getpid())
@@ -540,11 +542,3 @@ Source Output #13
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("reads CoreAudio on the Mac and pactl on Linux")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

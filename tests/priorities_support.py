@@ -18,25 +18,14 @@ CUT = "[[slnc 300]] "
 
 # A stand-in for `say` that writes down what it was given, as the one of test_playback does, and
 # then holds the sentence until the file "open" is next to its log (PriorityCase.quiet). It gives up
-# holding after half a minute, so that nothing is left behind.
-GATED_SAY = """#!/bin/sh
-echo "$$" >> "$VC_SAY_PID_LOG"
-printf '%s\\n' "$@" >> "$VC_SAY_LOG"
-text=$(cat)
-printf '%s\\n' "$text" >> "$VC_SAY_LOG"
-gate="$(dirname "$VC_SAY_LOG")/open"
-held=0
-while [ ! -e "$gate" ] && [ "$held" -lt 600 ]; do
-    sleep 0.05
-    held=$((held + 1))
-done
-"""
+# holding after half a minute, so that nothing is left behind. (See standins.py.)
+GATED_SAY = {"pid_log": True, "gate": True}
 
 
 class PriorityCase(ControllerCase):
     """Every sentence is held until the test lets the voice go on, so that what is cut and what follows can be watched."""
 
-    SAY_STUB = GATED_SAY
+    SAY_OPTIONS = GATED_SAY
 
     def add(self, reading_id, text, kind="final"):
         return self.request({"cmd": "enqueue", "text": text, "reading_id": reading_id,

@@ -167,6 +167,7 @@ class MicTest(MicCase):
         wait_for(self.say_log, "Kept one.", timeout=4)
         self.assertNotEqual(self.statuses()["k"], "skipped")
 
+    @unittest.skipIf(sys.platform == "win32", "a pause that suspends a process: SIGSTOP is POSIX only")
     def test_a_hold_ends_when_the_microphone_is_free_after_the_controller_stood_still(self):
         # The Mac slept, or the controller stood still, while speech was held, and the microphone was set
         # free meanwhile. The first look after such a gap forgot the hold with what it had seen before, and
@@ -185,6 +186,7 @@ class MicTest(MicCase):
         self.assertTrue(self.enqueue("b", "Second reading here.")["added"])
         wait_for(self.say_log, "Second reading here.", timeout=8)
 
+    @unittest.skipIf(sys.platform == "win32", "a pause that suspends a process: SIGSTOP is POSIX only")
     def test_a_dictation_that_goes_on_while_the_controller_stood_still_keeps_speech_held(self):
         # On a headset (one device for input and output) the built-in dictation is the only signal, and after a
         # gap it takes a second of looks to be found again. The first look after the gap let the hold go, and a
@@ -263,6 +265,7 @@ class StepMicTest(MicCase):
         wait_for(self.say_log, "Reading.")
 
 
+@unittest.skipIf(sys.platform == "win32", "a pause that suspends a process: VC_RESUME_MODE=signal is POSIX only")
 class MicPausedSignalTest(MicCase):
     """A reading paused with a signal (VC_RESUME_MODE, not the default) has a process held: the hold ends it too."""
 
@@ -386,11 +389,3 @@ class MicIdleTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

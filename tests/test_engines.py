@@ -10,7 +10,6 @@ import importlib.util
 import io
 import json
 import os
-import shlex
 import subprocess
 import sys
 import sysconfig
@@ -24,6 +23,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import standins  # noqa: E402
 import support  # noqa: E402
 from voice_companion import engines  # noqa: E402
 from voice_companion.engines import install  # noqa: E402
@@ -206,7 +206,7 @@ class EngineCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = self.tmp.name
         self.home = os.path.join(self.dir, "home")
-        support.write_executable(os.path.join(self.dir, "say-stub"), support.STUB_SAY)
+        support.write_say(os.path.join(self.dir, support.SAY))
         self.env = support.env_for(self.dir)
         self.env.update({"VC_FAKE_ENGINE": "1", "VC_FAKE_ENGINE_CPS": "0.02", "VC_ENGINE_IDLE": "30",
                          "VC_ENGINE_RETIRE_QUIET": "0.6"})
@@ -1232,9 +1232,7 @@ class ESpeakBackendTest(unittest.TestCase):
             handle.setframerate(rate)
             handle.writeframes(value.to_bytes(2, "little", signed=True) * frames)
         log = os.path.join(tmp, "text.log")
-        binary = os.path.join(tmp, "espeak-stub")
-        support.write_executable(binary, "#!/bin/sh\ncat > %s\ncat %s\n" % (
-            shlex.quote(log), shlex.quote(wav)))
+        binary = standins.write(os.path.join(tmp, "espeak-stub.py"), "espeak", log=log, wav=wav)  # see standins.py
         return binary, log, frames
 
     def test_reads_the_wav_the_program_writes_and_keeps_the_text_off_the_command_line(self):
@@ -1414,11 +1412,3 @@ class RunAsFileTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("starts engine servers with POSIX stand-ins and Unix sockets")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

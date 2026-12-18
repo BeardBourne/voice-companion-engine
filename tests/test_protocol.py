@@ -27,20 +27,20 @@ REACHES = ["voice_companion"]
 # argv: kind (controller or engine), name, protocol ("none" for a version that has no number),
 # seconds to leave after `retire`, seconds to answer `ping` after, log file
 OTHER = r'''
-import fcntl, json, os, select, socket, sys, time
+import json, os, select, socket, sys, time
 sys.path.insert(0, %(root)r)
-from voice_companion import engines, state
+from voice_companion import engines, platforms, state
 kind, name, number, delay, ping_delay, log = sys.argv[1:7]
 path = state.socket_path(name) if kind == "controller" else engines.socket_path(name)
 os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
 lock = open(path + ".lock", "a+")
-fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+platforms.lock(lock)
 try:
     os.unlink(path)
 except OSError:
     pass
-server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-server.bind(path)
+server = socket.socket(socket.AF_INET if platforms.IS_WINDOWS else socket.AF_UNIX, socket.SOCK_STREAM)
+platforms.bind_endpoint(server, path)
 server.listen(8)
 if kind == "controller":
     with open(state.pid_path(name), "w") as handle:
@@ -52,12 +52,10 @@ while leave_at is None or time.time() < leave_at:
     if not ready:
         continue
     conn, _ = server.accept()
-    data = b""
-    while not data.endswith(b"\n"):
-        chunk = conn.recv(65536)
-        if not chunk:
-            break
-        data += chunk
+    try:
+        data = platforms.read_request(conn)
+    except ValueError:
+        data = b""
     if not data.strip():
         conn.close()
         continue
@@ -94,7 +92,7 @@ class OtherCopyCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = self.tmp.name
-        support.write_executable(os.path.join(self.dir, "say-stub"), support.STUB_SAY)
+        support.write_say(os.path.join(self.dir, support.SAY))
         self.env = support.env_for(self.dir)
         self.env.update({"VC_FAKE_ENGINE": "1", "VC_ENGINE_IDLE": "30", "VC_ENGINE_RETIRE_QUIET": "0.3"})
         self.log = os.path.join(self.dir, "other.log")
@@ -397,12 +395,12 @@ class LockTest(OtherCopyCase):
         # copy that waited for it to leave starts its own as soon as the socket is gone. One that gave up
         # at once left that copy without a controller, and its reading failed six seconds later.
         out = self.run_py(
-            "import fcntl, threading\n"
-            "from voice_companion import controller, state\n"
+            "import threading\n"
+            "from voice_companion import controller, platforms, state\n"
             "state.ensure_dirs()\n"
             "leaving = open(state.socket_path('s1') + '.lock', 'a+')\n"
-            "fcntl.flock(leaving, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
-            "threading.Timer(0.3, lambda: fcntl.flock(leaving, fcntl.LOCK_UN)).start()\n"
+            "platforms.lock(leaving)\n"
+            "threading.Timer(0.3, lambda: platforms.unlock(leaving)).start()\n"
             "new = controller.Controller('s1')\n"
             "print(new.start())\n"
             "new.cleanup()\n"
@@ -411,11 +409,10 @@ class LockTest(OtherCopyCase):
 
     def test_a_controller_that_stays_keeps_its_lock_and_the_new_one_leaves(self):
         out = self.run_py(
-            "import fcntl\n"
-            "from voice_companion import controller, state\n"
+            "from voice_companion import controller, platforms, state\n"
             "state.ensure_dirs()\n"
             "staying = open(state.socket_path('s1') + '.lock', 'a+')\n"
-            "fcntl.flock(staying, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+            "platforms.lock(staying)\n"
             "print(controller.Controller('s1').start())\n"
             "staying.close()\n")
         self.assertEqual(out, "1")
@@ -478,11 +475,3 @@ class HelpersCommandTest(OtherCopyCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("its other copy and engine listen on Unix sockets")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

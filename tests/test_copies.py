@@ -64,6 +64,7 @@ class HomeCase(unittest.TestCase):
                               text=True, timeout=30)
 
 
+@unittest.skipIf(sys.platform == "win32", "the shared `vc` command is a POSIX shell shim")
 class WhichCopyAnswersTest(HomeCase):
     def test_the_plugin_answers_while_it_is_there_and_the_standalone_reader_when_it_is_not(self):
         reader = self.copy_with_vc(os.path.join(self.home, "engine"), "reader")
@@ -119,6 +120,7 @@ class WhichCopyAnswersTest(HomeCase):
         self.assertEqual(command, os.path.join(self.home, "bin", "vc") + " say --now")
 
 
+@unittest.skipIf(sys.platform == "win32", "the shared `vc` command is a POSIX shell shim")
 class ShimWritingTest(HomeCase):
     def written(self):
         with open(os.path.join(self.home, "bin", "vc"), encoding="utf-8") as handle:
@@ -429,6 +431,7 @@ class MediaAppTest(unittest.TestCase):
 
 
 class MediaWrapperTest(HomeCase):
+    @unittest.skipIf(sys.platform == "win32", "the Now Playing helper is started by a POSIX shell script")
     def test_the_app_starts_the_helper_through_the_shared_command(self):
         wrapper = os.path.join(ROOT, "native", "VoiceCompanionMedia.app", "Contents", "MacOS", "VoiceCompanionMedia")
         os.makedirs(os.path.join(self.home, "bin"))
@@ -438,6 +441,7 @@ class MediaWrapperTest(HomeCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(support.read(os.path.join(self.dir, "ran")), "media")
 
+    @unittest.skipIf(sys.platform == "win32", "the Now Playing helper is started by a POSIX shell script")
     def test_without_the_shared_command_it_leaves_quietly(self):
         wrapper = os.path.join(ROOT, "native", "VoiceCompanionMedia.app", "Contents", "MacOS", "VoiceCompanionMedia")
         done = subprocess.run(["sh", wrapper], env=self.env, capture_output=True, timeout=20)
@@ -467,11 +471,3 @@ class MediaWrapperTest(HomeCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("compares copies and launchers that are POSIX shell scripts")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

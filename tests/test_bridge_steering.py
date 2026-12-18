@@ -402,12 +402,11 @@ class OwnerTest(BridgeCase):
     reading plays in its own session, and the reply of the agent's session waits in its own."""
 
     # A reply with "interminably" in it lasts until it is cut off; any other text takes VC_SAY_SLEEP seconds.
-    STUB = ("#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$VC_SAY_LOG\"\ntext=$(cat)\nprintf '%s\\n' \"$text\" >> \"$VC_SAY_LOG\"\n"
-            "case \"$text\" in *interminably*) sleep 30 ;; *) sleep \"${VC_SAY_SLEEP:-0.1}\" ;; esac\n")
+    SAY_OPTIONS = {"interminably": True, "sleep": "0.1"}  # a sentence with "interminably" in it lasts 30 s
 
     def setUp(self):
         super().setUp()
-        support.write_executable(os.path.join(self.dir, "say-stub"), self.STUB)
+        support.write_say(os.path.join(self.dir, support.SAY), **self.SAY_OPTIONS)
 
     def test_the_bridge_reads_in_its_own_session_and_a_reply_of_the_agent_s_waits_its_turn(self):
         self.first_reading_of_another_front_end("s-one", "r1", "A reply that is being read interminably.", owner=True)
@@ -446,11 +445,3 @@ class OwnerTest(BridgeCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

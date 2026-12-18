@@ -3380,13 +3380,13 @@ class Controller:
         self._mic_tick(force=True, anyway=True)  # a microphone that came into use holds this back too
         if self.held or (self.chime_proc is not None and self.chime_proc.poll() is None):
             return False
-        if platforms.IS_WINDOWS:
-            # winsound plays a WAV file in a small helper of Python's own, so one sound at a time
-            # and the same rules as elsewhere hold. A stand-in named in VC_SOUND is run as Python.
-            if SOUND_PLAYER.lower().endswith(".py"):
-                argv = [sys.executable, SOUND_PLAYER] + list(argv[1:])
-            elif SOUND_PLAYER == "winsound":
-                argv = [sys.executable, "-c", WINSOUND_PLAY, argv[-1]]
+        # A stand-in named in VC_SOUND is written in Python and run through the interpreter, on every
+        # platform, as a stand-in voice is (see voices.speech_command). On Windows, winsound plays a WAV
+        # file in a small helper of Python's own, so one sound at a time and the same rules as elsewhere hold.
+        if SOUND_PLAYER.lower().endswith(".py"):
+            argv = [sys.executable, SOUND_PLAYER] + list(argv[1:])
+        elif platforms.IS_WINDOWS and SOUND_PLAYER == "winsound":
+            argv = [sys.executable, "-c", WINSOUND_PLAY, argv[-1]]
         try:
             self.chime_proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL,
                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

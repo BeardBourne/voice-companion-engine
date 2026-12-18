@@ -3,7 +3,8 @@
 
 No test here makes a sound. Every voice goes to a stand-in script that writes
 what it was asked to say into a log (VC_SAY), the media-key helper is off
-(VC_MEDIA=0) and every state folder is a temporary one (VC_HOME).
+(VC_MEDIA=0) and every state folder is a temporary one (VC_HOME). The stand-ins
+themselves are in standins.py, in Python, and run on every system alike.
 """
 import json
 import os
@@ -24,12 +25,15 @@ REACHES = []
 
 VOICE = "Samantha (English (US))"
 
-STUB_SAY = """#!/bin/sh
-printf '%s\\n' "$@" >> "$VC_SAY_LOG"
-cat >> "$VC_SAY_LOG"
-printf '\\n' >> "$VC_SAY_LOG"
-sleep "${VC_SAY_SLEEP:-0.1}"
-"""
+# The stand-in voice every test that names none gets: it writes what it was asked to say into VC_SAY_LOG
+# and lasts VC_SAY_SLEEP seconds (0.1 when that is not set). Its file is "say-stub.py" in the test's folder.
+SAY = "say-stub.py"
+
+
+def write_say(path, **options):
+    """Write the stand-in voice at `path`: the plain one unless `options` ask for more (see standins.py)."""
+    import standins
+    return standins.write(path, "say", **options)
 
 
 def write_executable(path, content):
@@ -75,7 +79,7 @@ def env_for(tmp, sleep="0.05"):
     env.update(
         {
             "VC_HOME": os.path.join(tmp, "home"),
-            "VC_SAY": os.path.join(tmp, "say-stub"),
+            "VC_SAY": os.path.join(tmp, SAY),
             "VC_SAY_LOG": os.path.join(tmp, "say.log"),
             "VC_SAY_SLEEP": sleep,
             "VC_MEDIA": "0",

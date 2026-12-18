@@ -22,6 +22,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import standins  # noqa: E402
 import support  # noqa: E402
 from playback_support import wait_for, wait_until  # noqa: E402
 from priorities_support import PriorityCase  # noqa: E402
@@ -347,6 +348,7 @@ class HoldTest(PingCase):
         self.quiet()
 
 
+@unittest.skipIf(sys.platform == "win32", "a reader front end's key listener is not on Windows yet")
 class ReaderKeyCase(PingCase):
     """Play with nothing to read goes to a reader front end that takes the key (readers.py).
 
@@ -587,14 +589,6 @@ class OthersVoiceTest(PingCase):
         self.assertEqual(status["handed"][0]["voice"], "Test Voice")  # the voice of all: the sender decides there
 
 
-# A stand-in for the player of a short sound: writes the name of the sound it was asked for into VC_SOUND_LOG.
-SOUND_STUB = """#!/bin/sh
-for last; do :; done
-name=$(basename "$last")
-printf '%s\\n' "${name%.*}" >> "$VC_SOUND_LOG"
-"""
-
-
 class DuringAFinalTest(PingCase):
     """A ping that arrives while a final reply plays in the same controller.
 
@@ -607,8 +601,8 @@ class DuringAFinalTest(PingCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.sound_log = os.path.join(folder.name, "sound.log")
-        support.write_executable(os.path.join(folder.name, "sound-stub"), SOUND_STUB)
-        self.EXTRA_ENV = dict(self.EXTRA_ENV, VC_SOUND=os.path.join(folder.name, "sound-stub"),
+        standins.write(os.path.join(folder.name, "sound-stub.py"), "sound")  # see standins.py
+        self.EXTRA_ENV = dict(self.EXTRA_ENV, VC_SOUND=os.path.join(folder.name, "sound-stub.py"),
                               VC_SOUND_LOG=self.sound_log)
         super().setUp()
 
@@ -643,11 +637,3 @@ class DuringAFinalTest(PingCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

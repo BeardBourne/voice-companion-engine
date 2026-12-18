@@ -21,6 +21,7 @@ from playback_support import (  # noqa: E402
     wait_until, write_executable,
 )
 from voice_companion import controller as vc_controller  # noqa: E402
+from voice_companion import platforms  # noqa: E402
 from voice_companion import voices  # noqa: E402
 from unittest import mock  # noqa: E402
 
@@ -256,23 +257,8 @@ class PlaybackTest(ControllerCase):
         self.assertEqual(history[1]["status"], "dropped")
 
     def test_second_controller_for_same_session_exits(self):
-        second = subprocess.Popen(
-            [
-                sys.executable,
-                CONTROLLER,
-                "--session",
-                "test",
-                "--voice",
-                "Test Voice",
-                "--rate",
-                "200",
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            env=self.env,
-            start_new_session=True,
-        )
+        second = platforms.spawn_detached(
+            [sys.executable, CONTROLLER, "--session", "test", "--voice", "Test Voice", "--rate", "200"], env=self.env)
         self.assertEqual(second.wait(timeout=3), 0)
         self.assertTrue(self.request({"cmd": "ping"})["ok"])
 
@@ -460,6 +446,7 @@ class ReviewFixesTest(ControllerCase):
         # It began twice and was read to its end once: never beside itself.
         self.assertEqual((log.count("Live one."), log.count("Live two.")), (2, 1))
 
+    @unittest.skipIf(sys.platform == "win32", "file modes: a folder without write permission is POSIX only")
     def test_a_folder_that_cannot_be_written_does_not_stop_the_voice(self):
         control = os.path.join(self.home_dir, "control")
         os.chmod(control, 0o500)
@@ -476,11 +463,15 @@ class ReviewFixesTest(ControllerCase):
         self.enqueue("b", "Second reading here.")
         wait_for(self.say_log, "First reading here.")
         self.request({"cmd": "pause"})
-        stub = os.path.join(self.dir, "say-stub")
+        stub = os.path.join(self.dir, "say-stub.py")
         os.rename(stub, stub + ".away")  # the voice is gone for a moment
         self.request({"cmd": "resume"})
+        # A stand-in written in Python is started through the interpreter: the interpreter starts, finds no
+        # script and leaves with a failure. The stand-in is put back only once the reading has failed: put back
+        # at once, the interpreter found it and read the sentence ("played", seen when the stand-in became
+        # Python; the shell script was executed, or not, at the moment `resume` ran).
+        self.assertTrue(wait_until(lambda: self.statuses()["a"] == "failed", timeout=8), self.statuses())
         os.rename(stub + ".away", stub)
-        self.assertEqual(self.statuses()["a"], "failed")
         self.enqueue("c", "Third reading here.")
         wait_for(self.say_log, "Third reading here.", timeout=8)
 
@@ -505,16 +496,14 @@ class VolumeTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.out = os.path.join(self.tmp.name, "volume")
-        self.voice = os.path.join(self.tmp.name, "voice")
-        with open(self.voice, "w", encoding="utf-8") as handle:
-            handle.write('#!/bin/sh\ncat > /dev/null\nprintf "%s" "${VC_VOLUME-unset}" > "$1"\n')
-        os.chmod(self.voice, 0o755)
+        import standins
+        self.voice = standins.write(os.path.join(self.tmp.name, "voice.py"), "volume")
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def volume_heard(self, volume):
-        with mock.patch.object(vc_controller.voices, "speech_command", return_value=[self.voice, self.out]):
+        with mock.patch.object(vc_controller.voices, "speech_command", return_value=[sys.executable, self.voice, self.out]):
             proc = vc_controller._spawn_speech("Test Voice", 200, "Table on screen.", volume=volume)
         proc.wait(timeout=8)
         with open(self.out, encoding="utf-8") as handle:
@@ -675,6 +664,7 @@ for number, line in enumerate(sys.stdin, 1):
 """
 
 
+@unittest.skipIf(sys.platform == "win32", "the Mac's speech stream (speak.py) is not on Windows")
 class StreamEndTest(unittest.TestCase):
     """A reading said through one stream process is said once, however late the loop looks."""
 
@@ -852,11 +842,3 @@ class RestartFailureTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-if sys.platform == "win32":  # skipped on Windows, for the reason given
-    import unittest as _win_unittest
-    _win_skip = _win_unittest.skip("needs a POSIX shell (the voice stand-ins are /bin/sh scripts) and POSIX signals")
-    for _win_name, _win_value in list(globals().items()):
-        if (isinstance(_win_value, type) and issubclass(_win_value, _win_unittest.TestCase)
-                and _win_value is not _win_unittest.TestCase):
-            globals()[_win_name] = _win_skip(_win_value)

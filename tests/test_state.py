@@ -292,8 +292,6 @@ class CommandTest(HomeCase):
                          (1, "`state` does not take `now`. Type `vc help` for the commands."))
 
 
-@unittest.skipIf(sys.platform == "win32",
-                     "needs a POSIX shell (the voice stand-ins are /bin/sh scripts)")
 class LiveTest(VoicesCase):
     """Real controllers write the records the state is read from."""
 
