@@ -21,6 +21,7 @@ import hmac
 import json
 import os
 import secrets
+import select
 import socket
 import subprocess
 import sys
@@ -504,8 +505,31 @@ class PipeReader:
             if not piece:
                 return
 
-    def read_available(self, wait=0.0):
-        """What has arrived since the last look, waiting up to `wait` seconds for something to come."""
+    def read_available(self, wait=0.0, also=None):
+        """What has arrived since the last look, waiting up to `wait` seconds for something to come.
+
+        `also`, an object with a fileno() (a socket), is waited for too: the wait ends when the pipe has bytes
+        or the socket is ready. Windows selects on sockets only, so a thread reads the pipe and the socket is
+        looked at in short slices here.
+        """
+        if also is not None and wait > 0:
+            deadline = time.monotonic() + wait
+            while True:
+                with self.cond:
+                    if self.buffer or self.eof:
+                        break
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                try:
+                    ready, _, _ = select.select([also], [], [], min(0.02, left))
+                except (OSError, ValueError):
+                    ready = []
+                if ready:
+                    break
+            with self.cond:
+                found, self.buffer = self.buffer, b""
+            return found
         with self.cond:
             if not self.buffer and not self.eof and wait > 0:
                 self.cond.wait(wait)

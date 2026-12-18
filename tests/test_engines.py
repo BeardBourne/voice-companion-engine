@@ -10,6 +10,7 @@ import importlib.util
 import io
 import json
 import os
+import pathlib
 import subprocess
 import sys
 import sysconfig
@@ -212,7 +213,7 @@ class EngineCase(unittest.TestCase):
                          "VC_ENGINE_RETIRE_QUIET": "0.6"})
 
     def tearDown(self):
-        self.py("engines.stop_all('shutdown', wait=5)")
+        self.py(support.STOP_ENGINES)
         support.stop_controllers(self.dir)
         self.tmp.cleanup()
 
@@ -518,6 +519,8 @@ class InstallerTest(unittest.TestCase):
                 self.assertEqual(os.listdir(tmp).count("pwned.txt"), 0, what)
                 self.assertEqual(support.read(victim), "untouched", what)
 
+    @unittest.skipIf(sys.platform == "win32" and sys.version_info < (3, 9),
+                     "Python 3.8's tarfile on Windows does not unpack the symbolic links of an archive")
     def test_an_honest_archive_with_links_unpacks(self):
         with tempfile.TemporaryDirectory() as tmp:
             entries = [("python", "dir", None), ("python/bin", "dir", None),
@@ -609,17 +612,18 @@ class InstallerTest(unittest.TestCase):
                 handle.write(b"voice data")
             good = hashlib.sha256(b"voice data").hexdigest()
             target = os.path.join(tmp, "out", "file.bin")
-            self.assertEqual(install.fetch("file://" + source, target, good), target)
+            uri = pathlib.Path(source).as_uri()  # a file URL that names a Windows drive letter too
+            self.assertEqual(install.fetch(uri, target, good), target)
             with open(target, "rb") as handle:
                 self.assertEqual(handle.read(), b"voice data")
             other = os.path.join(tmp, "out", "other.bin")
             with self.assertRaises(install.SetupError) as raised:
-                install.fetch("file://" + source, other, "0" * 64)
+                install.fetch(uri, other, "0" * 64)
             self.assertIn("not the expected file", str(raised.exception))
             self.assertFalse(os.path.exists(other))
             self.assertFalse(os.path.exists(other + ".part"))
             with self.assertRaises(install.SetupError):
-                install.fetch("file://" + source + ".missing", other, good)
+                install.fetch(pathlib.Path(source + ".missing").as_uri(), other, good)
 
     def test_archive_cannot_write_outside_its_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -958,7 +962,7 @@ class StopOneServerTest(unittest.TestCase):
         return done.stdout.strip()
 
     def test_it_stops_the_server_that_runs_and_says_none_ran_after(self):
-        self.addCleanup(self.py, "engines.stop_all('shutdown', wait=5)")
+        self.addCleanup(self.py, support.STOP_ENGINES)
         self.assertEqual(self.py("print(engines.start_server('fake'))"), "True")
         self.assertEqual(self.py("print(engines.stop('fake'), engines.running('fake'))"), "True False")
         self.assertEqual(self.py("print(engines.stop('fake'))"), "None")

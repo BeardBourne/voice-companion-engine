@@ -180,7 +180,7 @@ class BridgeCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = self.tmp.name
         self.home = os.path.join(self.dir, "home")
-        support.write_say(os.path.join(self.dir, support.SAY))
+        support.write_say(os.path.join(self.dir, support.SAY), sleep_file=True)
         support.write_config(self.dir)
         self.env = support.env_for(self.dir, sleep=self.SLEEP)
         self.fronts = []
@@ -190,6 +190,19 @@ class BridgeCase(unittest.TestCase):
             front.close()
         support.stop_controllers(self.dir)
         self.tmp.cleanup()
+
+    def say_seconds(self, seconds):
+        """How long each sentence the stand-in begins from now on lasts; None: VC_SAY_SLEEP again (see standins.py)."""
+        path = os.path.join(self.dir, "say-seconds")
+        if seconds is None:
+            try:
+                os.unlink(path)
+            except FileNotFoundError:
+                pass
+            return
+        with open(path + ".new", "w", encoding="utf-8") as handle:
+            handle.write(str(seconds))
+        os.replace(path + ".new", path)
 
     def start(self):
         front = Front(self.env)

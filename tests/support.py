@@ -212,6 +212,19 @@ def wait_until(predicate, timeout=8.0):
     return False
 
 
+# Code for support.python: stop every engine's server at once and wait until their processes are gone.
+# On Windows a server's log file stays open (and cannot be removed) until its process has ended.
+STOP_ENGINES = (
+    "from voice_companion import engines, platforms\n"
+    "import time\n"
+    "pids = [(engines.ping(name) or {}).get('pid') for name in engines.live()]\n"
+    "engines.stop_all('shutdown', wait=5)\n"
+    "deadline = time.time() + 5\n"
+    "while any(platforms.pid_alive(pid) for pid in pids if pid) and time.time() < deadline:\n"
+    "    time.sleep(0.02)\n"
+)
+
+
 def python(*code_lines):
     """The command that runs a few lines of Python against this checkout."""
     prelude = "import sys; sys.path.insert(0, %r)\n" % ROOT

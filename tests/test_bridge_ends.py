@@ -175,10 +175,14 @@ class ReaderSessionTest(BridgeCase):
         front.send({"cmd": "stop"})
         front.expect(stopped("stop"))
         self.empty_list()
-        # Replaced by a new read; a second read of the same text is a new reading.
+        # Replaced by a new read; a second read of the same text is a new reading. The first sentence of the
+        # reading that is replaced lasts long (a slow runner once had its second sentence begin in 0.6 s before
+        # the new read came: forced with say_seconds), and the new read's sentences are short.
+        self.say_seconds(30)
         front.send(read(3, 0, 1))
         front.expect(spoke(0))
         self.wait_spoken_line(TEXTS[0])
+        self.say_seconds(0.2)
         front.send(read(4, 0, 1))
         front.expect(stopped("replaced"), spoke(0), spoke(1), FINISHED)
         self.empty_list()

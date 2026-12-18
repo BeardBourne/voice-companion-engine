@@ -258,7 +258,7 @@ class _Lines:
         """
         if not self.eof:
             if self.reader is not None:
-                chunk = self.reader.read_available(wait=seconds)
+                chunk = self.reader.read_available(wait=seconds, also=also)  # the socket keys arrive on waits too
                 if chunk:
                     self.pending += chunk
                 elif self.reader.eof:

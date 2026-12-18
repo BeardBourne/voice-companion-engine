@@ -352,6 +352,15 @@ def command(session_id, cmd, timeout=2.0, **kwargs):
                     pass
                 return {"ok": True, "foreign": True}
             return {"ok": False, "error": "version", "theirs": theirs}
+        try:
+            return request(session_id, payload, timeout=timeout)
+        except OSError as error:
+            # Nothing answered the probe, and the request did not get in either: on Windows a port nobody
+            # listens on can take the whole timeout to refuse, and a key helper must still tell "no
+            # controller here" (ConnectionRefusedError) from a controller that is slow to answer.
+            if theirs is None and isinstance(error, (socket.timeout, TimeoutError)):
+                raise ConnectionRefusedError("no controller answered") from None
+            raise
     return request(session_id, payload, timeout=timeout)
 
 

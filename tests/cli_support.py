@@ -176,7 +176,8 @@ class CliCase(unittest.TestCase):
     def run_where_the_slash_is_typed(self, *args):
         """Run a command the way a front end inside a session does: with the command written `/vc`."""
         code = ("import sys; sys.path.insert(0, %r)\n"
-                "from voice_companion import cli\n"
+                "from voice_companion import cli, platforms\n"
+                "platforms.utf8_stdio()  # the text the product writes is UTF-8, whatever the console's code page\n"
                 "cli.TYPED = '/vc'\n"
                 "print(cli.run(sys.argv[1:])[1], end='')\n" % ROOT)
         done = subprocess.run([sys.executable, "-c", code, *args], capture_output=True, encoding="utf-8", text=True, env=self.env,
