@@ -181,7 +181,8 @@ class HintTest(unittest.TestCase):
         state.note_keys_used(1001.0)
         with open(state.HINTS, encoding="utf-8") as handle:
             self.assertEqual(json.load(handle), {"pause": {"count": 1, "last": 1000.0}})
-        self.assertEqual(oct(os.stat(state.KEYS_USED).st_mode & 0o777), "0o600")
+        if sys.platform != "win32":  # Windows has no mode bits; the state folder's ACL keeps the file private
+            self.assertEqual(oct(os.stat(state.KEYS_USED).st_mode & 0o777), "0o600")
         self.assertEqual(os.path.getsize(state.KEYS_USED), 0)
 
 

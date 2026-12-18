@@ -376,6 +376,49 @@ class OpeningTest(PlayerCase):
         self.assertAlmostEqual(player.ahead, (stream.ring + 11025) / float(RATE) + 0.05)
 
 
+class WindowsSettingsTest(PlayerCase):
+    """On Windows the stream asks WASAPI to convert the voice's rate to the device's. A default device of
+    another host API refuses those settings, and is opened without them: a reading must start."""
+
+    class Settings:
+        def __init__(self, auto_convert=False):
+            self.auto_convert = auto_convert
+
+    def test_the_settings_are_asked_for_where_the_device_takes_them(self):
+        module = FakeModule()
+        module.WasapiSettings = self.Settings
+        with mock.patch.object(sys, "platform", "win32"):
+            self.player(settings=(0, None), module=module)
+        self.assertEqual(len(module.streams), 1)
+        self.assertTrue(module.streams[0].kwargs["extra_settings"].auto_convert)
+
+    def test_a_device_that_refuses_the_settings_is_opened_without_them(self):
+        class Refusing(FakeModule):
+            WasapiSettings = self.Settings
+            refused = 0
+
+            def OutputStream(self, **kwargs):
+                if "extra_settings" in kwargs:
+                    self.refused += 1
+                    raise RuntimeError("Incompatible host API specific stream info")
+                return super().OutputStream(**kwargs)
+
+        module = Refusing()
+        with mock.patch.object(sys, "platform", "win32"):
+            self.player(settings=(0, None), module=module)
+        self.assertEqual(module.refused, 1)
+        self.assertEqual(len(module.streams), 1)
+        self.assertNotIn("extra_settings", module.streams[0].kwargs)
+
+    def test_a_device_that_cannot_be_opened_at_all_still_says_so(self):
+        class Broken(FakeModule):
+            def OutputStream(self, **kwargs):
+                raise RuntimeError("no device")
+
+        with self.assertRaises(RuntimeError):
+            server._DevicePlayer(Broken(), RATE)
+
+
 class MovedOutputTest(PlayerCase):
     def test_the_player_remembers_the_output_it_opened_on(self):
         player = self.player()

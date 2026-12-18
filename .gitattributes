@@ -1,0 +1,6 @@
+# Shell launchers stay LF on a Windows checkout; the .cmd launchers are CRLF.
+bin/vc text eol=lf
+bin/vc-python text eol=lf
+*.sh text eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf

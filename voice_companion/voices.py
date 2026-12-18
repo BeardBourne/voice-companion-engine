@@ -39,7 +39,7 @@ EARS_CHOICE = {}
 ENGINE_EAR = {
     "ja": ("kokoro", "kokoro:jf_alpha"),
 }
-SAY = os.environ.get("VC_SAY") or "/usr/bin/say"
+SAY = os.environ.get("VC_SAY") or ("say" if sys.platform == "win32" else "/usr/bin/say")
 # A stand-in for `say`, as the tests use. Every system voice then goes to it,
 # whatever voices this Mac has, so a test can never speak out loud.
 STUBBED = bool(os.environ.get("VC_SAY"))
@@ -152,7 +152,12 @@ def kept_path():
 def _stamp():
     """(a digest of the places where macOS keeps its voices, the time the newest of them changed): a voice added or
     removed changes the digest. Looking takes a few milliseconds; asking takes most of a second."""
-    digest = hashlib.sha1(os.uname().version.encode("utf-8"))
+    try:
+        seed = os.uname().version
+    except AttributeError:  # Windows has no os.uname (and no system voices of this kind)
+        import platform
+        seed = platform.platform()
+    digest = hashlib.sha1(seed.encode("utf-8"))
     newest = 0.0
 
     def look(path, depth):
@@ -717,6 +722,8 @@ def speech_command(voice, rate, language="en", overrides=None, volume=None):
         if volume is not None:
             command += ["--volume", "%.2f" % volume]
         return command
+    if STUBBED and SAY.lower().endswith(".py"):
+        return [sys.executable, SAY, "-v", voice, "-r", str(rate)]  # a stand-in written in Python (Windows)
     return [SAY, "-v", voice, "-r", str(rate)]
 
 

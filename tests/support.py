@@ -13,6 +13,9 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+from voice_companion import platforms  # noqa: E402
 
 # What the tests built on this module reach other than by an import, for
 # scripts/dev/run_tests.py --changed: nothing. It starts `ps`, and the code
@@ -85,10 +88,10 @@ def env_for(tmp, sleep="0.05"):
 def request(tmp, session, payload, timeout=2):
     """Talk to the controller of a session in the private home inside `tmp`."""
     path = os.path.join(tmp, "home", "control", session + ".sock")
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    sock.settimeout(timeout)
+    sock, token = platforms.connect(path, timeout=timeout)
     try:
-        sock.connect(path)
+        if token:
+            payload = dict(payload, token=token)
         sock.sendall((json.dumps(payload) + "\n").encode("utf-8"))
         data = b""
         while not data.endswith(b"\n"):
@@ -121,6 +124,8 @@ def _pids(control):
 
 def _running(pid):
     """True while a process is there. One that has ended and was not collected yet is not."""
+    if platforms.IS_WINDOWS:
+        return platforms.pid_alive(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -163,15 +168,12 @@ def stop_controllers(tmp):
 def _listening(path):
     """True while a program takes connections on the socket at `path`. A controller that was killed
     leaves its socket behind, and nothing will take that away: it is no controller."""
-    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    probe.settimeout(0.5)
     try:
-        probe.connect(path)
-        return True
+        probe, _token = platforms.connect(path, timeout=0.5)
     except OSError:
         return False
-    finally:
-        probe.close()
+    probe.close()
+    return True
 
 
 def spoken(tmp):

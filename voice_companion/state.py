@@ -5,6 +5,8 @@ import os
 import re
 import time
 
+from voice_companion import platforms
+
 VC_HOME = os.environ.get("VC_HOME") or os.path.expanduser("~/.voice-companion")
 PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Where this copy of the engine lives: the folder that holds the package, the
@@ -156,7 +158,7 @@ def record_plugin_root(root):
         os.chmod(tmp, 0o600)
     except OSError:
         pass
-    os.replace(tmp, PLUGIN_ROOT_FILE)
+    platforms.replace_file(tmp, PLUGIN_ROOT_FILE)
     return True
 
 
@@ -235,14 +237,30 @@ def ensure_cli_shim():
     with open(tmp, "w", encoding="utf-8") as handle:
         handle.write(content)
     os.chmod(tmp, 0o755)
-    os.replace(tmp, CLI_SHIM)
+    platforms.replace_file(tmp, CLI_SHIM)
     return True
 
 
+# Names Windows keeps for devices, whatever their extension: a file called CON or NUL.txt is the device.
+_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+                   "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"}
+# Marks that NTFS refuses in a name: none of these can be part of a file's name on Windows.
+_NTFS_FORBIDDEN = set('\\/:*?"<>|')
+
+
 def session_key(session_id):
+    """The key a session goes by in file names: letters, digits and - _ . only, safe on every file system.
+
+    A session id is whatever a front end gives (a UUID, a name); it becomes part of file names
+    under the state folder. A name Windows would refuse (a reserved device name such as CON or
+    NUL, a trailing dot or space) is given a leading underscore.
+    """
     raw = str(session_id or "unknown")
-    safe = "".join(c if (c.isalnum() or c in "-_.") else "_" for c in raw)
-    return (safe[:128] or "unknown")
+    safe = "".join(c if ((c.isalnum() or c in "-_.") and c not in _NTFS_FORBIDDEN) else "_" for c in raw)
+    safe = safe[:128].rstrip(" .") or "unknown"
+    if safe.split(".")[0].upper() in _RESERVED_NAMES:
+        safe = "_" + safe
+    return safe
 
 
 # A Unix socket's path must fit in 104 bytes on macOS.
@@ -255,8 +273,10 @@ def socket_file(path):
     A long home folder would make the path too long to bind, and the voice
     would fail for no visible reason. Such a socket lives in a private folder
     in the temporary directory instead, under a name made from its real path.
+    On Windows the endpoint is a file naming a loopback port and its token,
+    which has no length to mind (see platforms.bind_endpoint).
     """
-    if len(path.encode("utf-8")) <= MAX_SOCKET_PATH:
+    if platforms.IS_WINDOWS or len(path.encode("utf-8")) <= MAX_SOCKET_PATH:
         return path
     import hashlib
     import stat
@@ -309,7 +329,7 @@ def set_current(session_id):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(session_key(session_id))
-        os.replace(tmp, CURRENT)
+        platforms.replace_file(tmp, CURRENT)
     finally:
         try:
             os.unlink(tmp)
@@ -339,7 +359,7 @@ def set_keys_pin(session_id):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(session_key(session_id))
-        os.replace(tmp, KEYS_PIN)
+        platforms.replace_file(tmp, KEYS_PIN)
     finally:
         try:
             os.unlink(tmp)
@@ -401,7 +421,7 @@ def write_json(path, data):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(data, handle, separators=(",", ":"))
-        os.replace(tmp, path)
+        platforms.replace_file(tmp, path)
     finally:
         try:
             os.unlink(tmp)
@@ -607,7 +627,7 @@ def log(message):
         ensure_dirs()
         try:
             if os.path.getsize(LOG) > MAX_LOG_BYTES:
-                os.replace(LOG, LOG + ".1")
+                platforms.replace_file(LOG, LOG + ".1")
         except OSError:
             pass
         line = "%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), message)
@@ -633,11 +653,7 @@ def pid_alive(value):
     pid = _pid(value)
     if pid is None:
         return False
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
+    return platforms.pid_alive(pid)
 
 
 def media_helper_pid():
@@ -647,20 +663,23 @@ def media_helper_pid():
     file proves nothing by itself: after a crash it can belong to any program,
     and that program must not be sent a signal.
     """
+    if platforms.IS_WINDOWS:
+        return None  # the media-key helper is the Mac's and Linux's (see keyhelper.py)
     pid = _pid(read_json(MEDIA_READY).get("pid"))
     if pid is None or not pid_alive(pid):
         return None
-    import fcntl
     try:
         handle = open(MEDIA_LOCK, "a+", encoding="utf-8")
     except OSError:
         return None
     try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        return pid  # held: a helper is alive
-    else:
-        fcntl.flock(handle, fcntl.LOCK_UN)
+        try:
+            held = not platforms.try_lock(handle)
+        except OSError:
+            return pid  # the lock cannot be asked: taken for held, as it always was
+        if held:
+            return pid  # held: a helper is alive
+        platforms.unlock(handle)
         return None  # nobody holds it: the number is left over
     finally:
         handle.close()
@@ -689,8 +708,4 @@ def terminate(value):
     pid = _pid(value)
     if pid is None:
         return False
-    try:
-        os.kill(pid, 15)
-        return True
-    except OSError:
-        return False
+    return platforms.terminate_pid(pid)
