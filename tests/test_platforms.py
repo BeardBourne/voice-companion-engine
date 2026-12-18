@@ -631,14 +631,25 @@ class ControllerTest(PlatformCase):
         support.request(self.dir, "tokens", {"cmd": "shutdown"})
         proc.wait(timeout=10)
 
-    def test_media_keys_and_the_microphone_are_not_on_windows_yet(self):
+    def test_on_windows_the_shortcut_helper_starts_detached_and_not_with_media_off(self):
         from voice_companion import keyhelper
-        helper = keyhelper.KeyHelper("s")
-        if WINDOWS:
+        if not WINDOWS:
+            self.assertTrue(hasattr(keyhelper.KeyHelper("s"), "start"))
+            return
+        with mock.patch.dict(os.environ, {"VC_MEDIA": "0"}):
+            helper = keyhelper.KeyHelper("s")
             self.assertFalse(helper.start())
             self.assertIsNone(helper.proc)
-        else:
-            self.assertTrue(hasattr(helper, "start"))
+        with mock.patch.dict(os.environ), \
+                mock.patch.object(keyhelper.state, "media_helper_pid", return_value=None), \
+                mock.patch.object(keyhelper.state, "load_config", return_value={}), \
+                mock.patch.object(keyhelper.platforms, "spawn_detached", return_value=mock.Mock()) as spawn:
+            os.environ.pop("VC_MEDIA", None)
+            helper = keyhelper.KeyHelper("s")
+            self.assertTrue(helper.start())
+            self.assertEqual(spawn.call_args[0][0], [sys.executable, keyhelper.MEDIA_WINDOWS_HELPER])
+            helper.release()  # the Windows helper is the desktop's: it is not terminated with the controller
+            helper.proc.terminate.assert_not_called()
 
 
 @unittest.skipUnless(WINDOWS, "UTF-8 on a Windows console of code page 932, and the .cmd launchers")
@@ -693,7 +704,9 @@ class WindowsConsoleTest(PlatformCase):
         text = doctor.stdout.decode("utf-8")
         self.assertNotIn("Traceback", text + doctor.stderr.decode("utf-8", "replace"))
         self.assertIn("Python", text)
-        self.assertIn("media keys: not on Windows yet", text)
+        self.assertIn("shortcuts: Ctrl+Alt+Shift with R Play/Pause", text)
+        self.assertIn("media keys: left to Windows's own media controls", text)
+        self.assertNotIn("media keys: not on Windows yet", text)
         voice = subprocess.run(["cmd", "/c", vc, "voice"], env=self.env(), capture_output=True, timeout=30)
         self.assertEqual(voice.returncode, 0, voice.stderr)
         self.assertIn("Each language gets its best installed Windows voice", voice.stdout.decode("utf-8"))
@@ -707,8 +720,12 @@ class WindowsConsoleTest(PlatformCase):
         off = subprocess.run(["cmd", "/c", vc, "off"], env=self.env(), capture_output=True, timeout=30)
         self.assertEqual(off.returncode, 0, off.stderr)
         self.assertIn("Voice Companion is off.", off.stdout.decode("utf-8"))
-        media = subprocess.run(["cmd", "/c", vc, "media"], env=self.env(), capture_output=True, timeout=30)
-        self.assertIn("not on Windows yet", media.stdout.decode("utf-8"))
+        media = subprocess.run(["cmd", "/c", vc, "media", "--probe"], env=self.env(), capture_output=True, timeout=30)
+        media_text = media.stdout.decode("utf-8")
+        self.assertEqual(media.returncode, 0, media.stderr)
+        self.assertIn("Ctrl+Alt+Shift+R: ", media_text)  # registered, or refused with the reason
+        self.assertIn("media keys: left to Windows's own media controls", media_text)
+        self.assertNotIn("not on Windows yet", media_text)
         quick = subprocess.run(["cmd", "/c", vc, "setup", "quick-action"], env=self.env(), capture_output=True,
                                timeout=30)
         self.assertEqual(quick.returncode, 0, quick.stderr)

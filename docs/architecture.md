@@ -71,9 +71,11 @@ request watches for its call, and the engine knows none of its rules.
 - `sounding.py` is the rule between the controllers: at most one of them has a
   reading sounding, on the whole machine. See "One voice at a time".
 - `keyhelper.py` starts the key helper, the program that catches the media keys and
-  Control-Option-R (`media.py` on a Mac, `media_linux.py` on Linux): when a controller
-  speaks its first sentence, and at the `hello` of a front end that answers Play, so
-  that the keys are caught after a login, before anything has been read.
+  Control-Option-R (`media.py` on a Mac, `media_linux.py` on Linux, `media_windows.py`
+  on Windows, where seven Ctrl+Alt+Shift shortcuts take the place of the media keys,
+  which stay with Windows): when a controller speaks its first sentence, and at the
+  `hello` of a front end that answers Play, so that the keys are caught after a login,
+  before anything has been read.
 - `bridge.py` is `vc bridge`: sentences handed over a batch at a time, and the
   sentence being spoken told back; and for a front end that shows everything that
   sounds, its keys and its state. See below.
@@ -508,6 +510,25 @@ Next) and a `cue` get a controller before that.
   front end listening, or with the voice off, nothing happens either. No controller is
   started to hear a key. Previous, Next and a double press have nothing to act on then,
   and do nothing, as before.
+- **The keys on Windows.** `media_windows.py` is the same helper with the same lock, ready
+  file, session rule (`sounding.key_session`), hand-over of Play and exit rule for a helper
+  bound with `--session`. It does not speak to the shell's media controls: RegisterHotKey
+  (`hotkeys_windows.py`, through `ctypes`) takes seven global shortcuts instead, on
+  Ctrl+Alt+Shift with R, V, Period, Left, Right, Up and Down; Show Controls,
+  Ctrl+Alt+Shift+C, belongs to the Windows app. RegisterHotKey makes a shortcut single-owner,
+  so the keys are never taken from another player and the hardware media keys stay with
+  Windows's own media controls. The helper drains its thread's `WM_HOTKEY` messages with
+  `PeekMessage` (no window), maps the id to an action and sends the controller's existing
+  commands: Play is `toggle`, a second press within 0.45 s `interrupt` (Stop is `interrupt`
+  too), Previous and Next carry the moment pressed so the controller counts a double press
+  as a paragraph, Faster and Slower step the `speed` setting like `vc faster`/`vc slower`
+  and send `rate` for the reading that is sounding in the keys' session, and the switch runs
+  `vc on`/`vc off` through the shared command (the setting is written silently when no shim
+  exists). A shortcut another program holds is put in `errors`, logged, and asked for again
+  every two seconds without restarting the helper. The helper is started with
+  `platforms.spawn_detached` (no console window) and, unlike a bare helper of a Mac, it stays
+  when its controller ends: it is the machine's one helper and the next reading, or the
+  shared command, finds it. `vc media --probe` registers, reports and releases the seven.
 
 - **Everything that sounds.** A front end may be the place where the listener sees and
   steers every reading, an agent's reply as well as its own. Four things are for that.
