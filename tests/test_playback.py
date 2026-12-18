@@ -666,11 +666,15 @@ for number, line in enumerate(sys.stdin, 1):
     print("began", flush=True)
     with open(log, "a", encoding="utf-8") as handle:
         handle.write("%d " % os.getpid() + json.loads(line).get("text", "") + "\\n")
+    with open(log, "a", encoding="utf-8") as handle:
+        handle.write("%d wait %d\\n" % (os.getpid(), number))
     held = time.time()
     while not any(os.path.exists(os.path.join(gate, name)) for name in (str(number), "open")):
         if time.time() - held > 30:
             break
         time.sleep(0.01)
+    with open(log, "a", encoding="utf-8") as handle:
+        handle.write("%d end %d\\n" % (os.getpid(), number))
     print("spoke", flush=True)
 """
 
@@ -801,6 +805,10 @@ class StreamEndTest(unittest.TestCase):
                 with open(os.path.join(gate, name), "w", encoding="utf-8"):
                     pass
 
+            def mark(text):
+                with open(log, "a", encoding="utf-8") as handle:
+                    handle.write(text + "\n")
+
             with mock.patch.object(vc_controller.voices, "speech_command",
                                    return_value=[sys.executable, helper, log, gate]), \
                     mock.patch.object(vc_controller.subprocess, "Popen", side_effect=popen), \
@@ -816,10 +824,13 @@ class StreamEndTest(unittest.TestCase):
                 let_end("1")  # the first chunk ends; the second is held
                 run_until(lambda: controller.stream_done == 0)
                 self.assertEqual((controller.replay_chunk, controller.where()["chunk"]), (1, 1))
+                mark("PAUSE")
                 self.assertTrue(controller.pause()["paused"])
                 self.assertIsNotNone(spawned[0].poll(), (spawned[0].pid, spawned[0].poll(), controller.replay_proc))
+                mark("RESUME")
                 self.assertTrue(controller.resume()["playing"])  # the sentence it was in, again
                 let_end("open")
+                mark("OPEN")
                 run_until(lambda: controller.replay_reading is None)
             for proc in spawned:
                 proc.wait(timeout=5)

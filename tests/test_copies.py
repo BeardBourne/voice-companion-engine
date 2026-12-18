@@ -161,7 +161,8 @@ class ShimWritingTest(HomeCase):
     def test_the_script_is_private_to_the_user_and_names_the_folder_it_belongs_to(self):
         self.py("from voice_companion import state\nstate.ensure_cli_shim()")
         if sys.platform == "win32":
-            self.assertIn('if not defined VC_HOME set "VC_HOME=%s"' % self.home, self.written())
+            self.assertIn('if not defined VC_HOME set "VC_HOME=%~dp0.."', self.written())
+            self.assertTrue(os.path.isfile(os.path.join(self.home, "bin", "vc-shim.py")))
         else:
             self.assertIn("VC_HOME=${VC_HOME:-%s}" % self.home, self.written())
             self.assertEqual(oct(os.stat(os.path.join(self.home, "bin")).st_mode & 0o777), "0o700")
