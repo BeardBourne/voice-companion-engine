@@ -339,22 +339,31 @@ def _language_tag(word):
     return tag
 
 
-def print_voice_ladder():
-    """The voice each language gets, and how to do better."""
-    from voice_companion import engines
-    config = vc_state.load_config()
+def _voice_ladder_lines(config=None):
+    """The lines that say which voice each language gets, and how to do better (the head of `vc voice`)."""
+    config = vc_state.load_config() if config is None else config
     overrides = config.get("voices") or {}
+    lines = []
     for language in VOICE_LANGUAGES:
         described, hint = voices.describe(language)
         used = voices.resolve_voice(config.get("voice"), language, overrides)
         own = overrides.get(language) or overrides.get(language.split("-")[0])
         named = (config.get("voice") or voices.AUTO) != voices.AUTO and used == config.get("voice")
         if used in (own, config.get("voice")) and (own or named):
-            print(f"{language:<8} {voices.label(used, language)}  (your choice)")
+            lines.append(f"{language:<8} {voices.label(used, language)}  (your choice)")
         elif described:
-            print(f"{language:<8} {described}" + (f"  - {hint}" if hint else ""))
+            lines.append(f"{language:<8} {described}" + (f"  - {hint}" if hint else ""))
         else:
-            print(f"{language:<8} none installed")
+            lines.append(f"{language:<8} none installed")
+    return lines
+
+
+def print_voice_ladder():
+    """The voice each language gets, and how to do better."""
+    from voice_companion import engines
+    config = vc_state.load_config()
+    for row in _voice_ladder_lines(config):
+        print(row)
     if sys.platform == "darwin":
         print("Each language gets a Siri voice if one is installed, then Premium, Enhanced, basic.")
         print("Download voices in System Settings, Accessibility, Spoken Content, System Voice, Manage Voices.")
@@ -1351,6 +1360,7 @@ def doctor(args, profile):
     line(sys.version_info >= (3, 8), "Python %d.%d at %s" % (sys.version_info[0], sys.version_info[1], sys.executable),
          "Python 3.8 or newer is needed.")
     pyobjc = False
+    windows = False
     if sys.platform == "darwin":
         line(os.access("/usr/bin/say", os.X_OK), "macOS `say` command", "Voice Companion needs macOS.")
         try:
@@ -1364,13 +1374,24 @@ def doctor(args, profile):
     else:
         from voice_companion import engines as _engines
         have = [name for name in _engines.AUTO_ENGINES if _engines.installed(name)]
-        line(bool(have), "a speech engine is installed",
-             "Install one with `%s`, `%s` or `%s`." % (
-                 as_typed("setup piper"), as_typed("setup kokoro"), as_typed("setup espeak")))
+        windows = sys.platform == "win32" and bool(voices.installed())
+        if windows and not have:
+            # Windows's own voices are the speech engine a fresh PC starts with; Piper is an addition.
+            line(True, "a speech engine is installed: Windows's own voices")
+        else:
+            line(bool(have), "a speech engine is installed",
+                 "Install one with `%s`, `%s` or `%s`." % (
+                     as_typed("setup piper"), as_typed("setup kokoro"), as_typed("setup espeak")))
         if sys.platform in ("linux", "win32"):
             from voice_companion.engines import sound
             playable, what, fix = sound.check()
-            if playable:
+            if playable and not what and sys.platform == "win32" and not windows:
+                # No engine and no Windows voice either: there is nothing yet that could prove the sound output.
+                print("info     sound cannot be checked until a voice is installed: "
+                      "the engine's first test proves the output")
+            elif playable:
+                if not what and windows:
+                    what = "through Windows's own voices"
                 print("ok       sound can be played%s" % (" " + what if what else ""))
             else:
                 line(False, what, fix)
@@ -1383,6 +1404,11 @@ def doctor(args, profile):
         line(ok, "voice of other sessions in %s: %s" % (language, voices.label(others)),
              _spelled(problem) + " Set another with `%s`, or `%s`." % (as_typed("voice others NAME"),
                                                                        as_typed("voice others %s auto" % language)))
+    if sys.platform == "win32":
+        # Which Windows voice each language gets, and that Piper would sound better: as `vc voice` says.
+        print("info     the voice each language gets:")
+        for row in _voice_ladder_lines(config):
+            print("info     " + row)
     try:
         vc_state.ensure_dirs()
         writable = os.access(vc_state.VC_HOME, os.W_OK)

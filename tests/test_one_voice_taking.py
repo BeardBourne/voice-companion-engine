@@ -11,6 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import standins  # noqa: E402
+import support  # noqa: E402
 from voices_support import VoicesCase, wait_until  # noqa: E402
 
 
@@ -135,21 +136,29 @@ class EndSoundTest(VoicesCase):
 
 
 class GhostTest(VoicesCase):
-    EXTRA_ENV = {"VC_VOICE_BEAT": "1.0"}  # long enough to write the record before what waits looks again
-
     def test_what_waits_starts_though_the_record_names_a_holder_whose_number_another_process_has(self):
         self.add("one", "r", "The app reads this.")
         self.wait_said("The app reads this.")
-        self.add("two", "g", "Alpha replied: done.", "ping")
-        self.procs["one"].kill()  # no goodbye: the system frees its lock
-        self.procs["one"].wait(timeout=5)
-        self.stop_voices()
-        # The record it left names its process number. This test's own number stands for a process that got it.
-        with open(os.path.join(self.home, "voice.lock"), "w", encoding="utf-8") as handle:
-            json.dump({"session": "one", "pid": os.getpid(), "since": time.time()}, handle)
-        self.assertEqual(self.holder(), "one")
+        answer = self.add("two", "g", "Alpha replied: done.", "ping")
+        self.assertEqual(answer.get("voice"), "elsewhere")  # it waits for the controller that has the voice
+        # Hold the waiter still while the ghost record is put in front of it: the moment the record names a
+        # live process is the moment the waiter may take it out (OneVoice.clear_stale), so the test must
+        # not race it to the look. Once let go, the waiter must find the lock free, take the record out and
+        # start, instead of waiting for a holder that is not there.
+        support.suspend(self.procs["two"].pid)
+        try:
+            self.procs["one"].kill()  # no goodbye: the system frees its lock
+            self.procs["one"].wait(timeout=5)
+            self.stop_voices()
+            # The record it left names its process number. This test's own number stands for a process that got it.
+            with open(os.path.join(self.home, "voice.lock"), "w", encoding="utf-8") as handle:
+                json.dump({"session": "one", "pid": os.getpid(), "since": time.time()}, handle)
+            self.assertEqual(self.holder(), "one")
+        finally:
+            support.resume(self.procs["two"].pid)
         self.wait_said("The app reads this.", "Alpha replied: done.")
         self.assertEqual(self.status("two")["voice"], "here")
+        self.assertEqual(self.holder(), "two")  # the ghost record was taken out, and the waiter's own is there
 
 
 class DiesTest(VoicesCase):

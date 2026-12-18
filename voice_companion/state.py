@@ -193,7 +193,10 @@ def answering_root():
 # Number 2: the plugin's copy answers before the standalone reader's (it was the other way round).
 # Number 3: on Windows the shim starts the copy's Python with its cli.py directly, so a second cmd.exe
 # never reads the arguments.
-SHIM_VERSION = 3
+# Number 4: on Windows the shim and bin/vc-python.cmd choose VC_HOME's bundled Python before
+# anything on PATH, never take the Store's alias under \WindowsApps\, and name install.ps1 when
+# there is no Python at all.
+SHIM_VERSION = 4
 _SHIM = """#!/bin/sh
 # vc-shim %(version)d
 # Voice Companion command line, at a path that stays put. The plugin that
@@ -226,14 +229,40 @@ rem folder moves with every update of the plugin. Otherwise the standalone
 rem reader's own copy answers.
 setlocal
 if not defined VC_HOME set "VC_HOME=%~dp0.."
-if exist "%VC_HOME%\\venv\\Scripts\\python.exe" (
-    "%VC_HOME%\\venv\\Scripts\\python.exe" "%~dp0vc-shim.py" %*
-    exit /b %ERRORLEVEL%
-)
-set "PY=python"
-where python >nul 2>nul || (where py >nul 2>nul && set "PY=py -3")
-%PY% "%~dp0vc-shim.py" %*
+if exist "%VC_HOME%\\venv\\Scripts\\python.exe" goto vc_venv
+if exist "%VC_HOME%\\python\\python.exe" goto vc_bundled
+set "PY="
+set "PYARGS="
+for /f "delims=" %%P in ('where python 2^>nul') do if not defined PY call :vc_take "%%P"
+if defined PY goto vc_run
+for /f "delims=" %%P in ('where py 2^>nul') do if not defined PY call :vc_take_py "%%P"
+if defined PY goto vc_run
+>&2 echo voice-companion: Python was not found. Run install.ps1 to install Voice Companion with its own Python.
+exit /b 127
+:vc_venv
+"%VC_HOME%\\venv\\Scripts\\python.exe" "%~dp0vc-shim.py" %*
 exit /b %ERRORLEVEL%
+:vc_bundled
+"%VC_HOME%\\python\\python.exe" "%~dp0vc-shim.py" %*
+exit /b %ERRORLEVEL%
+:vc_run
+"%PY%" %PYARGS% "%~dp0vc-shim.py" %*
+exit /b %ERRORLEVEL%
+:vc_take
+if defined PY exit /b 0
+set "VC_CAND=%~1"
+if /i not "%VC_CAND%"=="%VC_CAND:\\WindowsApps\\=%" exit /b 0
+set "PY=%VC_CAND%"
+exit /b 0
+:vc_take_py
+if defined PY exit /b 0
+set "VC_CAND=%~1"
+if /i not "%VC_CAND%"=="%VC_CAND:\\WindowsApps\\=%" exit /b 0
+"%~1" -3 -c "import sys" >nul 2>nul
+if errorlevel 1 exit /b 0
+set "PY=%~1"
+set "PYARGS=-3"
+exit /b 0
 """
 _SHIM_WINDOWS_PY = """# vc-shim {version}: the shared `vc` command on Windows (started by vc.cmd beside this file).
 import os

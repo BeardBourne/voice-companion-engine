@@ -153,11 +153,11 @@ class ShimWritingTest(HomeCase):
         old = "@echo off\necho the old one\n" if sys.platform == "win32" else OLD_SHIM
         support.write_executable(self.shim_path(), old)
         self.assertEqual(self.py("from voice_companion import state\nprint(state.ensure_cli_shim())"), "True")
-        self.assertEqual(re.search(r"^(?:#|rem) vc-shim (\d+)$", self.written(), re.M | re.I).group(1), "3")
+        self.assertEqual(re.search(r"^(?:#|rem) vc-shim (\d+)$", self.written(), re.M | re.I).group(1), "4")
         self.assertEqual(self.py("from voice_companion import state\nprint(state.ensure_cli_shim())"), "False")
         if sys.platform != "win32":  # Windows has no mode bits: the shim lives in the user's own home folder
             self.assertTrue(os.access(self.shim_path(), os.X_OK))
-        self.assertEqual(self.py("from voice_companion import state\nprint(state.shim_version(open(state.CLI_SHIM).read()))"), "3")
+        self.assertEqual(self.py("from voice_companion import state\nprint(state.shim_version(open(state.CLI_SHIM).read()))"), "4")
 
     def test_the_script_is_private_to_the_user_and_names_the_folder_it_belongs_to(self):
         self.py("from voice_companion import state\nstate.ensure_cli_shim()")

@@ -254,7 +254,11 @@ class ProcessTest(PlatformCase):
         self.assertEqual(len(calls), 2)
         self.assertTrue(calls[0] & breakaway, "breakaway is asked for first")
         self.assertFalse(calls[1] & breakaway, "refused, the child is made again without it")
-        self.assertTrue(calls[1] & platforms.subprocess.DETACHED_PROCESS)
+        for flags in calls:
+            self.assertTrue(flags & platforms.subprocess.CREATE_NO_WINDOW, "a console without a window")
+            self.assertTrue(flags & platforms.subprocess.CREATE_NEW_PROCESS_GROUP, "a group of its own")
+            self.assertFalse(flags & platforms.subprocess.DETACHED_PROCESS,
+                             "DETACHED_PROCESS gives a venv launcher's child a new console, with a window")
         child.kill()
         child.wait(timeout=10)
 
@@ -320,6 +324,124 @@ platforms.terminate_pid(child.pid)
 child.wait(timeout=10)
 k32.CloseHandle(job)
 '''
+
+# Run by a venv's Scripts\python.exe (a launcher that starts the real interpreter as its child): the
+# script starts a grandchild with no flags at all, and the grandchild writes the window handle of
+# its console. A console without a window gives 0; a new console with a window gives its handle.
+GRANDCHILD_CONSOLE = (
+    "import ctypes, json, os, sys\n"
+    "window = int(ctypes.windll.kernel32.GetConsoleWindow())\n"
+    "part = sys.argv[1] + '.part'\n"
+    "with open(part, 'w', encoding='utf-8') as handle:\n"
+    "    json.dump({'window': window, 'pid': os.getpid()}, handle)\n"
+    "os.replace(part, sys.argv[1])\n"
+)
+MIDDLE_CONSOLE = (
+    "import subprocess, sys\n"
+    "child = subprocess.Popen([sys.executable, sys.argv[1], sys.argv[2]])\n"
+    "raise SystemExit(child.wait())\n"
+)
+
+# The command that starts a detached child, in a console of its own: it records the child's number
+# and its own console window, then closes its console and ends. It is the only process on that
+# console, so letting go of it (FreeConsole) closes it, on a console host that draws a window and
+# on one that does not alike.
+STARTER_CONSOLE = r'''
+import ctypes, json, os, sys, time
+sys.path.insert(0, %(root)r)
+from voice_companion import platforms
+child = platforms.spawn_detached([sys.executable, sys.argv[1], sys.argv[2]])
+window = int(ctypes.windll.kernel32.GetConsoleWindow())
+with open(sys.argv[3] + ".part", "w", encoding="utf-8") as handle:
+    json.dump({"child": child.pid, "window": window, "pid": os.getpid()}, handle)
+os.replace(sys.argv[3] + ".part", sys.argv[3])
+time.sleep(0.5)
+freed = bool(ctypes.windll.kernel32.FreeConsole())
+with open(sys.argv[3] + ".closed.part", "w", encoding="utf-8") as handle:
+    json.dump({"freed": freed, "console": int(ctypes.windll.kernel32.GetConsoleWindow())}, handle)
+os.replace(sys.argv[3] + ".closed.part", sys.argv[3] + ".closed")
+time.sleep(0.2)
+'''
+
+# A detached child that says it is alive every 0.1 s for half a minute, then ends by itself.
+BEATING_CHILD = (
+    "import os, sys, time\n"
+    "began = time.time()\n"
+    "with open(sys.argv[1], 'a', encoding='utf-8') as handle:\n"
+    "    handle.write('started %d %.3f\\n' % (os.getpid(), time.time()))\n"
+    "while time.time() - began < 30:\n"
+    "    time.sleep(0.1)\n"
+    "    with open(sys.argv[1], 'a', encoding='utf-8') as handle:\n"
+    "        handle.write('beat %d %.3f\\n' % (os.getpid(), time.time()))\n"
+)
+
+
+@unittest.skipUnless(WINDOWS, "console windows and venv launchers are Windows's")
+class DetachedConsoleTest(PlatformCase):
+    """A detached program has a console without a window, which its children inherit, and keeps its
+    own console when the console of the command that started it is closed."""
+
+    def stop_process(self, proc):
+        if proc.poll() is None:
+            proc.kill()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+
+    def stop_pid(self, pid):
+        if platforms.pid_alive(pid):
+            platforms.terminate_pid(pid)
+            wait_until(lambda: not platforms.pid_alive(pid), 10)
+
+    def test_a_grandchild_of_a_detached_venv_launcher_has_no_console_window(self):
+        import venv
+        env = os.path.join(self.dir, "venv")
+        venv.EnvBuilder(with_pip=False, symlinks=False).create(env)  # pip is not needed: just the launcher and its Python
+        python = os.path.join(env, "Scripts", "python.exe")
+        self.assertTrue(os.path.isfile(python), python)
+        middle = os.path.join(self.dir, "middle.py")
+        grandchild = os.path.join(self.dir, "grandchild.py")
+        answer = os.path.join(self.dir, "console.json")
+        with open(middle, "w", encoding="utf-8") as handle:
+            handle.write(MIDDLE_CONSOLE)
+        with open(grandchild, "w", encoding="utf-8") as handle:
+            handle.write(GRANDCHILD_CONSOLE)
+        child = platforms.spawn_detached([python, middle, grandchild, answer])
+        self.addCleanup(self.stop_process, child)
+        self.assertTrue(wait_until(lambda: os.path.exists(answer), 30), "the grandchild did not report")
+        child.wait(timeout=30)
+        seen = json.loads(read(answer))
+        self.assertEqual(seen["window"], 0, "the venv launcher's child and its grandchild had a console window: %r" % seen)
+
+    def test_a_detached_child_outlives_the_console_of_the_command_that_started_it(self):
+        child = os.path.join(self.dir, "beat.py")
+        starter = os.path.join(self.dir, "starter.py")
+        beats = os.path.join(self.dir, "beats.txt")
+        report = os.path.join(self.dir, "starter.json")
+        with open(child, "w", encoding="utf-8") as handle:
+            handle.write(BEATING_CHILD)
+        with open(starter, "w", encoding="utf-8") as handle:
+            handle.write(STARTER_CONSOLE % {"root": ROOT})
+        # A console of its own, so that closing it leaves the test runner's console alone.
+        command = subprocess.Popen([sys.executable, starter, child, beats, report],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   creationflags=subprocess.CREATE_NEW_CONSOLE)
+        self.addCleanup(self.stop_process, command)
+        self.assertTrue(wait_until(lambda: os.path.exists(report), 30), "the starting command did not report its child")
+        started = json.loads(read(report))
+        self.assertNotEqual(started["window"], 0, "the starting command had no console of its own")
+        keep = started["child"]
+        self.addCleanup(self.stop_pid, keep)
+        closed_path = report + ".closed"
+        self.assertTrue(wait_until(lambda: os.path.exists(closed_path), 20), "the starting console did not close")
+        closed = json.loads(read(closed_path))
+        self.assertTrue(closed["freed"], closed)
+        self.assertEqual(closed["console"], 0, closed)  # it let go of its console: the console is gone
+        command.wait(timeout=15)
+        before = read(beats).count("beat")
+        self.assertTrue(wait_until(lambda: read(beats).count("beat") > before and platforms.pid_alive(keep), 15),
+                        "the detached child stopped when the console of the command that started it closed")
 
 
 class ReplaceTest(PlatformCase):
@@ -556,7 +678,9 @@ class WindowsConsoleTest(PlatformCase):
                               env=self.env(), capture_output=True, timeout=40)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(wait_until(lambda: "テキスト" in read(self.say_log), 20), read(self.say_log))
-        self.run_py("from voice_companion import client\nclient.shutdown_all()")
+        # Wait for the controller to let its files go: a temp folder that goes while it is still leaving
+        # fails to remove its lock on Windows.
+        self.run_py("from voice_companion import client\nclient.shutdown_all(wait=10)")
 
     def test_the_cmd_launchers_answer(self):
         vc = os.path.join(ROOT, "bin", "vc.cmd")
@@ -589,7 +713,7 @@ class WindowsConsoleTest(PlatformCase):
                                timeout=30)
         self.assertEqual(quick.returncode, 0, quick.stderr)
         self.assertIn("not on Windows yet", quick.stdout.decode("utf-8"))
-        self.run_py("from voice_companion import client\nclient.shutdown_all()")
+        self.run_py("from voice_companion import client\nclient.shutdown_all(wait=10)")
 
 class EndpointTest(PlatformCase):
     """The loopback endpoint of Windows, tried on every system: who may ask, who is taken for one of ours,

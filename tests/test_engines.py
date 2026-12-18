@@ -588,6 +588,7 @@ class InstallerTest(unittest.TestCase):
             self.assertFalse(os.path.exists(home + ".before"))
 
     def test_remove_follows_a_link_to_another_disk(self):
+        support.skip_without_links(self)
         with tempfile.TemporaryDirectory() as tmp:
             elsewhere = os.path.join(tmp, "other-disk", "kokoro")
             os.makedirs(elsewhere)
@@ -783,6 +784,7 @@ class RemoveLinkTest(unittest.TestCase):
     stays. Temporary folders only; the server, the controllers and the settings are stand-ins."""
 
     def setUp(self):
+        support.skip_without_links(self)  # every test here makes links
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = os.path.realpath(tmp.name)  # the paths a link leads to are said in full
