@@ -403,7 +403,10 @@ def _listed(name):
     found = _kept(name, stamp, avfoundation)
     if found is None:
         found = ask()
-        _keep(name, found, stamp, avfoundation)
+        if found or sys.platform != "win32":
+            # Windows always has a voice: an empty list there is PowerShell that could not answer this time
+            # (slow at the first start after a login, say), asked again next time rather than kept.
+            _keep(name, found, stamp, avfoundation)
     return found
 
 
@@ -753,6 +756,20 @@ def siri_available(language="en"):
     return any(voice.siri for voice in ladder(language))
 
 
+def _windows_hint(language):
+    """What would make a language's Windows voice sound better. The voices Settings adds are of the same kind,
+    and Narrator's natural voices are not offered to programs; for English, Piper, until it is installed."""
+    if _base(language) != "en":
+        return ""
+    try:
+        from voice_companion import engines
+        if engines.installed("piper"):
+            return ""
+    except Exception:
+        return ""
+    return "a Piper voice would sound better: vc setup piper"
+
+
 def describe(language):
     """One line about the voice a language gets: (label, hint)."""
     if sys.platform not in ("darwin", "win32") and not STUBBED:
@@ -782,7 +799,7 @@ def describe(language):
     if voice.quality >= 3 or chosen:
         hint = ""
     elif sys.platform == "win32":
-        hint = "add more voices in Settings, Time & Language, Speech"
+        hint = _windows_hint(language)
     else:
         hint = "a Siri or Premium voice for this language would sound better"
     return label, hint

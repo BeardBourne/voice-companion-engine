@@ -4,12 +4,14 @@ param(
     [double]$Rate = 1.0,
     [double]$Volume = 1.0,
     [string]$TextFile = '',
-    [string]$WaveFile = ''
+    [string]$WaveFile = '',
+    [string]$Folder = ''
 )
 
 # Windows's own OneCore voices, through Windows.Media.SpeechSynthesis (WinRT), from Windows
 # PowerShell 5.1. `list` prints the installed voices; `synthesize` writes one text file to a WAV
-# file (16 kHz, 16-bit mono). See windows_voices.py.
+# file (16 kHz, 16-bit mono), or, with -Folder, every NAME.txt in the folder to NAME.wav beside it,
+# so that a sentence's parts start PowerShell once. See windows_voices.py.
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -36,8 +38,19 @@ if ($Action -eq 'list') {
     exit 0
 }
 
-if (-not (Test-Path -LiteralPath $TextFile)) {
-    [Console]::Error.WriteLine("the text file is not there: " + $TextFile)
+$texts = New-Object System.Collections.Generic.List[string]
+$waves = New-Object System.Collections.Generic.List[string]
+if ($Folder -ne '') {
+    foreach ($file in (Get-ChildItem -LiteralPath $Folder -Filter '*.txt' | Sort-Object Name)) {
+        $texts.Add($file.FullName)
+        $waves.Add([System.IO.Path]::ChangeExtension($file.FullName, '.wav'))
+    }
+} elseif (Test-Path -LiteralPath $TextFile) {
+    $texts.Add($TextFile)
+    $waves.Add($WaveFile)
+}
+if ($texts.Count -eq 0) {
+    [Console]::Error.WriteLine("there is no text file to speak: " + $TextFile + $Folder)
     exit 2
 }
 $synth = [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::new()
@@ -55,16 +68,21 @@ if ($null -eq $chosen) {
 $synth.Voice = $chosen
 $synth.Options.SpeakingRate = [Math]::Max(0.5, [Math]::Min(6.0, $Rate))
 $synth.Options.AudioVolume = [Math]::Max(0.0, [Math]::Min(1.0, $Volume))
-$text = [System.IO.File]::ReadAllText($TextFile, [System.Text.Encoding]::UTF8)
-$stream = Await ($synth.SynthesizeTextToStreamAsync($text)) ([Windows.Media.SpeechSynthesis.SpeechSynthesisStream])
-$in = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($stream)
-$out = [System.IO.File]::Create($WaveFile)
 try {
-    $in.CopyTo($out)
+    for ($i = 0; $i -lt $texts.Count; $i++) {
+        $text = [System.IO.File]::ReadAllText($texts[$i], [System.Text.Encoding]::UTF8)
+        $stream = Await ($synth.SynthesizeTextToStreamAsync($text)) ([Windows.Media.SpeechSynthesis.SpeechSynthesisStream])
+        $in = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($stream)
+        $out = [System.IO.File]::Create($waves[$i])
+        try {
+            $in.CopyTo($out)
+        } finally {
+            $out.Close()
+            $in.Close()
+            $stream.Dispose()
+        }
+    }
 } finally {
-    $out.Close()
-    $in.Close()
-    $stream.Dispose()
     $synth.Dispose()
 }
 exit 0

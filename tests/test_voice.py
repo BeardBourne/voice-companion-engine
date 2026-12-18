@@ -385,6 +385,19 @@ class WindowsVoicesTest(unittest.TestCase):
                              ["--voice", "Microsoft David", "--rate", "180", "--volume", "0.60"])
             self.assertEqual(voices.describe("en")[0], "Microsoft David (basic, en-US)")
             self.assertEqual(voices.fallback_voice("en"), "Microsoft David")
+            from voice_companion import engines
+            with mock.patch.object(engines, "installed", return_value=False):
+                self.assertEqual(voices.describe("en")[1], "a Piper voice would sound better: vc setup piper")
+                self.assertEqual(voices.describe("ja")[1], "")  # the voices Settings adds sound no better
+            with mock.patch.object(engines, "installed", return_value=True):
+                self.assertEqual(voices.describe("en")[1], "")
+
+    def test_a_list_powershell_could_not_give_is_asked_again_and_not_kept(self):
+        with windows_machine():
+            with mock.patch.object(voices, "_windows_voices", return_value=([], None)):
+                self.assertEqual(voices.installed(), ())
+            voices._forget()
+            self.assertIn("Microsoft Zira", [voice.name for voice in voices.installed()])
 
     def test_a_stand_in_still_speaks_the_windows_voice_chosen(self):
         with windows_machine(stubbed=True), mock.patch.object(voices, "SAY", "/usr/bin/say"):

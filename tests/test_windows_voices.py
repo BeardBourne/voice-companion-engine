@@ -10,8 +10,10 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import wave
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -58,6 +60,64 @@ class WindowsVoicesParseTest(unittest.TestCase):
                          [("text", "One. "), ("pause", 200), ("text", " Two.")])
         self.assertEqual(list(windows_voices.segments("One. [[slnc 9000]] Two.")),
                          [("text", "One. "), ("pause", 5000), ("text", " Two.")])
+
+
+def fake_powershell(calls):
+    """A stand-in for the PowerShell run: every NAME.txt of the folder becomes NAME.wav, a tenth of a second of
+    sound (16 kHz, 16-bit mono) for each character of its text."""
+    def run(arguments, timeout=60):
+        calls.append(list(arguments))
+        folder = arguments[arguments.index("-Folder") + 1]
+        for name in sorted(os.listdir(folder)):
+            if name.endswith(".txt"):
+                with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                    characters = len(handle.read())
+                with wave.open(os.path.join(folder, name[:-4] + ".wav"), "wb") as out:
+                    out.setnchannels(1)
+                    out.setsampwidth(2)
+                    out.setframerate(16000)
+                    out.writeframes(b"\x01\x00" * (1600 * characters))
+        return subprocess.CompletedProcess(arguments, 0, b"", b"")
+    return run
+
+
+class SentenceAsOneSoundTest(unittest.TestCase):
+    """A sentence's words are made in one PowerShell run, and it plays as one sound with its pauses in it."""
+
+    def test_the_words_are_made_in_one_run_and_the_pauses_are_silence_between_them(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(windows_voices.sys, "platform", "win32"), \
+                mock.patch.object(windows_voices, "_run", fake_powershell(calls)):
+            path = os.path.join(tmp, "sentence.wav")
+            seconds = windows_voices.render("Microsoft David", "One.[[slnc 500]] Two, three.[[slnc 250]]", path)
+            self.assertEqual(len(calls), 1, calls)  # PowerShell starts once for the sentence, not once a part
+            self.assertAlmostEqual(seconds, 0.4 + 0.5 + 1.1 + 0.25, places=3)  # "One." and "Two, three."
+            with wave.open(path, "rb") as made:
+                self.assertEqual((made.getnchannels(), made.getsampwidth(), made.getframerate()), (1, 2, 16000))
+                frames = made.readframes(made.getnframes())
+            words, pause = 1600 * 4 * 2, 8000 * 2  # bytes of "One." and of the half second after it
+            self.assertEqual(frames[:words], b"\x01\x00" * (words // 2))
+            self.assertEqual(frames[words:words + pause], b"\x00" * pause)
+            self.assertEqual(frames[words + pause:words + pause + 2], b"\x01\x00")
+            self.assertIsNone(windows_voices.render("Microsoft David", " [[slnc 300]] ", path))
+            self.assertEqual(len(calls), 1)  # nothing to say: PowerShell is not started
+
+    def test_folders_left_by_a_helper_ended_mid_sentence_are_removed_once_old(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old, new, other = (os.path.join(tmp, name) for name in (
+                windows_voices.FOLDER_PREFIX + "old", windows_voices.FOLDER_PREFIX + "new", "vc-other-old"))
+            for folder in (old, new, other):
+                os.makedirs(folder)
+                with open(os.path.join(folder, "sentence.wav"), "wb") as handle:
+                    handle.write(b"RIFF")
+            past = time.time() - windows_voices.STALE_SECONDS - 60
+            for folder in (old, other):
+                os.utime(folder, (past, past))
+            windows_voices.clean_stale(folder=tmp)
+            self.assertFalse(os.path.exists(old))
+            self.assertTrue(os.path.exists(new))  # a helper may be saying it now
+            self.assertTrue(os.path.exists(other))  # not a helper's
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows's own voices are Windows's")
@@ -129,6 +189,15 @@ class WindowsVoicesTest(unittest.TestCase):
                 seconds = wav.getnframes() / float(wav.getframerate())
             self.assertGreater(seconds, 0.3, (language, voice, seconds))
             self.assertGreater(os.path.getsize(path), 1000, (language, voice))
+
+    def test_a_pause_marker_is_a_silence_of_its_length_in_the_one_sound(self):
+        rows, default = windows_voices.list_voices()
+        voice = default or rows[0]["name"]
+        plain, paused = (os.path.join(self.dir, name) for name in ("plain.wav", "paused.wav"))
+        without = windows_voices.render(voice, "One. Two.", plain)
+        with_pause = windows_voices.render(voice, "One.[[slnc 800]] Two.", paused)
+        self.assertGreater(with_pause - without, 0.6, (without, with_pause))
+        self.assertLess(with_pause - without, 1.2, (without, with_pause))
 
     def test_a_faster_rate_makes_a_shorter_sentence(self):
         rows, _default = windows_voices.list_voices()
