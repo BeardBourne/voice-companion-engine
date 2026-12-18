@@ -167,7 +167,7 @@ class HeartbeatTest(HeartbeatCase):
         self.arm(after=0.4)
         time.sleep(1.5)
         self.assertEqual(self.count(), 0)
-        os.unlink(os.path.join(self.home_dir, "owner.json"))  # the voice is free: no other session has it
+        support.unlink(os.path.join(self.home_dir, "owner.json"))  # the voice is free: no other session has it
         self.assertTrue(self.heard_within(5))
 
     def test_a_number_that_makes_no_sense_is_the_default(self):
@@ -276,7 +276,7 @@ class ChimeTest(HeartbeatCase):
         with open(os.path.join(self.home_dir, "owner.json"), "w", encoding="utf-8") as handle:
             json.dump({"session": "another-session", "since": time.time()}, handle)
         self.assertFalse(self.arm(turn="t1", chime=True)["chimed"])
-        os.unlink(os.path.join(self.home_dir, "owner.json"))
+        support.unlink(os.path.join(self.home_dir, "owner.json"))
         self.end(turn="t2")
         self.assertEqual(self.arm(turn="t2", chime=True), {"ok": True, "armed": False, "why": "ended"})
         self.request({"cmd": "off"})  # the home folder is the test's own: nothing outside it is turned off

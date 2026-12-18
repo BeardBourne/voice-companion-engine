@@ -19,6 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from voices_support import CLI, VOICE, VoicesCase, wait_until  # noqa: E402
+import support  # noqa: E402
 from voice_companion import say  # noqa: E402
 from voice_companion import sounding  # noqa: E402
 from voice_companion import state  # noqa: E402
@@ -93,7 +94,7 @@ class WaitingTest(VoicesCase):
             pass  # the switch went off by another hand: nothing is read from now on
         self.assertTrue(wait_until(lambda: self.status("two")["queue"] == 0, 5))
         self.assertEqual(self.statuses("two"), {"f": "dropped"})
-        os.unlink(os.path.join(self.home, "disabled"))
+        support.unlink(os.path.join(self.home, "disabled"))
         self.quiet()
         self.assertEqual(self.said(), ["The app reads this."])  # and it is not said when the voice is on again
 

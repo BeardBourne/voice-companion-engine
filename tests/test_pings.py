@@ -452,7 +452,7 @@ class ReaderKeyTest(ReaderKeyCase):
 
     def test_a_reader_that_is_gone_is_forgotten_and_play_does_what_it_did(self):
         self.listener.close()
-        os.unlink(self.socket_path)  # nobody listens there any more
+        support.unlink(self.socket_path)  # nobody listens there any more
         self.ping("g", "Engine replied: done.", reply="The whole reply.")
         self.quiet()
         self.request({"cmd": "resume"})
@@ -461,7 +461,7 @@ class ReaderKeyTest(ReaderKeyCase):
         self.assertFalse(os.path.exists(self.entry))
 
     def test_the_entry_of_a_process_that_ended_is_removed(self):
-        os.unlink(self.entry)
+        support.unlink(self.entry)
         gone = os.path.join(self.folder, "999999.json")
         self.register(999999, self.socket_path, ["play"])  # no such process
         self.ping("g", "Engine replied: done.", reply="The whole reply.")
