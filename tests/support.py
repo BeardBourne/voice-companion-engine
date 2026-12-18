@@ -230,6 +230,31 @@ STOP_ENGINES = (
 )
 
 
+def wait_unlinked(folder, timeout=10.0):
+    """Remove the files under `folder`, waiting up to `timeout` seconds for each that another process is closing.
+
+    On Windows a voice server's log file cannot be removed while its process still holds it, which can be a
+    moment after the server stopped answering. Returns True when all are gone.
+    """
+    deadline = time.time() + timeout
+    for base, _dirs, names in os.walk(folder):
+        for name in names:
+            path = os.path.join(base, name)
+            while True:
+                try:
+                    os.unlink(path)
+                    break
+                except FileNotFoundError:
+                    break
+                except PermissionError:
+                    if time.time() >= deadline:
+                        return False
+                    time.sleep(0.05)
+                except OSError:
+                    break
+    return True
+
+
 def unlink(path, attempts=20):
     """Remove a file, trying again for a moment where Windows refuses because another program is reading it
     (a controller polls the microphone stand-in file five times a second)."""

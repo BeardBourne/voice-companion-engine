@@ -214,6 +214,7 @@ class EngineCase(unittest.TestCase):
 
     def tearDown(self):
         self.py(support.STOP_ENGINES)
+        support.wait_unlinked(os.path.join(self.dir, "home", "engines"))
         support.stop_controllers(self.dir)
         self.tmp.cleanup()
 
