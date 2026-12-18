@@ -11,6 +11,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import support  # noqa: E402
 from playback_support import (  # noqa: E402
     ControllerCase, MicCase, proc_state, read, wait_for, wait_for_count,
     wait_pids, wait_until,
@@ -66,7 +67,7 @@ class MicTest(MicCase):
         self.enqueue("f", "The final reply here.")
         self.enqueue("x", "This needs you now.", "prompt")
         before = read(self.say_log)
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         self.assertTrue(wait_until(lambda: not self.held(), timeout=4))
         self.assertIn("MIC released: the microphone is free", self.logged())
         time.sleep(0.6)
@@ -80,12 +81,12 @@ class MicTest(MicCase):
         self.start_reading()
         self.mic("input running")
         self.assertTrue(wait_until(self.held, timeout=3))
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         time.sleep(0.5)
         self.assertTrue(self.held())  # not yet: a flicker is no release
         self.mic("input running")
         time.sleep(0.9)
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         time.sleep(0.5)
         self.assertTrue(self.held())
         self.assertTrue(wait_until(lambda: not self.held(), timeout=4))
@@ -139,7 +140,7 @@ class MicTest(MicCase):
         """A final reply comes while the microphone is in use, and the microphone is free again."""
         self.mic("input running")
         self.assertTrue(self.enqueue("k", text)["listed"])
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         self.assertTrue(wait_until(lambda: not self.held(), timeout=4))
 
     def test_next_after_the_hold_reads_the_reply_kept_meanwhile_from_its_start(self):
@@ -177,7 +178,7 @@ class MicTest(MicCase):
         self.assertTrue(wait_until(self.held, timeout=3))
         os.kill(self.proc.pid, signal.SIGSTOP)
         try:
-            os.unlink(self.mic_file)
+            support.unlink(self.mic_file)
             time.sleep(microphone.GAP_SECONDS + 0.5)
         finally:
             os.kill(self.proc.pid, signal.SIGCONT)
@@ -338,7 +339,7 @@ class MicFirstLookTest(ControllerCase):
         deadline = time.time() + 30
         held = False
         while not held and time.time() < deadline:
-            os.unlink(self.mic_file)
+            support.unlink(self.mic_file)
             time.sleep(0.6)  # the controller looks five times a second: this is about three looks
             self.mic("input running")
             held = wait_until(self.held, timeout=2)

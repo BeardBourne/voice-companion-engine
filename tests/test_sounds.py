@@ -525,7 +525,7 @@ class NothingMicTest(SoundsOfControllers, PingCase):
         self.assertEqual(self.request({"cmd": "cue", "name": "nothing"}), {"ok": True, "played": False})
         self.assertTrue(self.request({"cmd": "status"})["held"])
         self.assert_heard()
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         self.assertTrue(wait_until(lambda: not self.request({"cmd": "status"})["held"], 5))
         self.request({"cmd": "resume"})
         self.assert_heard("nothing")

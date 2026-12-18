@@ -176,17 +176,20 @@ class ReaderSessionTest(BridgeCase):
         front.expect(stopped("stop"))
         self.empty_list()
         # Replaced by a new read; a second read of the same text is a new reading. The first sentence of the
-        # reading that is replaced lasts long (a slow runner once had its second sentence begin in 0.6 s before
-        # the new read came: forced with say_seconds), and the new read's sentences are short.
+        # reading that is replaced lasts long and is waited for (the same words were written before, so the count
+        # is waited for, not the text: on a slow runner the replaced reading once got its second sentence out
+        # first, and on a fast one the new read replaced it before the voice wrote its line). The new read's
+        # sentences are short.
         self.say_seconds(30)
         front.send(read(3, 0, 1))
         front.expect(spoke(0))
-        self.wait_spoken_line(TEXTS[0])
+        self.assertTrue(support.wait_until(
+            lambda: support.complete_lines(self.dir).count(TEXTS[0]) == 2, 8), self.spoken())
         self.say_seconds(0.2)
         front.send(read(4, 0, 1))
         front.expect(stopped("replaced"), spoke(0), spoke(1), FINISHED)
         self.empty_list()
-        self.assertEqual(self.spoken(), [TEXTS[0], TEXTS[1], TEXTS[0], TEXTS[1]])
+        self.assertEqual(self.spoken(), [TEXTS[0], TEXTS[1], TEXTS[0], TEXTS[0], TEXTS[1]])
 
     def test_a_ping_that_waits_in_the_reader_s_own_session_is_said_after_the_reading(self):
         # Nobody has the voice: a ping for that session waits in the reader's controller, behind the reading.

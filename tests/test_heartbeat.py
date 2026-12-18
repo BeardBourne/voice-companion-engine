@@ -20,6 +20,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import support  # noqa: E402
 import standins  # noqa: E402
 from playback_support import ControllerCase, MicCase, read, wait_for, wait_until  # noqa: E402
 from voice_companion import controller as vc_controller  # noqa: E402
@@ -316,7 +317,7 @@ class HeartbeatMicTest(MicCase):
         self.assertTrue(wait_until(self.held, timeout=4))
         time.sleep(1.5)
         self.assertNotIn(LINE, read(self.say_log))
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         self.assertTrue(wait_until(lambda: not self.held(), timeout=5))
         freed = time.time()
         wait_for(self.say_log, LINE, timeout=6)
@@ -345,7 +346,7 @@ class ChimeMicTest(MicCase):
         self.mic("input running")
         self.assertEqual(self.chime("t1"), {"ok": True, "armed": True, "chimed": False})
         self.assertTrue(self.held())
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         self.assertTrue(wait_until(lambda: not self.held(), timeout=5))
         self.assertTrue(self.chime("t2")["chimed"])
         self.assertTrue(wait_until(lambda: os.path.exists(self.sound_log), timeout=5))

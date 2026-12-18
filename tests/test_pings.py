@@ -344,7 +344,7 @@ class HoldTest(PingCase):
         self.assertTrue(wait_until(lambda: self.request({"cmd": "status"})["held"], timeout=5))
         self.request({"cmd": "resume"})
         wait_for(self.say_log, "The whole reply.")
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         self.quiet()
 
 
@@ -508,7 +508,7 @@ class ReaderKeyHoldTest(ReaderKeyCase):
         self.request({"cmd": "resume"})
         self.assertEqual(self.handed()["key"], "play")
         self.assertFalse(self.request({"cmd": "status"})["held"])
-        os.unlink(self.mic_file)
+        support.unlink(self.mic_file)
         self.quiet()
 
 

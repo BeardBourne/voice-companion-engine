@@ -217,12 +217,30 @@ def wait_until(predicate, timeout=8.0):
 STOP_ENGINES = (
     "from voice_companion import engines, platforms\n"
     "import time\n"
-    "pids = [(engines.ping(name) or {}).get('pid') for name in engines.live()]\n"
+    "pids = []\n"
+    "for name in engines.live():\n"
+    "    try:\n"
+    "        pids.append(engines.request(name, {'cmd': 'status'}, timeout=1.0).get('pid'))\n"
+    "    except (OSError, ValueError):\n"
+    "        pass\n"
     "engines.stop_all('shutdown', wait=5)\n"
     "deadline = time.time() + 5\n"
     "while any(platforms.pid_alive(pid) for pid in pids if pid) and time.time() < deadline:\n"
     "    time.sleep(0.02)\n"
 )
+
+
+def unlink(path, attempts=20):
+    """Remove a file, trying again for a moment where Windows refuses because another program is reading it
+    (a controller polls the microphone stand-in file five times a second)."""
+    for number in range(attempts):
+        try:
+            os.unlink(path)
+            return
+        except PermissionError:
+            if not platforms.IS_WINDOWS or number == attempts - 1:
+                raise
+            time.sleep(0.05)
 
 
 def python(*code_lines):

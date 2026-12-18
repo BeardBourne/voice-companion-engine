@@ -7,6 +7,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import support  # noqa: E402
 from priorities_support import CUT, PriorityCase  # noqa: E402
 from playback_support import wait_for, wait_until  # noqa: E402
 
@@ -263,7 +264,7 @@ class HoldTest(PriorityCase):
             with open(self.mic_file, "w", encoding="utf-8") as handle:
                 handle.write("input running\n")
         else:
-            os.unlink(self.mic_file)
+            support.unlink(self.mic_file)
 
     def held(self):
         return self.request({"cmd": "status"})["held"]

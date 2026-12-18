@@ -64,6 +64,23 @@ jobs:
           VC_MEDIA: "0"
         run: |
           .\bin\vc.cmd setup piper
+      - name: What sound devices the runner has
+        shell: pwsh
+        env:
+          VC_HOME: ${{ runner.temp }}/vc piper home
+          VC_MEDIA: "0"
+        run: |
+          @'
+          import os, subprocess, sys
+          sys.path.insert(0, os.getcwd())
+          from voice_companion import engines
+          from voice_companion.engines import sound
+          listed = subprocess.run([engines.python("piper"), "-c",
+                                   "import sounddevice, json; print(json.dumps([str(d['name']) for d in sounddevice.query_devices()]))"],
+                                  capture_output=True, text=True)
+          print("sounddevice devices:", listed.stdout.strip() or listed.stderr.strip()[-300:])
+          print("sound.check() without the null sink:", sound.check())
+          '@ | python -
       - name: Speak a sentence and read from the server how much sound it made
         shell: pwsh
         env:
