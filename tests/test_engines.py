@@ -321,6 +321,31 @@ class ServerTest(EngineCase):
         self.assertEqual(code, 2)
         self.assertIn("vc setup kokoro", errors)
 
+    def test_a_silent_connection_does_not_hold_the_server(self):
+        out = self.py('''
+import json, os, time
+from voice_companion import engines, platforms
+assert engines.start_server("fake")
+sock, token = platforms.connect(engines.socket_path("fake"), timeout=2.0)
+try:
+    time.sleep(0.05)
+    began = time.monotonic()
+    answer = engines.request("fake", {"cmd": "status"}, timeout=3.0)
+    elapsed = time.monotonic() - began
+    silent_began = time.monotonic()
+    sock.settimeout(2.0)
+    while sock.recv(4096):
+        pass
+    released = time.monotonic() - silent_began
+finally:
+    sock.close()
+print(json.dumps({"ok": answer.get("ok"), "elapsed": elapsed, "released": released}))
+''')
+        answer = json.loads(out)
+        self.assertTrue(answer["ok"], answer)
+        self.assertLess(answer["elapsed"], 0.3)
+        self.assertLess(answer["released"], 0.5)
+
     def test_warm_starts_the_server_and_loads_the_model_without_waiting(self):
         began = time.time()
         self.assertEqual(self.py("print(engines.warm('fake:en'))"), "True")

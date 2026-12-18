@@ -72,3 +72,59 @@ jobs:
           "TMPDIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Unit tests
         run: python scripts/dev/run_tests.py --jobs 4
+      - name: Windows's own voices speak
+        shell: pwsh
+        env:
+          VC_HOME: ${{ runner.temp }}/vc voices home
+          VC_MEDIA: "0"
+        run: |
+          @'
+          import os, subprocess, sys, wave
+          sys.path.insert(0, os.getcwd())
+          from voice_companion import windows_voices
+          rows, default = windows_voices.list_voices()
+          for row in rows:
+              print("voice: %s (%s)" % (row["name"], row["language"]))
+          print("default: %s" % default)
+          listed = subprocess.run([sys.executable, "voice_companion/cli.py", "voice"], capture_output=True,
+                                  encoding="utf-8", errors="replace")
+          assert listed.returncode == 0, listed.stdout + listed.stderr
+          assert default and default in listed.stdout, listed.stdout
+          print("vc voice:")
+          for line in listed.stdout.strip().splitlines():
+              print("  " + line)
+          by_language = {}
+          for row in rows:
+              by_language.setdefault(row["language"].split("-")[0], []).append(row["name"])
+          os.makedirs(os.environ["VC_HOME"], exist_ok=True)
+          sentences = {
+              "en": "The Windows voice speaks on the runner.",
+              "ja": "Windows \u306e\u58f0\u304c\u8aad\u307f\u4e0a\u3052\u307e\u3059\u3002",
+              "zh": "Windows \u7684\u58f0\u97f3\u5728\u6717\u8bfb\u3002",
+              "ko": "Windows\uc758 \ubaa9\uc18c\ub9ac\uac00 \uc77d\uc2b5\ub2c8\ub2e4.",
+              "es": "La voz de Windows habla en el runner.",
+              "fr": "La voix de Windows parle sur le runner.",
+              "de": "Die Windows-Stimme spricht auf dem Runner.",
+              "it": "La voce di Windows parla sul runner.",
+              "pt": "A voz do Windows fala no runner.",
+          }
+          for language in sorted(by_language):
+              voice = by_language[language][0]
+              filtered = subprocess.run([sys.executable, "voice_companion/cli.py", "voice", language],
+                                        capture_output=True, encoding="utf-8", errors="replace")
+              assert filtered.returncode == 0, filtered.stdout + filtered.stderr
+              for name in by_language[language]:
+                  assert name in filtered.stdout, (language, name, filtered.stdout)
+              sentence = sentences.get(language, "This Windows voice speaks.")
+              path = os.path.join(os.environ["VC_HOME"], "sentence-%s.wav" % language)
+              windows_voices.synthesize(voice, sentence, path, rate=204)
+              with wave.open(path, "rb") as wav:
+                  seconds = wav.getnframes() / float(wav.getframerate())
+                  rate = wav.getframerate()
+                  channels = wav.getnchannels()
+              assert seconds > 0.3, (language, voice, seconds)
+              print("wrote %s with %s: %.2f s, %d Hz, %d channel(s), %d bytes"
+                    % (language, voice, seconds, rate, channels, os.path.getsize(path)))
+          print("Windows voices on the runner: %d voices, %d language(s) written to WAV"
+                % (len(rows), len(by_language)))
+          '@ | python -

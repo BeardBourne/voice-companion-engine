@@ -401,23 +401,50 @@ def datagram_send(sock, path, message):
 
 # The most one request may be. A whole article in one request is far below it.
 MAX_REQUEST_BYTES = 64 * 1024 * 1024
+# A connection that has sent nothing waits at most this long for its first bytes, on every endpoint.
+# A listener that serves connections one at a time (a controller) and one that serves each apart
+# (an engine's server) are then held only for a moment by a silent connection — on Windows any
+# program on the machine can open one to the loopback port.
+FIRST_REQUEST_SECONDS = 0.1
 
 
-def read_request(conn):
+def read_request(conn, first_timeout=None):
     """One request from a connection: its bytes up to the first newline, or up to where the sender stopped.
 
     Never more than MAX_REQUEST_BYTES. On Windows any program on the machine can connect to the
     loopback port before it has shown the token, and it must not be able to fill the memory of the
-    program that listens.
+    program that listens. With `first_timeout`, the first bytes must arrive within that many seconds
+    or socket.timeout is raised; once they have, the connection's own timeout applies to the rest.
     """
     data = b""
-    while not data.endswith(b"\n"):
-        chunk = conn.recv(65536)
-        if not chunk:
-            break
-        data += chunk
-        if len(data) > MAX_REQUEST_BYTES:
-            raise ValueError("request too large")
+    waiting_first = first_timeout is not None and hasattr(conn, "settimeout")
+    previous = None
+    if waiting_first:
+        try:
+            previous = conn.gettimeout()
+            conn.settimeout(first_timeout)
+        except OSError:
+            waiting_first = False
+    try:
+        while not data.endswith(b"\n"):
+            chunk = conn.recv(65536)
+            if not chunk:
+                break
+            data += chunk
+            if waiting_first:
+                try:
+                    conn.settimeout(previous)
+                except OSError:
+                    pass
+                waiting_first = False
+            if len(data) > MAX_REQUEST_BYTES:
+                raise ValueError("request too large")
+    finally:
+        if waiting_first:
+            try:
+                conn.settimeout(previous)
+            except OSError:
+                pass
     return data
 
 

@@ -379,5 +379,46 @@ class SayTest(unittest.TestCase):
         self.assertEqual(self.read_aloud(slow, available=False)[0], (False, "Could not start playback: timed out"))
 
 
+class ShimSayTest(cli_support.CliCase):
+    """`vc say` through the shared Windows shim: the text reaches the voice whole, and no command runs."""
+
+    @unittest.skipUnless(sys.platform == "win32", "the shared command is a batch file over cmd on Windows")
+    def test_say_through_the_shim_keeps_hostile_text_whole_and_runs_no_command(self):
+        self.use_stub_voice()
+        setup = subprocess.run(
+            [sys.executable, "-c",
+             "import sys; sys.path.insert(0, %r)\n"
+             "from voice_companion import state\n"
+             "state.record_plugin_root(%r)\n"
+             "state.ensure_cli_shim()" % (ROOT, ROOT)],
+            env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=30)
+        self.assertEqual(setup.returncode, 0, setup.stderr)
+        shim = os.path.join(self.home, "bin", "vc.cmd")
+        self.assertTrue(os.path.isfile(shim), shim)
+        text = 'Say "hello" & echo PWNED>pwned.txt | findstr PWNED % 50% ^ bang! 日本語'
+        work = os.path.join(self.dir, "work")
+        os.makedirs(work)
+        done = subprocess.run([shim, "say", "--now", text], env=self.env, cwd=work, capture_output=True,
+                              encoding="utf-8", text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("Reading", done.stdout)
+        self.wait_quiet()
+        self.assertNotIn("PWNED", done.stdout, "a command in the text ran")
+        self.assertFalse(os.path.exists(os.path.join(work, "pwned.txt")), "a command in the text ran")
+        log_path = os.path.join(self.dir, "say.log")
+        with open(log_path, encoding="utf-8") as handle:
+            through_shim = self.calls(handle.read())
+        self.assertTrue(through_shim)
+        # The same text sent straight to the command line, with no cmd hop, reaches the voice the same way.
+        support.stop_controllers(self.dir)
+        os.remove(log_path)
+        direct = self.vc("say", "--now", text)
+        self.assertEqual(direct.returncode, 0, direct.stdout + direct.stderr)
+        self.wait_quiet()
+        with open(log_path, encoding="utf-8") as handle:
+            through_cli = self.calls(handle.read())
+        self.assertEqual(through_shim, through_cli)
+
+
 if __name__ == "__main__":
     unittest.main()
