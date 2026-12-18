@@ -6,7 +6,9 @@ otherwise through the desktop's player, `paplay` (PulseAudio) or `pw-play` (Pipe
 `check` tries the same two ways. Setup asks it before it downloads anything, `vc doctor`
 asks it, and a reading that cannot start says why in these words. A Mac always has an
 output. On Windows PortAudio comes inside the sounddevice package an engine's own
-environment carries, and the check asks that environment (see _windows_sound).
+environment carries, and the check asks that environment (see _windows_sound). With no
+engine installed there is no such environment yet, and the check is no blocker: the
+engine's first test after it is installed proves the output.
 
 This module needs nothing but the standard library, and runs before any engine is installed.
 """
@@ -111,12 +113,16 @@ def _windows_sound():
 
     PortAudio is not a system library here: it travels inside the sounddevice wheel that an
     engine's own environment has. eSpeak NG runs on this Python, so that one is asked last.
+    Before any engine is installed there is nothing to ask; setup is not stopped, since the
+    engine's own first test, after the download, proves the output.
     """
     from voice_companion import engines
     pythons = []
+    have_engine = False
     for name in engines.AUTO_ENGINES + ("espeak",):
         if name == "fake" or not engines.installed(name):
             continue
+        have_engine = True
         path = engines.python(name)
         if path not in pythons:
             pythons.append(path)
@@ -135,6 +141,10 @@ def _windows_sound():
     if not missing:
         return (False, "No sound output was found on this machine: PortAudio has no sound output.",
                 "Connect a speaker or headphones, or choose another output device, then run this again.")
+    if not have_engine:
+        # sounddevice arrives with an engine, so no engine means no environment whose output can be asked.
+        # Setup goes on; the engine's first test after the download proves the output, as it always has.
+        return True, "", ""
     return (False, "No sound output can be checked yet: sounddevice is not installed in any engine's environment.",
             "Install an engine first, then run this again.")
 
