@@ -111,8 +111,10 @@ before running it to install under another folder.
   silence before it downloads anything, and says what is missing. On Ubuntu or
   Debian, `sudo apt install pulseaudio-utils` gives `paplay`.
 - **Windows**: 64-bit x86 Windows with Windows PowerShell 5.1. Windows's own
-  voices read with no setup; `install.ps1` brings Python 3.12 and `vc setup
-  piper` adds Piper. The global shortcuts on Ctrl+Alt+Shift work; the hardware
+  voices read with no setup; a reading keeps one PowerShell voice process and
+  makes the next sentence while the current one plays (set `VC_SPEECH_STREAM=0`
+  to start one process a sentence). `install.ps1` brings Python 3.12 and
+  `vc setup piper` adds Piper. The global shortcuts on Ctrl+Alt+Shift work; the hardware
   media keys stay with Windows's own media controls. While a program uses the
   microphone, speech stops and returns about a second after it is free, read
   from Windows's microphone privacy records. The Quick Action is not on Windows yet.
