@@ -66,12 +66,12 @@ class HomeCase(unittest.TestCase):
     def now(self):
         done = subprocess.run(support.python("import json", "from voice_companion import sounding",
                                              "print(json.dumps(sounding.now()))"),
-                              env=self.env, capture_output=True, text=True, timeout=60)
+                              env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 
     def vc(self, *words):
-        return subprocess.run([sys.executable, CLI, *words], env=self.env, capture_output=True, text=True, timeout=60)
+        return subprocess.run([sys.executable, CLI, *words], env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=60)
 
 
 class SentenceTest(HomeCase):
@@ -231,7 +231,7 @@ class KeySessionTest(HomeCase):
 
     def key_session(self):
         done = subprocess.run(support.python("from voice_companion import sounding", "print(sounding.key_session())"),
-                              env=self.env, capture_output=True, text=True, timeout=60)
+                              env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         return None if done.stdout.strip() == "None" else done.stdout.strip()
 
@@ -361,8 +361,18 @@ class LiveTest(VoicesCase):
             for name in names:
                 if not os.path.isfile(os.path.join(folder, name)):
                     continue  # a socket
-                with open(os.path.join(folder, name), "rb") as handle:
-                    written = handle.read().decode("utf-8", "replace")
+                try:
+                    with open(os.path.join(folder, name), "rb") as handle:
+                        try:
+                            written = handle.read()
+                        except PermissionError:
+                            # Windows: the byte a holder locks (voice.lock's first) cannot be read by another
+                            # handle; no text of a reading is ever in it, and the rest is read from byte 1 on.
+                            handle.seek(1)
+                            written = handle.read()
+                except OSError:
+                    continue  # a file that went meanwhile
+                written = written.decode("utf-8", "replace")
                 looked += 1
                 for text in ("nobody may write", "Nor this", "nor that"):
                     self.assertNotIn(text, written, os.path.join(folder, name))

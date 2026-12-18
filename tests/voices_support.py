@@ -193,13 +193,13 @@ class VoicesCase(unittest.TestCase):
 
     def python(self, *lines):
         """Run a few lines of Python against this checkout, in the shared home."""
-        done = subprocess.run(support.python(*lines), env=self.env, capture_output=True, text=True, timeout=60)
+        done = subprocess.run(support.python(*lines), env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         return done
 
     def vc(self, *words):
         """Run the `vc` command in the shared home."""
-        return subprocess.run([sys.executable, CLI, *words], env=self.env, capture_output=True, text=True, timeout=60)
+        return subprocess.run([sys.executable, CLI, *words], env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=60)
 
 
 class BridgeVoiceCase(BridgeCase):

@@ -212,7 +212,7 @@ class EngineCase(unittest.TestCase):
                          "VC_ENGINE_RETIRE_QUIET": "0.6"})
 
     def tearDown(self):
-        self.py("engines.stop_all('shutdown')")
+        self.py("engines.stop_all('shutdown', wait=5)")
         support.stop_controllers(self.dir)
         self.tmp.cleanup()
 
@@ -771,7 +771,7 @@ class RemoveLinkTest(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def folder(self, name, files):
-        path = os.path.join(self.root, name)
+        path = os.path.join(self.root, *name.split("/"))  # a path of this system, not a typed one
         os.makedirs(path, exist_ok=True)
         for relative, content in files.items():
             os.makedirs(os.path.dirname(os.path.join(path, relative)), exist_ok=True)
@@ -958,7 +958,7 @@ class StopOneServerTest(unittest.TestCase):
         return done.stdout.strip()
 
     def test_it_stops_the_server_that_runs_and_says_none_ran_after(self):
-        self.addCleanup(self.py, "engines.stop_all('shutdown')")
+        self.addCleanup(self.py, "engines.stop_all('shutdown', wait=5)")
         self.assertEqual(self.py("print(engines.start_server('fake'))"), "True")
         self.assertEqual(self.py("print(engines.stop('fake'), engines.running('fake'))"), "True False")
         self.assertEqual(self.py("print(engines.stop('fake'))"), "None")
@@ -966,11 +966,15 @@ class StopOneServerTest(unittest.TestCase):
 
 class LongPathTest(unittest.TestCase):
     def test_a_long_home_folder_still_gets_a_socket_path(self):
-        from voice_companion import state
+        from voice_companion import platforms, state
         short = os.path.join("/Users/someone/.voice-companion/control", "s" * 36 + ".sock")
         self.assertEqual(state.socket_file(short), short)
         long_path = os.path.join("/Users", "x" * 90, ".voice-companion/control", "s" * 36 + ".sock")
         moved = state.socket_file(long_path)
+        if platforms.IS_WINDOWS:
+            # Windows has no 104-character limit on a socket's path: the endpoint is a file that names a port.
+            self.assertEqual(moved, long_path)
+            return
         self.assertNotEqual(moved, long_path)
         self.assertLessEqual(len(moved.encode("utf-8")), state.MAX_SOCKET_PATH)
         self.assertEqual(moved, state.socket_file(long_path))  # stable for the same place
@@ -1050,6 +1054,33 @@ class PlatformSupportTest(unittest.TestCase):
         with mock.patch.object(install.sys, "platform", "darwin"), \
                 mock.patch.object(install.platform, "machine", return_value="arm64"):
             self.assertIn("aarch64-apple-darwin", install._runtime()["file"])
+        with mock.patch.object(install.sys, "platform", "win32"), \
+                mock.patch.object(install.platform, "machine", return_value="AMD64"):
+            self.assertIn("x86_64-pc-windows-msvc", install._runtime()["file"])
+
+    def test_the_unpacked_runtime_python_is_the_platforms(self):
+        with mock.patch.object(install.sys, "platform", "win32"):
+            self.assertEqual(install._runtime_python("h"), os.path.join("h", "python", "python.exe"))
+        with mock.patch.object(install.sys, "platform", "linux"):
+            self.assertEqual(install._runtime_python("h"), os.path.join("h", "python", "bin", "python3"))
+
+    def test_piper_accepts_64_bit_windows_and_its_packages_are_the_windows_list(self):
+        with mock.patch.object(install.sys, "platform", "win32"), \
+                mock.patch.object(install.platform, "machine", return_value="AMD64"):
+            install.piper_supported()
+            self.assertEqual(install._piper_requirements(), install.PIPER_REQUIREMENTS_WINDOWS)
+        with mock.patch.object(install.sys, "platform", "win32"), \
+                mock.patch.object(install.platform, "machine", return_value="ARM64"):
+            with self.assertRaises(install.SetupError) as raised:
+                install.piper_supported()
+        self.assertIn("64-bit x86 Windows", str(raised.exception))
+
+    def test_kokoro_still_refuses_windows(self):
+        with mock.patch.object(install.sys, "platform", "win32"), \
+                mock.patch.object(install.platform, "machine", return_value="AMD64"):
+            with self.assertRaises(install.SetupError) as raised:
+                install.kokoro_supported()
+        self.assertIn("not set up on Windows yet", str(raised.exception))
 
     def test_piper_accepts_linux_and_apple_silicon(self):
         with mock.patch.object(install.sys, "platform", "linux"), \

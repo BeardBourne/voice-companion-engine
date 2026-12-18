@@ -69,7 +69,7 @@ while True:
 def installed_english_voice():
     """A voice name `say` knows on this machine, whatever macOS calls it."""
     try:
-        listing = subprocess.run(["/usr/bin/say", "-v", "?"], capture_output=True, text=True, timeout=20).stdout
+        listing = subprocess.run(["/usr/bin/say", "-v", "?"], capture_output=True, encoding="utf-8", text=True, timeout=20).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     names = [line.split(" en_US ")[0].strip() for line in listing.splitlines() if " en_US " in line]
@@ -107,7 +107,7 @@ class CliCase(unittest.TestCase):
         self.tmp.cleanup()
 
     def vc(self, *args):
-        return subprocess.run([sys.executable, CLI, *args], capture_output=True, text=True,
+        return subprocess.run([sys.executable, CLI, *args], capture_output=True, encoding="utf-8", text=True,
                               env=self.env, timeout=20)
 
     def config(self):
@@ -138,14 +138,14 @@ class CliCase(unittest.TestCase):
         code = ("import sys, json; sys.path.insert(0, %r)\n"
                 "from voice_companion import client\n"
                 "print(json.dumps(client.command(%r, 'history').get('history', [])))" % (ROOT, session))
-        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.env, timeout=10)
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8", text=True, env=self.env, timeout=10)
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 
     def seed(self, code):
         prelude = "import sys, time; sys.path.insert(0, %r)\nfrom voice_companion import ownership\n" % ROOT
         result = subprocess.run([sys.executable, "-c", prelude + code], capture_output=True,
-                                text=True, env=self.env, timeout=10)
+                                encoding="utf-8", text=True, env=self.env, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def slow_playback(self, switches, late=4.0):
@@ -163,7 +163,7 @@ class CliCase(unittest.TestCase):
         """`vc ARGS` as a front end that someone waits for runs it: no wait for the controller longer than `patience`."""
         code = ("import sys; sys.path.insert(0, %r)\nfrom voice_companion import cli, client\n"
                 "client.PATIENCE = %r\nsys.exit(cli.main(sys.argv[1:]))" % (ROOT, patience))
-        return subprocess.run([sys.executable, "-c", code, *args], capture_output=True, text=True, env=self.env,
+        return subprocess.run([sys.executable, "-c", code, *args], capture_output=True, encoding="utf-8", text=True, env=self.env,
                               timeout=20)
 
     @staticmethod
@@ -179,7 +179,7 @@ class CliCase(unittest.TestCase):
                 "from voice_companion import cli\n"
                 "cli.TYPED = '/vc'\n"
                 "print(cli.run(sys.argv[1:])[1], end='')\n" % ROOT)
-        done = subprocess.run([sys.executable, "-c", code, *args], capture_output=True, text=True, env=self.env,
+        done = subprocess.run([sys.executable, "-c", code, *args], capture_output=True, encoding="utf-8", text=True, env=self.env,
                               timeout=20)
         self.assertEqual(done.stderr, "")
         return done.stdout

@@ -105,7 +105,7 @@ class OtherCopyCase(unittest.TestCase):
         for proc in self.others:
             proc.kill()
             proc.wait(timeout=5)
-        subprocess.run(support.python("from voice_companion import client, engines\nclient.shutdown_all()\nengines.stop_all('shutdown')"),
+        subprocess.run(support.python("from voice_companion import client, engines\nclient.shutdown_all()\nengines.stop_all('shutdown', wait=5)"),
                        env=self.env, capture_output=True, timeout=30)
         support.stop_controllers(self.dir)
         self.tmp.cleanup()

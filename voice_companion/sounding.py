@@ -146,13 +146,38 @@ class OneVoice:
         except OSError:  # the lock cannot be used
             return False
         try:
-            if not _record():
+            if not self._held_record():
                 return False
             self._write(None)
             state.log("VOICE record of a holder that is gone taken out")
             return True
         finally:
             platforms.unlock(handle)
+
+    def _held_record(self):
+        """The record in the lock file while this object holds its lock.
+
+        On Windows the lock on byte 0 keeps every other handle, this process's own others included, from reading
+        that byte; the record of a file written by hand starts there (see _record). So it is read through the
+        handle that holds the lock.
+        """
+        if not platforms.IS_WINDOWS or self.handle is None:
+            return _record()
+        try:
+            number = self.handle.fileno()
+            record = None
+            for start in (1, 0):
+                os.lseek(number, start, os.SEEK_SET)
+                data = os.read(number, 1 << 20)
+                try:
+                    record = json.loads(data.decode("utf-8")) if data else None
+                except ValueError:
+                    record = None
+                if isinstance(record, dict):
+                    return record
+            return {}
+        except OSError:
+            return {}
 
     def free(self):
         """Let the voice go. The record goes first, so that nobody reads a name that no longer has it."""

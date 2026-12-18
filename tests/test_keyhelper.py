@@ -411,7 +411,6 @@ class LinuxKeysFollowTest(unittest.TestCase):
         self.assertIsNone(state.keys_pin())
 
 
-@unittest.skipIf(sys.platform == "win32", "a reader front end's key listener is not on Windows yet")
 class PlayWithoutControllerTest(unittest.TestCase):
     """The first press of Play after a login: no controller runs, and the key helper hands the press to the front end.
 
@@ -471,9 +470,16 @@ class PlayWithoutControllerTest(unittest.TestCase):
                 self.assertEqual(front.take(), [("play", self.SESSION)])
 
     def test_a_socket_that_nobody_listens_on_is_no_controller_either(self):
-        stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        stale.bind(os.path.join(self.control, self.SESSION + ".sock"))
-        stale.close()  # what a controller that was killed leaves behind: the file, and nobody
+        from voice_companion import platforms
+        stale_path = os.path.join(self.control, self.SESSION + ".sock")
+        if platforms.IS_WINDOWS:
+            stale = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            platforms.bind_endpoint(stale, stale_path)  # an endpoint file that names a port nobody listens on
+            stale.close()
+        else:
+            stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            stale.bind(stale_path)
+            stale.close()  # what a controller that was killed leaves behind: the file, and nobody
         front = self.front_end()
         for platform in ("mac", "linux"):
             self.helper(platform).play()

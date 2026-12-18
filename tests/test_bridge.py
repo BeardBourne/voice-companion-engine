@@ -43,6 +43,7 @@ class ReadingTest(BridgeCase):
         self.assertEqual(front.finish(), 0)
         self.assertEqual(front.errors, [])
 
+    @unittest.skipIf(sys.platform == "win32", "the launcher bin/vc is a POSIX shell script (Windows runs bin/vc.cmd)")
     def test_the_vc_launcher_runs_it_with_the_same_pipes(self):
         # What an app starts: the `vc` script, which hands over to the right Python and then is the bridge.
         proc = subprocess.Popen([os.path.join(ROOT, "bin", "vc"), "bridge"], stdin=subprocess.PIPE,

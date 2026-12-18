@@ -121,7 +121,7 @@ class UnlockTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             home = os.path.join(tmp, "home")
             env = dict(os.environ, VC_HOME=home, VC_MEDIA="0")
-            done = subprocess.run([sys.executable, CLI, "mcp"], text=True, capture_output=True, env=env, timeout=30,
+            done = subprocess.run([sys.executable, CLI, "mcp"], encoding="utf-8", text=True, capture_output=True, env=env, timeout=30,
                                   input=json.dumps(request(1, "tools/call", name="unlock",
                                                            arguments={"answer": "go"})) + "\n")
             self.assertEqual(done.returncode, 0, done.stderr)
@@ -143,7 +143,7 @@ class ServerTest(unittest.TestCase):
 
     def talk(self, *messages):
         lines = "".join((message if isinstance(message, str) else json.dumps(message)) + "\n" for message in messages)
-        done = subprocess.run([sys.executable, CLI, "mcp"], input=lines, text=True, capture_output=True,
+        done = subprocess.run([sys.executable, CLI, "mcp"], input=lines, encoding="utf-8", text=True, capture_output=True,
                               env=self.env, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
         return [json.loads(row) for row in done.stdout.splitlines()]

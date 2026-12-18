@@ -47,7 +47,7 @@ class Linux(unittest.TestCase):
 
     def child(self, code, **extra):
         env = dict(self.env, **extra)
-        done = subprocess.run([sys.executable, "-c", PRELUDE + code], env=env, capture_output=True, text=True,
+        done = subprocess.run([sys.executable, "-c", PRELUDE + code], env=env, capture_output=True, encoding="utf-8", text=True,
                               timeout=90)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done.stdout
@@ -213,6 +213,7 @@ def download(*args, **keywords):
 install.sound.check = no_sound
 install.fetch = download
 install.piper_supported = install.kokoro_supported = lambda: None
+install.platform.machine = lambda: "x86_64"  # as the Linux machine the test pretends to be (on Windows machine() reads sys.platform)
 os.environ["VC_ESPEAK"] = sys.executable
 messages = {}
 for name in ("piper", "kokoro", "espeak"):
@@ -474,7 +475,7 @@ class PathTest(Linux):
                 os.symlink(os.path.join(ROOT, "bin", "vc"), link)
             env["PATH"] = folder + os.pathsep + env["PATH"]
         return subprocess.run(["sh", os.path.join(ROOT, "bin", "vc"), *words], env=env, capture_output=True,
-                              text=True, timeout=60)
+                              encoding="utf-8", text=True, timeout=60)
 
     @unittest.skipIf(sys.platform == "win32", "the launcher bin/vc is a POSIX shell script")
     def test_messages_name_the_launcher_in_full_when_vc_is_on_no_path(self):
@@ -496,7 +497,7 @@ class PathTest(Linux):
 
     def test_a_program_that_was_not_started_by_the_launcher_has_no_terminal_to_write_for(self):
         done = subprocess.run([sys.executable, os.path.join(ROOT, "voice_companion", "cli.py"), "nonsense"],
-                              env=dict(self.env, PATH="/usr/bin:/bin"), capture_output=True, text=True, timeout=60)
+                              env=dict(self.env, PATH="/usr/bin:/bin"), capture_output=True, encoding="utf-8", text=True, timeout=60)
         self.assertEqual(done.stdout.strip(), "`nonsense` is not a command. Type `vc help` for the commands.")
 
 

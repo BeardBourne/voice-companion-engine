@@ -380,15 +380,22 @@ class LockTest(unittest.TestCase):
         two.free()  # letting go twice is no matter
 
     def test_the_file_says_who_has_the_voice_and_nothing_of_what_is_read(self):
+        from voice_companion import platforms
         one = self.voice("a session/with a name")
         one.take()
-        with open(self.path, encoding="utf-8") as handle:
-            record = json.load(handle)
+        if platforms.IS_WINDOWS:
+            record = sounding._record()  # byte 0 is locked: the record is read from byte 1 on (see sounding._record)
+        else:
+            with open(self.path, encoding="utf-8") as handle:
+                record = json.load(handle)
         self.assertEqual(sorted(record), ["asked", "pid", "session", "since"])
         self.assertEqual((record["session"], record["pid"]), ("a_session_with_a_name", os.getpid()))
-        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+        if not platforms.IS_WINDOWS:  # Windows has no mode bits: the state folder is private to the user
+            self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
         one.free()
-        self.assertEqual(os.path.getsize(self.path), 0)
+        self.assertEqual(sounding._record(), {})
+        if not platforms.IS_WINDOWS:
+            self.assertEqual(os.path.getsize(self.path), 0)
 
     def test_a_controller_that_died_left_its_name_and_the_voice_is_free(self):
         gone = subprocess.Popen([sys.executable, "-c", "pass"])
@@ -466,6 +473,7 @@ class LockTest(unittest.TestCase):
                 child.wait(timeout=10)
             child.stdout.close()
 
+    @unittest.skipIf(sys.platform == "win32", "Windows will not remove a lock file that a process holds open")
     def test_a_lock_file_that_was_removed_is_opened_again(self):
         one, two = self.voice("one"), self.voice("two")
         self.assertTrue(one.take())

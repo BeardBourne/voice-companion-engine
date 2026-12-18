@@ -52,6 +52,11 @@ RUNTIME = {
         "sha256": "b6a41defec4975d94b4ff1950236e7383e5c02ba40ea48c9ec33c66087a35aab",
         "size": 29440910,
     },
+    "windows": {
+        "file": "cpython-3.12.16+20261110-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+        "sha256": "355ee61b8207b91574491b1c6dc9b0ebb4408fc56bfafe498f3ef439314b52dc",
+        "size": 22365213,
+    },
 }
 KOKORO_FILES = os.path.join(PACKAGE_DIR, "kokoro-files.json")
 KOKORO_REQUIREMENTS = os.path.join(PACKAGE_DIR, "kokoro-requirements.txt")
@@ -60,6 +65,7 @@ KOKORO_MIN_GLIBC = (2, 28)  # the oldest glibc the prebuilt Linux wheels support
 PIPER_FILES = os.path.join(PACKAGE_DIR, "piper-files.json")
 PIPER_REQUIREMENTS = os.path.join(PACKAGE_DIR, "piper-requirements.txt")
 PIPER_REQUIREMENTS_LINUX = os.path.join(PACKAGE_DIR, "piper-requirements-linux.txt")
+PIPER_REQUIREMENTS_WINDOWS = os.path.join(PACKAGE_DIR, "piper-requirements-windows.txt")
 PIPER_DISK_BYTES = 580 * 1000 * 1000
 PIPER_PACKAGES_BYTES = 90 * 1000 * 1000
 KOKORO_MIN_MACOS = 14  # the oldest macOS the prebuilt onnxruntime supports
@@ -214,8 +220,13 @@ def _inside(path):
     """A path from an archive, tidied; None when it would leave the folder."""
     if not path or os.path.isabs(path):
         return None
+    # Windows: a name with a drive or a root ("C:name", "\\name", "/name") leaves the folder, and
+    # os.path.isabs does not say so for "/name" on every Python there. Found by the Windows suite.
+    drive, rest = os.path.splitdrive(path)
+    if drive or rest[:1] in ("/", "\\"):
+        return None
     tidy = os.path.normpath(path)
-    if tidy == os.pardir or tidy.startswith(os.pardir + os.sep):
+    if tidy == os.pardir or tidy.startswith(os.pardir + os.sep) or os.path.isabs(tidy):
         return None
     return tidy
 
@@ -276,6 +287,10 @@ def _runtime():
     machine = platform.machine().lower()
     if sys.platform == "darwin":
         key = "arm64"
+    elif sys.platform == "win32":
+        if machine not in ("amd64", "x86_64"):
+            raise SetupError("The engines have no Python runtime for %s on Windows so far." % platform.machine())
+        key = "windows"
     elif machine in ("x86_64", "amd64"):
         key = "x86_64"
     elif machine in ("aarch64", "arm64"):
@@ -283,6 +298,13 @@ def _runtime():
     else:
         raise SetupError("The Kokoro engine has no Python runtime for %s so far." % platform.machine())
     return RUNTIME[key]
+
+
+def _runtime_python(home):
+    """The interpreter of the unpacked runtime: python/bin/python3 on macOS and Linux, python/python.exe on Windows."""
+    if sys.platform == "win32":
+        return os.path.join(home, "python", "python.exe")
+    return os.path.join(home, "python", "bin", "python3")
 
 
 def _requirements():
@@ -419,7 +441,7 @@ def install_kokoro(say=print, dry_run=False, voice=None):
                         os.path.join(downloads, runtime["file"]), runtime["sha256"], runtime["size"], say,
                         "Python runtime")
         _extract(archive, home)
-        python = os.path.join(home, "python", "bin", "python3")
+        python = _runtime_python(home)
         if not os.access(python, os.X_OK):
             raise SetupError("The Python runtime did not unpack as expected.")
 
@@ -491,6 +513,10 @@ def _piper_requirements():
     """The package list with the hashes of this platform's wheels."""
     if sys.platform == "darwin":
         return PIPER_REQUIREMENTS
+    if sys.platform == "win32":
+        if not os.path.exists(PIPER_REQUIREMENTS_WINDOWS):
+            raise SetupError("The Windows package list is missing from this copy of Voice Companion.")
+        return PIPER_REQUIREMENTS_WINDOWS
     if not os.path.exists(PIPER_REQUIREMENTS_LINUX):
         raise SetupError("The Linux package list is missing from this copy of Voice Companion.")
     return PIPER_REQUIREMENTS_LINUX
@@ -514,8 +540,9 @@ def piper_plan(voice=None, files=None):
 def piper_supported():
     """Raise SetupError when this machine cannot run the engine."""
     if sys.platform == "win32":
-        raise SetupError("The Piper engine is not set up on Windows yet: its runtime packages are pinned "
-                         "for macOS and Linux only.")
+        if platform.machine().lower() not in ("amd64", "x86_64"):
+            raise SetupError("The Piper engine is packaged for 64-bit x86 Windows so far.")
+        return
     if sys.platform == "linux":
         if platform.machine().lower() not in ("x86_64", "amd64", "aarch64", "arm64"):
             raise SetupError("The Piper engine is packaged for x86_64 and arm64 Linux so far.")
@@ -534,7 +561,7 @@ def piper_supported():
         if major and major < 11:
             raise SetupError("The Piper engine needs macOS 11 or newer.")
         return
-    raise SetupError("The Piper engine is packaged for macOS and Linux so far.")
+    raise SetupError("The Piper engine is packaged for macOS, Linux and Windows so far.")
 
 
 def _keep_voices(kept, home, folder="voices", names=None):
@@ -606,7 +633,7 @@ def install_piper(say=print, dry_run=False, voice=None):
                         os.path.join(downloads, runtime["file"]), runtime["sha256"], runtime["size"], say,
                         "Python runtime")
         _extract(archive, home)
-        python = os.path.join(home, "python", "bin", "python3")
+        python = _runtime_python(home)
         if not os.access(python, os.X_OK):
             raise SetupError("The Python runtime did not unpack as expected.")
 
@@ -724,7 +751,8 @@ def _engine_folder(folder, name=None):
     engine = state.read_json(os.path.join(folder, "installed.json")).get("engine")
     if engine and (name is None or engine == name):
         return True
-    return os.path.lexists(os.path.join(folder, "python", "bin", "python3"))
+    return os.path.lexists(os.path.join(folder, "python", "bin", "python3")) or os.path.lexists(
+        os.path.join(folder, "python", "python.exe"))
 
 
 def _remove_tree(path, follow=None):

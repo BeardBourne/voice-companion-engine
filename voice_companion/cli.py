@@ -1300,7 +1300,7 @@ def test_voice(args):
 
 def _microphone_notes():
     """Lines for `vc doctor` about the microphone: the rule, whether it can be read, who has it now."""
-    if sys.platform == "win32":
+    if sys.platform == "win32" and not os.environ.get("VC_MIC"):
         print("info     pausing for a microphone in use is not on Windows yet")
         return
     from voice_companion import microphone
@@ -1636,7 +1636,8 @@ def setup(args):
     if target:
         return setup_engine(args)
     if sys.platform == "win32":
-        print("Setting up voices is not on Windows yet: Piper, Kokoro and eSpeak NG have no Windows setup here.")
+        print("Siri voices and the media keys are macOS-only; here a speech engine reads the text.")
+        print("Install Piper with `%s`." % as_typed("setup piper"))
         return 0
     if sys.platform != "darwin":
         print("Siri voices and the media keys are macOS-only; here a speech engine reads the text.")

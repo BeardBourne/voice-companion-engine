@@ -293,7 +293,7 @@ class ChimeTest(HeartbeatCase):
                     given.pop(name, None)
             done = subprocess.run([sys.executable, "-c", "from voice_companion import controller; "
                                    "print(controller.SOUND_PLAYER)"], cwd=ROOT, env=given, capture_output=True,
-                                  text=True, timeout=30)
+                                  encoding="utf-8", text=True, timeout=30)
             self.assertEqual(done.returncode, 0, done.stderr)
             return done.stdout.strip()
 

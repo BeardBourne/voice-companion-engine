@@ -279,7 +279,7 @@ class ClientTest(PingCase):
 
     def client(self, code):
         script = "import json, sys\nsys.path.insert(0, %r)\nfrom voice_companion import client\n" % ROOT + code
-        done = subprocess.run([sys.executable, "-c", script], env=self.env, capture_output=True, text=True, timeout=30)
+        done = subprocess.run([sys.executable, "-c", script], env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 
@@ -314,7 +314,7 @@ class CommandTest(PingCase):
 
     def vc(self, *args):
         cli = os.path.join(ROOT, "voice_companion", "cli.py")
-        return subprocess.run([sys.executable, cli, *args], env=self.env, capture_output=True, text=True, timeout=30)
+        return subprocess.run([sys.executable, cli, *args], env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=30)
 
     def own(self, session):
         with open(os.path.join(self.home_dir, "owner.json"), "w", encoding="utf-8") as handle:
@@ -348,7 +348,6 @@ class HoldTest(PingCase):
         self.quiet()
 
 
-@unittest.skipIf(sys.platform == "win32", "a reader front end's key listener is not on Windows yet")
 class ReaderKeyCase(PingCase):
     """Play with nothing to read goes to a reader front end that takes the key (readers.py).
 
@@ -360,8 +359,9 @@ class ReaderKeyCase(PingCase):
         self.folder = os.path.join(self.home_dir, "readers")
         os.makedirs(self.folder, mode=0o700, exist_ok=True)
         self.socket_path = os.path.join(self.folder, "%d.sock" % os.getpid())
-        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-        self.listener.bind(self.socket_path)
+        from voice_companion import platforms
+        self.listener = platforms.datagram_socket()
+        platforms.datagram_bind(self.listener, self.socket_path)  # a Unix datagram socket, or UDP with a token
         self.listener.settimeout(3)
         self.entry = os.path.join(self.folder, "%d.json" % os.getpid())
         self.register(os.getpid(), self.socket_path, ["play"])
@@ -376,7 +376,9 @@ class ReaderKeyCase(PingCase):
 
     def handed(self):
         """The key a controller handed over, as the bridge would read it."""
-        return json.loads(self.listener.recv(4096).decode("utf-8"))
+        message = json.loads(self.listener.recv(4096).decode("utf-8"))
+        message.pop("token", None)  # carried on Windows only (see platforms.datagram_send)
+        return message
 
 
 class ReaderKeyTest(ReaderKeyCase):
@@ -470,9 +472,10 @@ class ReaderKeyTest(ReaderKeyCase):
         self.assertFalse(os.path.exists(gone))
 
     def test_the_newest_reader_is_asked(self):
+        from voice_companion import platforms
         older = os.path.join(self.dir, "older.sock")
-        other = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-        other.bind(older)
+        other = platforms.datagram_socket()
+        platforms.datagram_bind(other, older)
         other.settimeout(0.5)
         try:
             self.register(os.getppid(), older, ["play"], at=time.time() - 60)

@@ -635,7 +635,7 @@ class SetupReaderTest(unittest.TestCase):
             env = dict(os.environ, VC_HOME=os.path.join(folder, "home"), VC_MEDIA="0")
             for option, said in refused:
                 real = subprocess.Popen([sys.executable, CLI, "setup", "reader", option], stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE, text=True, env=env)
+                                        stderr=subprocess.PIPE, encoding="utf-8", text=True, env=env)
                 out, err = real.communicate(timeout=30)
                 self.assertEqual((real.returncode, out.strip(), err), (1, said, ""), option)  # not 2: install.sh is not run
         self.assertEqual(self.calls, [])
@@ -645,7 +645,7 @@ class SetupReaderTest(unittest.TestCase):
         self.assertEqual(words[words.index("setup quick-action") + 1], "setup reader")
         with tempfile.TemporaryDirectory() as folder:  # the real command, whose dry run starts nothing
             real = subprocess.Popen([sys.executable, CLI, "setup", "reader", "--dry-run", "--app-dir", "/Apps",
-                                     "--no-launch"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                     "--no-launch"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", text=True,
                                     env=dict(os.environ, VC_HOME=os.path.join(folder, "home"), VC_MEDIA="0"))
             out, err = real.communicate(timeout=30)
         self.assertEqual(err, "")

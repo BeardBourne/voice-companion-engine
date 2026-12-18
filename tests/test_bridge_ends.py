@@ -5,6 +5,7 @@ input it cannot read.
 import os
 import sys
 import time
+import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -272,6 +273,7 @@ class EndOfInputTest(BridgeCase):
         self.check_it_ended_only_its_own()
         self.assertEqual(front.errors, [])
 
+    @unittest.skipIf(sys.platform == "win32", "a signal that ends a process politely (SIGTERM) is POSIX's")
     def test_a_signal_ends_it_the_same_way(self):
         front = self.reading_with_another_waiting()
         front.proc.terminate()

@@ -48,7 +48,7 @@ class HomeCase(unittest.TestCase):
         self.tmp.cleanup()
 
     def py(self, *code):
-        done = subprocess.run(support.python(*code), env=self.env, capture_output=True, text=True, timeout=60)
+        done = subprocess.run(support.python(*code), env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout.strip()
 
@@ -61,7 +61,7 @@ class HomeCase(unittest.TestCase):
 
     def shim(self, *args):
         return subprocess.run([os.path.join(self.home, "bin", "vc"), *args], env=self.env, capture_output=True,
-                              text=True, timeout=30)
+                              encoding="utf-8", text=True, timeout=30)
 
 
 @unittest.skipIf(sys.platform == "win32", "the shared `vc` command is a POSIX shell shim")
@@ -158,7 +158,7 @@ class SharedSettingsTest(HomeCase):
             json.dump({"rate": 200, "summary": False, "summary_min_chars": 500, "future": [1, 2], "voices": {"ja": "Kyoko"}},
                       handle)
         done = subprocess.run([sys.executable, os.path.join(ROOT, "voice_companion", "cli.py"), "config", "rate", "230"],
-                              env=self.env, capture_output=True, text=True, timeout=30)
+                              env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         config = self.config()
         self.assertEqual(config["rate"], 230)
@@ -188,7 +188,7 @@ class SharedSettingsTest(HomeCase):
         self.assertEqual(out, [1, 204, 204, None, None])  # as for any other speed that is no number
         for words, said in ((("speed",), "1\u00d7 (204 words a minute; normal speed 204)"), (("config", "speed"), "speed=1")):
             done = subprocess.run([sys.executable, os.path.join(ROOT, "voice_companion", "cli.py"), *words],
-                                  env=self.env, capture_output=True, text=True, timeout=30)
+                                  env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=30)
             self.assertEqual((done.returncode, done.stderr, done.stdout.splitlines()[:1]), (0, "", [said]), words)
 
     def test_a_multiple_of_zero_or_less_reads_as_the_normal_speed_like_one_that_is_no_number(self):
@@ -250,11 +250,11 @@ class SharedSettingsTest(HomeCase):
         done = subprocess.run(support.python(
             "from voice_companion import state\n"
             "state.add_settings({'final': ('everything', ('full', 'brief'))})"),
-            env=self.env, capture_output=True, text=True, timeout=60)
+            env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=60)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("The default of final must be one of full, brief", done.stderr)
         done = subprocess.run(support.python("from voice_companion import state\nstate.add_settings({'x': ('a', ())})"),
-                              env=self.env, capture_output=True, text=True, timeout=60)
+                              env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=60)
         self.assertNotEqual(done.returncode, 0)
 
     def test_a_setting_of_phrases_is_a_list_and_reads_as_its_default_when_it_has_none(self):
@@ -297,7 +297,7 @@ class SharedSettingsTest(HomeCase):
 
     def vc_with_words(self, *args):
         return subprocess.run([sys.executable, "-c", self.VC_WITH_WORDS, *args], env=dict(self.env, PYTHONPATH=ROOT),
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, encoding="utf-8", text=True, timeout=60)
 
     def test_vc_config_takes_one_of_the_words_and_refuses_any_other(self):
         done = self.vc_with_words("config", "final")

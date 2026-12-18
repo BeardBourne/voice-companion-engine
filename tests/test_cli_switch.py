@@ -49,7 +49,7 @@ class SwitchTest(cli_support.CliCase):
         slow = self.slow_playback(switches=False, late=30.0)
         with open(os.path.join(self.dir, "slow-on"), "w"):
             pass  # `pause` is as slow as `on`: see SLOW_PLAYBACK
-        done = subprocess.run([sys.executable, CLI, "--session", "vc-say", "pause"], capture_output=True, text=True,
+        done = subprocess.run([sys.executable, CLI, "--session", "vc-say", "pause"], capture_output=True, encoding="utf-8", text=True,
                               env=self.env, timeout=20)
         self.assertEqual((done.returncode, done.stderr), (1, ""))
         self.assertEqual(done.stdout.strip(), "Playback did not answer in time. Try again in a moment.")
@@ -69,7 +69,7 @@ class SwitchTest(cli_support.CliCase):
         # A missing helper has no process id. Signalling id 0 would stop every
         # process in the caller's group, so this runs in a group of its own.
         result = subprocess.run([sys.executable, CLI, "config", "media-keys", "off"], capture_output=True,
-                                text=True, env=self.env, timeout=20, start_new_session=True)
+                                encoding="utf-8", text=True, env=self.env, timeout=20, start_new_session=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "media_keys=off")
 
@@ -157,8 +157,11 @@ class SwitchTest(cli_support.CliCase):
             self.assertIn("Unknown setting", gone.stdout)
             self.assertNotIn(key, self.vc("config").stdout)
         out = self.vc("doctor").stdout
-        self.assertIn("info     speech stops while a microphone is in use\n", out)
-        self.assertIn("no microphone is in use", out)  # a stand-in voice never asks the real microphone
+        if sys.platform == "win32":
+            self.assertIn("info     pausing for a microphone in use is not on Windows yet\n", out)
+        else:
+            self.assertIn("info     speech stops while a microphone is in use\n", out)
+            self.assertIn("no microphone is in use", out)  # a stand-in voice never asks the real microphone
         self.env["VC_MIC"] = os.path.join(self.dir, "mic.txt")
         with open(os.path.join(self.dir, "mic.txt"), "w", encoding="utf-8") as handle:
             handle.write("same device\nprogram 900 com.example.Call\n")
