@@ -1696,36 +1696,53 @@ class Controller:
         self._reap_live()  # it takes the reports of the open stream first, a replay's too
         self._reap_replay()
 
+    def _forget_stream(self):
+        """Forget the open stream without closing its pipe yet (see _stop_proc on Windows)."""
+        self.stream_proc = None
+        self.stream_buffer = b""
+
     def _stop_stream(self):
         """Forget the open stream, which has ended by itself."""
         if self.stream_reader is not None:
             self.stream_reader.close()
             self.stream_reader = None
-        self.stream_proc = None
-        self.stream_buffer = b""
+        self._forget_stream()
 
-    def _stop_proc(self, proc):
-        if proc is not None and proc is self.stream_proc:
-            self._stop_stream()
-        if not proc:
-            return
-        if platforms.IS_WINDOWS:
-            # Windows ends a process at once; there is no polite signal to ask it with.
+    def _end_proc_now(self, proc):
+        """Windows ends a process at once; there is no polite signal to ask it with."""
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
             try:
-                proc.terminate()
+                proc.kill()
             except OSError:
                 pass
             try:
                 proc.wait(timeout=1)
             except subprocess.TimeoutExpired:
-                try:
-                    proc.kill()
-                except OSError:
-                    pass
-                try:
-                    proc.wait(timeout=1)
-                except subprocess.TimeoutExpired:
-                    pass
+                pass
+
+    def _stop_proc(self, proc):
+        if proc is not None and proc is self.stream_proc:
+            if platforms.IS_WINDOWS:
+                # End the process before closing its pipe. On Windows closing a pipe whose read is
+                # still waiting blocks until the writer writes or ends: closing first waited for the
+                # stream's next line, and a paused stream said its next sentence meanwhile.
+                self._forget_stream()
+                self._end_proc_now(proc)
+                if self.stream_reader is not None:
+                    self.stream_reader.close()
+                    self.stream_reader = None
+                return
+            self._stop_stream()
+        if not proc:
+            return
+        if platforms.IS_WINDOWS:
+            self._end_proc_now(proc)
             return
         self._signal(proc, signal.SIGCONT)
         try:

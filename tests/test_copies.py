@@ -71,8 +71,8 @@ class HomeCase(unittest.TestCase):
 
     def shim(self, *args):
         shim = os.path.join(self.home, "bin", "vc.cmd" if sys.platform == "win32" else "vc")
-        command = ["cmd", "/c", shim, *args] if sys.platform == "win32" else [shim, *args]
-        return subprocess.run(command, env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=30)
+        # Windows starts a .cmd file itself; `cmd /c` would misread the quotes of an argument with a space.
+        return subprocess.run([shim, *args], env=self.env, capture_output=True, encoding="utf-8", text=True, timeout=30)
 
 
 class WhichCopyAnswersTest(HomeCase):
