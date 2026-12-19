@@ -22,6 +22,23 @@
   player the user started, whether before or after our reading; the shortcuts do the same
   actions. `vc doctor` says which shortcuts are live and that the media keys remain with
   Windows, where it used to say that the media keys were not on Windows yet.
+### Windows's own voices read without a wait between sentences
+
+- A reading with one of Windows's own voices is said through one helper for the whole reading, as a
+  Siri voice is on the Mac. The helper keeps one PowerShell worker with the voice loaded
+  (`windows_voices.py --stream`, `windows_voices.ps1 -Action serve`) and makes the next sentence while
+  the current one plays. On the PC measured, the silences between three sentences fell from about a
+  second each (the next sentence's PowerShell run, 0.91 to 1.01 s, and the helper's start, 0.12 s) to
+  about 10 ms; the sound was written to WAV files, nothing was played.
+- The stream reports `began` and `spoke` as the Mac's does. The silence before a sentence's first words
+  is not yet sound: an ask to stop in it leaves the sentence neither said nor reported. Pause, stop,
+  Previous and Next end the reading's helper at once; Play starts the sentence it was in again. A cut
+  is asked to stop after the sentence being said. `VC_SPEECH_STREAM=0` brings back one process a
+  sentence.
+- The PowerShell worker is in a job object and ends with its helper, even when the helper is ended at
+  once, so a paused, stopped or replaced reading leaves no voice process behind. The helper's sound
+  folder is removed when it ends; folders left by a helper ended in the middle of a sentence are
+  removed by the next helper once they are ten minutes old, as before.
 
 ### A reader's reading is a session of its own
 
