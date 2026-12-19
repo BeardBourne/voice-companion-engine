@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### The keys on Windows
+
+- Windows has global shortcuts for the voice's keys. Ctrl+Alt+Shift+R is Play/pause and, twice
+  quickly, Stop; Ctrl+Alt+Shift+V turns the whole engine off and on; Ctrl+Alt+Shift+Period is
+  Stop; Ctrl+Alt+Shift+Left and Right are Previous and Next sentence, and twice quickly a
+  paragraph; Ctrl+Alt+Shift+Up and Down are Faster and Slower. The helper sends the controller
+  the same commands as on the Mac, with the moment Previous or Next was pressed, so the
+  controller's own rule tells one press from two. Faster and Slower step the speed as `vc faster`
+  and `vc slower` do and tell a reading that is sounding in the keys' session to take the new rate
+  at once.
+- The helper registers the shortcuts with `RegisterHotKey` through `ctypes`, on the thread that
+  drains its `WM_HOTKEY` messages: nothing is installed or hooked, a key another program holds
+  is logged and asked for again every two seconds, and the key is let go when the helper ends.
+  It is started with the first reading or the `hello` of a reader front end, opens no console
+  window, and stays when its controller ends. `vc media --probe` registers the shortcuts, says
+  which took and lets them go again.
+- The hardware media keys stay with Windows's own media controls. They are never taken from a
+  player the user started, whether before or after our reading; the shortcuts do the same
+  actions. `vc doctor` says which shortcuts are live and that the media keys remain with
+  Windows, where it used to say that the media keys were not on Windows yet.
+
 ### A reader's reading is a session of its own
 
 - A reading that a reader front end starts (`vc say`, the Quick Action, an app through the bridge, web pages

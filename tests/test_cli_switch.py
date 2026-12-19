@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """The vc command line: the switch, the keys typed as commands, the state, doctor, setup and the Quick Action."""
+import contextlib
+import io
 import os
 import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -157,15 +160,27 @@ class SwitchTest(cli_support.CliCase):
             self.assertIn("Unknown setting", gone.stdout)
             self.assertNotIn(key, self.vc("config").stdout)
         out = self.vc("doctor").stdout
-        if sys.platform == "win32":
-            self.assertIn("info     pausing for a microphone in use is not on Windows yet\n", out)
-        else:
-            self.assertIn("info     speech stops while a microphone is in use\n", out)
-            self.assertIn("no microphone is in use", out)  # a stand-in voice never asks the real microphone
+        self.assertIn("info     speech stops while a microphone is in use\n", out)
+        self.assertIn("no microphone is in use", out)  # a stand-in voice never asks the real microphone
         self.env["VC_MIC"] = os.path.join(self.dir, "mic.txt")
         with open(os.path.join(self.dir, "mic.txt"), "w", encoding="utf-8") as handle:
             handle.write("same device\nprogram 900 com.example.Call\n")
         self.assertIn("a microphone is in use now: com.example.Call (process 900)", self.vc("doctor").stdout)
+        with open(os.path.join(self.dir, "mic.txt"), "w", encoding="utf-8") as handle:
+            handle.write("app chrome.exe\n")  # a Windows privacy record names an app, with no process id
+        self.assertIn("a microphone is in use now: chrome.exe", self.vc("doctor").stdout)
+
+    def test_doctor_says_so_when_the_microphone_cannot_be_read(self):
+        from voice_companion import microphone
+        out = io.StringIO()
+        reader = microphone.WindowsReader(source=lambda: None)  # a Windows whose privacy store cannot be read
+        with mock.patch.object(microphone, "default_reader", lambda: reader), \
+                mock.patch.object(vc_cli.client, "live_sessions", lambda: []), \
+                contextlib.redirect_stdout(out):
+            vc_cli._microphone_notes()
+        self.assertEqual(out.getvalue().splitlines(), [
+            "info     speech stops while a microphone is in use",
+            "info     the microphone cannot be read on this machine, so speech is never held"])
 
     @unittest.skipUnless(sys.platform == "darwin", "the PyObjC setup is macOS-only")
     def test_setup_dry_run_shows_the_plan_and_changes_nothing(self):

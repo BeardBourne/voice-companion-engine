@@ -30,6 +30,8 @@ spoken    The fix is in this. It took 350 milliseconds, down from 1.2 seconds.
   keyboard or from the command. Next, with nothing newer, says where things stand.
 - Control-Option-R and Control-Option-V, which reach Voice Companion even when another app
   owns the media keys: the first is Play with its double press to stop, the second the switch.
+  On Windows seven global shortcuts do the same and more, on Ctrl+Alt+Shift: R, V, Period
+  and the four arrows. The media keys stay with Windows's own media controls.
 - Speech that stops while a program records from your microphone.
 - One voice at a time, whatever reads: a reading that comes by itself while another one
   sounds waits for its end or for your pause, and what you start yourself takes the voice.
@@ -110,8 +112,10 @@ before running it to install under another folder.
   Debian, `sudo apt install pulseaudio-utils` gives `paplay`.
 - **Windows**: 64-bit x86 Windows with Windows PowerShell 5.1. Windows's own
   voices read with no setup; `install.ps1` brings Python 3.12 and `vc setup
-  piper` adds Piper. Media keys, the microphone rule and the Quick Action are
-  not on Windows yet.
+  piper` adds Piper. The global shortcuts on Ctrl+Alt+Shift work; the hardware
+  media keys stay with Windows's own media controls. While a program uses the
+  microphone, speech stops and returns about a second after it is free, read
+  from Windows's microphone privacy records. The Quick Action is not on Windows yet.
 - On Linux the media keys go through MPRIS, microphone use holds speech back
   through PulseAudio or PipeWire, and selected text is read with
   `vc say --selection --now` (bind it to a shortcut; needs `wl-clipboard` on
@@ -317,6 +321,34 @@ While a reader app reads a text, no press leaves it: Previous at its first
 sentence says that sentence again, Next at its last does nothing, and two quick
 presses move by its paragraphs, from the first one to the start of the text.
 
+### The keys on Windows
+
+The hardware media keys on Windows (Play/pause, Stop, Previous, Next) belong to Windows's own
+media controls. Voice Companion does not take them, so they keep going to whichever player you
+started, Spotify or a browser tab, also one you started after a reading of ours. Instead the key
+helper registers seven global shortcuts, which reach the voice whatever window is in front:
+
+| Shortcut | What it does |
+|---|---|
+| Ctrl+Alt+Shift+R | Play/pause; twice quickly: Stop |
+| Ctrl+Alt+Shift+Period | Stop |
+| Ctrl+Alt+Shift+Left Arrow | Previous sentence; twice quickly: the paragraph before |
+| Ctrl+Alt+Shift+Right Arrow | Next sentence; twice quickly: the paragraph after |
+| Ctrl+Alt+Shift+Up Arrow | Faster |
+| Ctrl+Alt+Shift+Down Arrow | Slower |
+| Ctrl+Alt+Shift+V | The voice off, and on again |
+
+They follow the same rules as the media keys and Control-Option above: Play does what its name
+says, and a double press stops; the four arrows move by a sentence or, twice quickly, by a
+paragraph. Faster and Slower step the speed as `vc faster` and `vc slower` do, and tell the
+reading that is sounding in the keys' session to take the new speed at once. The
+shortcuts act on the session the keys act on (`vc keys`). Ctrl+Alt+Shift was chosen because
+Windows and common programs hold much of Ctrl+Alt and Ctrl+Shift already; the app's Show Controls
+key is Ctrl+Alt+Shift+C. A key another program already holds is said in the helper's log and
+asked for again every two seconds. `vc media --probe` registers the shortcuts, says which took
+and lets them go again; `vc doctor` says whether the helper runs and that the media keys stay
+with Windows.
+
 Readings are a list: the final replies of a coding agent, and what an agent reads
 through the speak tool. What `vc say`, the Quick Action and a reader app read
 sounds in a session of its own and is one-time: it is in the list while it goes
@@ -436,7 +468,7 @@ such as turning the media keys off.
 | `speed` | 1 | A multiple of the normal speed, 0.5 to 4: `1.5` or `1.5x` is one and a half times. The speed a voice is given is `rate` times `speed`, held to 90 to 400 words a minute |
 | `rate.LANG` | — | A normal speed for one language, for example `rate.es` 140; setting it to `rate`'s own speed removes the line. `speed` applies to it too |
 | `languages` | on | Read each text with a voice of its own language |
-| `media-keys` | on | The media keys control playback |
+| `media-keys` | on | The media keys control playback; on Windows, the global shortcuts |
 | `now-playing-title` | on | macOS Now Playing shows the first sentence being read |
 
 Two rules have no switch. Short spoken labels, such as "Table on screen", are
@@ -463,8 +495,10 @@ names the program; see [docs/architecture.md](docs/architecture.md).
   list of your Mac's voices, kept so that it is not asked at every start, and
   whatever you chose to download. Files there are readable only by you.
 - To stop while you dictate or talk, Voice Companion looks at whether a
-  program is recording. It reads properties of the audio system. It never opens
-  a microphone, needs no permission and records nothing.
+  program is recording. It reads the audio system's own account of microphone
+  use: CoreAudio on macOS, PulseAudio or PipeWire on Linux, and Windows's
+  microphone privacy records on Windows. It never opens a microphone, needs no
+  permission and records nothing.
 - Nothing is downloaded unless you ask: PyObjC from PyPI when you run
   `vc setup`, and an engine when you run `vc setup piper` or `vc setup kokoro`: its
   Python runtime from github.com, its packages from pypi.org (Kokoro's also from
@@ -516,7 +550,9 @@ which copy answers `vc`.
   the last error and `vc doctor` says whether the engine is installed.
 - **The media keys do nothing.** Run `vc setup`. Another app that is playing
   media, such as a browser tab, may hold the keys; macOS gives them to the app
-  that played most recently.
+  that played most recently. On Windows the media keys stay with Windows's own
+  media controls: use the Ctrl+Alt+Shift shortcuts above. `vc media --probe`
+  says whether another program holds one of them.
 - **The Quick Action is missing from the menu.** It can take a minute, or a
   restart of the app, to show up. `vc doctor` says whether it is installed.
 - **It read something badly.** Please open an issue with the text as it was

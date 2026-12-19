@@ -34,7 +34,7 @@ from voice_companion import state  # noqa: E402
 
 # What these tests reach other than by an import, for scripts/dev/run_tests.py --changed: the media helpers,
 # loaded by name.
-REACHES = ["voice_companion/media.py", "voice_companion/media_linux.py"]
+REACHES = ["voice_companion/media.py", "voice_companion/media_linux.py", "voice_companion/media_windows.py"]
 
 REAL_KEY_HELPER = keyhelper.KeyHelper  # HelloTest puts a stand-in in its place
 
@@ -130,6 +130,35 @@ class StartTest(KeyHelperCase):
         self.assertEqual((helper.app, os.path.exists(self.target), self.shims), (False, False, []))
         self.assertFalse(helper.start())
         self.assertEqual(len(self.launched), 1)
+
+    def test_on_windows_the_shortcut_helper_starts_detached_for_the_desktop_and_outlives_the_controller(self):
+        self.platform.platform = "win32"
+        spawned = []
+
+        def spawn(argv, **kwargs):
+            spawned.append(list(argv))
+            return mock.Mock(name="process")
+
+        with mock.patch.object(keyhelper.platforms, "spawn_detached", side_effect=spawn):
+            helper = keyhelper.KeyHelper("s-one")  # the Windows helper is the machine's one shared helper
+            self.assertTrue(helper.start())
+            self.assertEqual(spawned, [[self.platform.executable, keyhelper.MEDIA_WINDOWS_HELPER]])
+            self.assertFalse(helper.start())  # tried a moment ago: not launched again at once
+            self.assertEqual(len(spawned), 1)
+            self.assertFalse(os.path.exists(self.target))  # no Mac bundle work
+            helper.release()  # the desktop's helper stays when the controller that asked for it ends
+            helper.proc.terminate.assert_not_called()
+        os.environ["VC_MEDIA"] = "0"
+        with mock.patch.object(keyhelper.platforms, "spawn_detached", side_effect=spawn):
+            self.assertFalse(keyhelper.KeyHelper().start())
+        self.assertEqual(len(spawned), 1)
+
+    def test_a_windows_launch_that_fails_is_no_error(self):
+        self.platform.platform = "win32"
+        with mock.patch.object(keyhelper.platforms, "spawn_detached", side_effect=OSError("no python")):
+            helper = keyhelper.KeyHelper()
+            self.assertFalse(helper.start())
+            self.assertIsNone(helper.proc)
 
     def test_a_bare_helper_on_a_mac_follows_the_session_it_was_made_for_and_the_shared_one_follows_the_keys(self):
         for session, expected in (("s-one", ["--session", "s-one"]), (None, [])):
