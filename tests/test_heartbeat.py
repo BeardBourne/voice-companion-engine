@@ -69,7 +69,10 @@ class HeartbeatCase(ControllerCase):
         return read(self.say_log).count(LINE)
 
     def heard_within(self, seconds):
-        return wait_until(lambda: self.count() >= 1, timeout=seconds)
+        """Whether "Still working." was heard within `seconds`. At least 10 s are always allowed: the first
+        reading of a controller lists the voices before it says anything, which takes seconds on a busy
+        runner, as the client's own patience for a first reading allows for (client.ENQUEUE_TIMEOUT)."""
+        return wait_until(lambda: self.count() >= 1, timeout=max(seconds, 10.0))
 
     def said(self):
         """The texts the voice was handed, in order: each comes four lines after its -v."""

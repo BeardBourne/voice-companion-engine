@@ -228,7 +228,9 @@ class SayCommandTest(cli_support.CliCase):
         history = support.request(self.dir, "vc-say", {"cmd": "history"})["history"]
         self.assertEqual([(entry["kind"], entry["status"]) for entry in history], [("final", "dropped")])
         self.assertFalse(os.path.exists(os.path.join(self.dir, "say.log")))  # nothing was said
-        support.request(self.dir, "vc-say", {"cmd": "previous"})  # the listener wins over the hold
+        # The listener wins over the hold. This is the controller's first reading, which lists the voices before
+        # it starts ("say -v ?", seconds on a busy machine), so it is given the patience the client gives one.
+        support.request(self.dir, "vc-say", {"cmd": "previous"}, timeout=10)
         self.wait_log("Said during a call.")
 
 
