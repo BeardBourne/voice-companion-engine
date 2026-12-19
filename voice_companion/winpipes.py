@@ -89,6 +89,8 @@ _GetOverlappedResult = _sig(_k32, "GetOverlappedResult", _BOOL, _HANDLE, ctypes.
 _CancelIoEx = _sig(_k32, "CancelIoEx", _BOOL, _HANDLE, ctypes.POINTER(_OVERLAPPED))
 _ReadFile = _sig(_k32, "ReadFile", _BOOL, _HANDLE, _LPVOID, _DWORD, ctypes.POINTER(_DWORD), ctypes.POINTER(_OVERLAPPED))
 _WriteFile = _sig(_k32, "WriteFile", _BOOL, _HANDLE, _LPVOID, _DWORD, ctypes.POINTER(_DWORD), ctypes.POINTER(_OVERLAPPED))
+_PeekNamedPipe = _sig(_k32, "PeekNamedPipe", _BOOL, _HANDLE, _LPVOID, _DWORD, ctypes.POINTER(_DWORD),
+                      ctypes.POINTER(_DWORD), ctypes.POINTER(_DWORD))
 _CloseHandle = _sig(_k32, "CloseHandle", _BOOL, _HANDLE)
 _LocalFree = _sig(_k32, "LocalFree", _LPVOID, _LPVOID)
 _GetCurrentProcess = _sig(_k32, "GetCurrentProcess", _HANDLE)
@@ -240,6 +242,15 @@ class NamedPipeConn:
 
     def recvfrom(self, size):
         return self.recv(size), None
+
+    def is_closed(self):
+        """True when the other end has closed this pipe (or this end is closed)."""
+        if self.closed:
+            return True
+        available = _DWORD(0)
+        if _PeekNamedPipe(self.handle, None, 0, None, ctypes.byref(available), None):
+            return False
+        return ctypes.get_last_error() in _EOF_ERRORS + (6,)  # 6: ERROR_INVALID_HANDLE
 
     def close(self):
         if not self.closed:

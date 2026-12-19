@@ -763,6 +763,8 @@ class NoSound(Failed):
 
 def _closed(conn):
     """True when the client on the other end has gone away."""
+    if hasattr(conn, "is_closed"):
+        return conn.is_closed()  # Windows named pipe: select and MSG_PEEK do not apply
     try:
         ready, _, _ = select.select([conn], [], [], 0)
         if not ready:
