@@ -20,6 +20,14 @@ REACHES = ["README.md", "voice_companion/cli.py"]
 class FiguresTest(unittest.TestCase):
     def test_the_figures_the_readme_gives_are_the_ones_the_setups_print(self):
         readme = support.read(os.path.join(ROOT, "README.md"))
+        if sys.platform == "win32":
+            # The command lines above are the figures for the Mac and Linux runtimes. Windows has
+            # its own locked wheels and its own runtime; README says so beside them.
+            said = int(re.search(r"On Windows\s+its setup downloads about (\d+) MB", readme).group(1))
+            with mock.patch.object(install, "_runtime", return_value=install.RUNTIME["windows"]):
+                printed = sum(size for _what, _source, size in install.kokoro_plan()) / 1e6
+            self.assertLess(abs(printed - said) / printed, 0.03, "kokoro on Windows prints %.0f MB" % printed)
+            return
         for name, plan in (("piper", install.piper_plan), ("kokoro", install.kokoro_plan)):
             said = int(re.search(r"vc setup %s .*downloads about (\d+) MB" % name, readme).group(1))
             for machine in ("arm64", "x86_64", "aarch64"):
