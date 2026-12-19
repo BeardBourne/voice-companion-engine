@@ -114,7 +114,7 @@ before running it to install under another folder.
   voices read with no setup; a reading keeps one PowerShell voice process and
   makes the next sentence while the current one plays (set `VC_SPEECH_STREAM=0`
   to start one process a sentence). `install.ps1` brings Python 3.12 and
-  `vc setup piper` adds Piper. The global shortcuts on Ctrl+Alt+Shift work; the hardware
+  `vc setup piper` adds Piper and `vc setup kokoro` adds Kokoro. The global shortcuts on Ctrl+Alt+Shift work; the hardware
   media keys stay with Windows's own media controls. While a program uses the
   microphone, speech stops and returns about a second after it is free, read
   from Windows's microphone privacy records. The Quick Action is not on Windows yet.
@@ -159,8 +159,10 @@ runtime of its own, the speech packages, the model and one voice. English
 text is then read by Emma. `vc voice add kokoro:af_heart` adds another;
 `vc voice auto` goes back to the best installed engine (the Mac's voices on macOS).
 
-Kokoro needs a Mac with Apple silicon and macOS 14 or newer, or Linux on
-x86_64 or arm64 with glibc 2.28 or newer. While it speaks it holds about
+Kokoro needs a Mac with Apple silicon and macOS 14 or newer, Linux on
+x86_64 or arm64 with glibc 2.28 or newer, or 64-bit x86 Windows. On Windows
+its setup downloads about 437 MB (runtime, 76 locked wheels, model and voice).
+While it speaks it holds about
 750 MB of memory, and it leaves after 15 idle minutes. It reads English,
 Spanish, French, Italian, Portuguese and Hindi here.
 

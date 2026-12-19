@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### Kokoro on Windows
+
+- `vc setup kokoro` now works on 64-bit x86 Windows. The lock file
+  `kokoro-requirements-windows.txt` pins the 76 Python packages with the
+  SHA-256 of their win_amd64 wheels for Python 3.12; `kokoro_supported()`
+  accepts x86-64 Windows and refuses other Windows architectures with a plain
+  reason.
+- Setup downloads about 437 MB: the engine's Python runtime (about 22 MB), the
+  speech packages (about 89 MB) and the Kokoro model with its English voice
+  Emma (about 326 MB). It installs into the same private engine folder and takes
+  about 1 GB on disk. The licences are the unchanged ones documented in
+  `docs/engines.md`: Kokoro-82M and the converted model are Apache-2.0, misaki
+  is Apache-2.0, phonemizer-fork and espeak-ng are GPL-3.0-or-later,
+  espeakng-loader names no licence on its PyPI page, and ONNX Runtime, spaCy,
+  its English data and sounddevice are MIT (NumPy BSD-3-Clause with bundled
+  permissive licences). Setup names these before downloading anything.
+- The pronunciation data's short-path fallback no longer calls `os.getuid()`
+  on Windows: the per-user temporary folder and a plain account name are used
+  there. The Windows eSpeak data is copied into the same short
+  `espeak-ng-data` folder layout Kokoro uses on the other systems.
+- The `engines on Windows` workflow can lock the Windows list, and its new
+  `kokoro` job runs `vc setup kokoro`, fetches the model and `bf_emma`, has the
+  server speak into the null sink (`VC_ENGINE_SINK=null`) and checks that it
+  reports one sentence synthesized and spoken. Ears and real output devices
+  remain for the owner's round.
+
 ### Windows endpoints are owner-only named pipes
 
 - On Windows a controller, an engine's server and the reader keys no longer listen on a

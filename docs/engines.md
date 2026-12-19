@@ -219,12 +219,18 @@ first test produced sound and opened the sound output. Installing again with
 `--force` sets the working engine aside and brings it back if the new install
 fails.
 
-It needs a Mac with Apple silicon and macOS 14 or newer, or Linux on x86_64
-or arm64 with glibc 2.28 or newer: the speech runtime has no prebuilt package
-for Intel Macs. The package list is locked for each platform
-(`kokoro-requirements.txt` for macOS, `kokoro-requirements-linux.txt` for
-Linux); `scripts/dev/lock_engine_packages.py --platform linux` writes the
-Linux one.
+It needs a Mac with Apple silicon and macOS 14 or newer, Linux on x86_64 or
+arm64 with glibc 2.28 or newer, or 64-bit x86 Windows 10 or newer: the speech
+runtime has no prebuilt package for Intel Macs or arm64 Windows. The package
+list is locked for each platform (`kokoro-requirements.txt` for macOS,
+`kokoro-requirements-linux.txt` for Linux, `kokoro-requirements-windows.txt`
+for Windows); `scripts/dev/lock_engine_packages.py --platform linux` or
+`--platform windows` writes the Linux or Windows one. On 64-bit Windows the
+downloads are about 437 MB in all: the Python 3.12 runtime about 22 MB, the
+76 locked win_amd64 wheels about 89 MB, and the model with its English voice
+Emma about 326 MB. They take about 1 GB on disk when unpacked. The model and
+packages' licenses are the same as above; `vc setup kokoro` names them before
+downloading anything.
 
 ## Licenses of what is installed
 
