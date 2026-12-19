@@ -108,6 +108,164 @@
   folder is removed when it ends; folders left by a helper ended in the middle of a sentence are
   removed by the next helper once they are ten minutes old, as before.
 
+### The engine runs on Windows: a controller starts, reads and plays
+
+- Voice Companion's engine runs on Windows as it does with an engine on Linux. `vc` starts from `.cmd`
+  launchers beside the shell ones (`bin/vc.cmd`, `bin/vc-python.cmd`), and what Windows does differently lives in
+  one module, `voice_companion/platforms.py`: file locks, whether a process lives (`OpenProcess` and
+  `GetExitCodeProcess`; `os.kill(pid, 0)` would end it there), ending a process, a detached child, replacing a
+  file that is being read (tried again for about a second), the machine's start time (`GetTickCount64`), UTF-8
+  on the console, and reading a pipe from a thread.
+- A controller starts detached from the command that started it and outlives a captured command; it serves the
+  same commands as on the Mac and Linux. Its endpoint, as an engine server's, is a loopback port on 127.0.0.1
+  with a random token in the endpoint file under `VC_HOME`, checked on every request. Two controllers obey the
+  one voice of the machine, and a killed holder frees it: on Windows the lock is byte 0 of `voice.lock` and the
+  record is written from byte 1 on. Session names keep NTFS's forbidden marks, trailing dots and spaces, and
+  device names (`CON`, `NUL`, `COM1`...) out.
+- A reading goes to its end with an engine voice (Piper, Kokoro, eSpeak NG) played through
+  PortAudio/sounddevice, the stream opened through WASAPI's own sample-rate conversion, so that Piper's
+  22,050 Hz and Kokoro's 24,000 Hz play on a 48,000 Hz device. Where a process cannot be paused, Pause ends the
+  sentence's process and Resume says the sentence again; a sentence is one voice process (there is no speech
+  stream on Windows yet). The three short sounds play through `winsound`, in a small helper of Python's own.
+- Voices are the engines only for now: `vc setup piper` and `vc setup kokoro` say they are not set up on
+  Windows yet, and eSpeak NG needs `espeak-ng` on PATH. Media keys, the pause while a dictation is in use and
+  the Quick Action answer "not on Windows yet"; `vc --clipboard` copies through PowerShell.
+- The test workflow's Windows job runs on `windows-latest` with Python 3.8 and 3.14, its temporary folder
+  named `vc 日本語 home`, and runs the new platform tests and the suites that do not need a POSIX shell. A
+  reading to its end, the one voice and a killed holder, the detached child, the endpoint token, UTF-8 on a
+  code page 932 console and the `.cmd` launchers are proved there.
+
+### Windows: the suite runs there and Piper speaks
+
+- Piper can be set up on 64-bit x86 Windows: `vc setup piper` downloads its Python runtime (pinned by SHA-256),
+  the speech packages from the Windows wheels (pinned in piper-requirements-windows.txt, locked on the Windows
+  runner) and the voice en_GB-alba-medium, and the engine's first test loads the model and makes sound. Kokoro
+  is not set up on Windows yet; eSpeak NG on Windows still needs the espeak-ng program on PATH.
+- Play keys for reader front ends work on Windows: a bridge that answers Play listens on a loopback UDP endpoint
+  whose endpoint file in the state folder holds the port and a token, and controllers hand Play to it there too.
+- A controller or voice server started by a harness hook asks to break away from the hook's job object
+  (CREATE_BREAKAWAY_FROM_JOB), and starts without the flag where the job does not allow leaving it.
+- On Windows the arrival chime is Windows's own notification sound (winsound, by name); the three short sounds
+  still play their WAV files through winsound.
+- The shared `vc` command on Windows is a .cmd launcher over a small Python script in VC_HOME/bin: Python reads
+  plugin-root as UTF-8, chooses the plugin's copy or the standalone reader's, and starts its bin/vc.cmd with
+  VC_LAUNCH_ROOT. Messages quote a Windows path the way cmd reads it.
+- The whole test suite runs on Windows (Python 3.8 and 3.14): the stand-ins for the voice, the sound player, the
+  desktop player, the volume writer and the espeak-ng program are Python on every platform (tests/standins.py),
+  and the tests run with the engine where they do not need a POSIX shell. A test run's last line now says how
+  many tests ran and how many were skipped.
+- Faults the Windows suite found and fixed: archive members with a root or a drive ("/tmp/x", "C:x") were not
+  refused when unpacking the Python runtime; a record written by hand in voice.lock could not be cleared on
+  Windows; the bridge did not wait for a reader front end's Play key while reading its pipe; a controller's
+  loopback port nobody listens on gave a timeout instead of "no controller" to the key helper; `vc doctor`
+  ignored the microphone stand-in file on Windows; a VC_SOUND or VC_ESPEAK stand-in written in Python is run
+  through the interpreter on every platform; a VC_SOUND player written in Python too; a stream's last reports
+  could be lost on Windows when its process ended before the pipe reader thread had read them, saying sentences
+  twice; pausing a stream on Windows closed its pipe before ending its process, so the paused stream said its
+  next sentence; the shared vc shim wrote a POSIX shell script on Windows; Python 3.8's tarfile on Windows
+  could not unpack an archive's links; the arrival chime was missing on Windows; a Windows launcher's path was
+  quoted the POSIX way.
+- Tests that raced on slow runners now wait for the moment they mean instead of a time: the switch going off
+  after "VC off.", a retiring engine server finishing its reading, the bridge telling a change of state at most
+  once a second, a stand-in voice's complete line before it is stopped, the replaced reading's sentence.
+- On Windows the tests that stand the controller still suspend it with NtSuspendProcess; the file-mode test
+  denies writes with icacls; the render time limit is 0.75 s there (the shared runner once took 0.52 s).
+
+### Windows's own voices, and two holes the review found
+
+- On Windows the voices built into Windows are the default voices, as `say` voices are on the Mac: `vc voice` shows
+  each language's Windows voice and where to add more, `vc voice LANG` lists them, `vc voice NAME` chooses one,
+  `vc voice others NAME` gives other sessions one, and `vc test` speaks with one. The modern OneCore voices
+  (Windows.Media.SpeechSynthesis: David, Zira and Mark on an English machine, and whatever installed languages have)
+  are synthesised by built-in Windows PowerShell 5.1 to a WAV file, and Python's winsound plays it sentence by
+  sentence; there is no new dependency. A language without a Windows voice still goes to an installed engine.
+- A reading on Windows pauses, resumes and stops as on the Mac: one helper process per sentence, ended by pause or
+  stop and begun again by resume; 192 words a minute is WinRT's SpeakingRate 1.0. Pause markers [[slnc N]] are
+  silences; the Windows voice lists are kept in system-voices.json, with a registry stamp.
+- The Windows shared `vc` command starts the chosen copy's Python with voice_companion\cli.py directly instead of
+  starting the copy's bin\vc.cmd again, so an argument passes through cmd at most once (shim version 3). A text
+  holding `"`, `&`, `|`, `%`, `^`, `!` and Japanese reaches the reader whole, with no command run.
+- A controller and an engine's server wait at most 100 ms for a request's first line; a connection that sends
+  nothing no longer holds the controller's serving loop (or an engine server's handler for 5 s).
+
+### Windows, fourth step: the console window, Piper's first setup, and an install with its own Python
+
+- A program the engine starts in the background on Windows no longer opens a console window. A venv's
+  Scripts\python.exe is a launcher that starts the real interpreter as a child; started with DETACHED_PROCESS
+  it had no console, so Windows gave the child a new one with a window. Detached programs now use
+  CREATE_NO_WINDOW and keep CREATE_NEW_PROCESS_GROUP and the breakaway fallback; their children inherit the
+  hidden console, and they still outlive the command or console that started them.
+- vc setup piper works on a Windows PC with only Windows's own voices: before an engine exists, the missing
+  sounddevice environment is no longer taken for a missing sound output (the engine's first test after the
+  install proves it). vc doctor counts Windows's voices as the speech engine, says sound is played through
+  them, and lists each language's Windows voice and Piper hint as vc voice does.
+- install.ps1 installs for one user on Windows with Windows PowerShell 5.1 and no administrator rights. It
+  copies the engine to %VC_HOME%\engine, downloads and verifies the pinned Python 3.12.16 runtime into
+  %VC_HOME%\python, writes the shared %VC_HOME%\bin\vc.cmd (shim version 4), and changes no setting or sound.
+  -AddToPath adds only %VC_HOME%\bin to the user PATH; -Uninstall removes it and -Uninstall -KeepData keeps
+  settings, voices and the runtime. vc-python.cmd and the shim prefer the bundled Python, never the Microsoft
+  Store alias, and point to install.ps1 in one line when no Python is installed.
+- The Windows tests that make symbolic links skip with their reason only where Windows refuses a link (no
+  Developer Mode), and still run on the runner. The ghost-holder test now forces the stale-lock moment instead
+  of racing it; the engine's behaviour was right and is unchanged.
+
+### The shared `vc` command on Windows runs an add-on, and Git Bash finds the Python
+
+- On Windows the shared `vc` command (the shim `vc.cmd` starts, `vc-shim.py`) runs the command-line entry point
+  of whichever copy answers: an add-on root has `vc_agents\cli.py`, an engine copy has `voice_companion\cli.py`,
+  and where a root carries both the add-on's is used. It runs the chosen entry with the same Python that
+  started the shim. The shim version goes from 4 to 5, so the next `install.ps1` run (or any caller of
+  `state.ensure_cli_shim()`) rewrites it; a copy of the older shim cannot write over the new one.
+- `bin/vc-python` works when a hook's `sh` runs in Git Bash on Windows: under `uname -s` `MINGW*` or `MSYS*` it
+  makes the same choice as `bin\vc-python.cmd` (`%VC_HOME%\venv\Scripts\python.exe`, then
+  `%VC_HOME%\python\python.exe`, then the first Python on PATH that is not under `WindowsApps`, then `py -3`),
+  starts `python.exe` directly, takes `VC_HOME` written `C:/...` or `/c/...`, and keeps spaces and non-ASCII
+  paths. With no Python it prints the `install.ps1` line and exits 127, or runs the `VC_NO_PYTHON` script, as
+  the POSIX launcher does. macOS and Linux take the same path as before.
+- The test workflow has a `test-windows-2022` job beside `test-windows`: Windows Server 2022, the Windows 10
+  generation, with Python 3.12 and the same steps (the unit tests, then Windows's own voices), while
+  `windows-latest` stays on 3.8 and 3.14. The job reports its result without turning the run red until the
+  faults it found are fixed.
+- Tests: the Windows shim test covers an add-on root, an engine root, both CLIs in one root and a `vc_agents`
+  folder without `cli.py`; `GitBashLauncherTest` runs the real `bin/vc-python` through Git's `sh.exe` and
+  `bash.exe`, with private homes and `C:/` and `/c/` spellings.
+
+### Windows pauses speech while a program uses the microphone
+
+- On Windows speech pauses while another program uses the microphone, with the rule the Mac has: it stops at
+  once and drops what waits, takes nothing new while the microphone is in use, holds nothing for about a
+  second after it is free, treats a use that was there at the controller's first look as background until it
+  has stopped once, and lets go after the ten-minute ceiling. `vc doctor` prints the rule and names any app
+  in use.
+- The reader uses the standard library's `winreg` only and opens no microphone: it reads the user's microphone
+  consent records (the store behind Settings > Privacy & security > Microphone) under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone`. An app
+  is using the microphone while its `LastUsedTimeStart` is not zero and its `LastUsedTimeStop` is zero.
+  Packaged apps are named by their package family name and desktop apps by their executable's file name, from
+  the `#`-encoded path in the key; keys nested under one belong to the same app. A record with no start, a
+  missing or non-numeric time or another stop is not in use, and a store that cannot be read means it cannot
+  tell and never holds speech.
+- `VC_MIC` takes the stand-in's line `app <name>` for a named app on every system, and the controller names it
+  as an app with no process id. Tests inject store trees and a `winreg` stand-in, write a scratch key under
+  `HKCU\Software` and read it back (removed afterwards), and cover a named app's hold and release, the
+  stand-in's lines and the doctor lines. A real app recording, Windows's own stop-time updates and Windows 10
+  without the store remain for the owner's round.
+
+### The Windows shim names no front end, and Windows Server 2022 is a blocking job
+
+- The Python helper behind the shared `vc` command on Windows runs `<chosen root>\bin\vc.py` when that file
+  exists and `<chosen root>\voice_companion\cli.py` otherwise, with the chosen interpreter and the same
+  arguments. The engine no longer names the add-on's `vc_agents`; the add-on ships `bin/vc.py` and vendors
+  this engine. The shim version goes from 5 to 6.
+- Unpacking an archive on Windows: `tarfile` extracts only files and directories there, and a link goes
+  through `_make_link`, which copies the file when Windows refuses the symlink or hardlink privilege. Python
+  3.12's `data_filter` no longer raises `EINVAL` under a temporary folder with Unicode characters and spaces.
+- The priority-order tests wait for Windows' 15 ms clock step to pass after enqueueing readings that must
+  count as already waiting when the replay starts (`PriorityCase.wait_for_tick()`), so their two fixtures no
+  longer race the clock.
+- The `test-windows-2022` job is blocking again: its `continue-on-error` is removed now that the faults it
+  found (a link under a Unicode path, and three orderings of `test_priorities_list`) are fixed.
+
 ### A reader's reading is a session of its own
 
 - A reading that a reader front end starts (`vc say`, the Quick Action, an app through the bridge, web pages
@@ -1002,7 +1160,6 @@ Mac's output, and the quiet spell at its end was its first chance to move.
   no threads and no listeners, and elsewhere it is never asked.
 - This is the macOS path. A Linux desktop through paplay or pw-play opens its
   player for every sentence, so it takes the default as it is then anyway.
-
 
 ### A long Japanese or Chinese sentence is made part by part too
 
