@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### A microphone the listener overrode does not hold speech again
+
+- When the listener starts speech with a key while a microphone is in use (Previous, or Play on a reply kept
+  unheard), speech wins as before. The use of the microphone that was there is now let go until it has stopped once,
+  as a use that lasts past the ten-minute ceiling is: it does not hold speech again while it goes on, whatever the
+  controller's own pauses. Before, a controller that went more than three seconds without a look (its first reading
+  lists the voices before it starts, which takes seconds on a busy machine) forgot what it had seen, found the same
+  microphone in use at its next look, and took it for a new use: the reading the listener had started was cut off
+  after all. A use that begins after the microphone has stopped is held as ever.
+
 ### Windows engine voices follow the default output too
 
 - While an engine's Windows output stream is open, a small watcher asks Windows for the
