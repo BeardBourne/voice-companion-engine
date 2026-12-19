@@ -243,6 +243,10 @@ class StreamTest(unittest.TestCase):
         def play(wav):
             folder = os.path.dirname(wav)
             self.plays.append(wav)
+            # The prefetcher may create the next sentence while this one begins. That moves the
+            # directory's own mtime to the real clock, behind the mocked future clock.
+            with open(os.path.join(folder, "prefetching-next.wav"), "wb") as handle:
+                handle.write(b"next")
             # As if another helper began ten minutes after this reading's sound had all been made.
             windows_voices.clean_stale(os.path.dirname(folder))
             kept.append(os.path.isdir(folder))
