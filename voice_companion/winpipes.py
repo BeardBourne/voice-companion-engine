@@ -391,7 +391,13 @@ def connect(pipe_name, timeout=2.0):
 
 
 def dacl_sids(pipe_name, timeout=2.0):
-    """The trustee SID strings of a pipe's DACL, read back from Windows with GetSecurityInfo."""
+    """The trustee SID strings of a pipe's DACL, read back from Windows with GetSecurityInfo.
+
+    The ACL's ACCESS_ALLOWED/DENIED ACEs are walked as binary structures and each SID is
+    converted with ConvertSidToStringSidW. Asking Windows to turn the whole descriptor into
+    SDDL would abbreviate well-known trustees (the built-in Administrator becomes "LA",
+    SYSTEM becomes "SY"); a SID string is what compares with the account's own SID.
+    """
     deadline = time.monotonic() + timeout
     while True:
         handle = _CreateFileW(pipe_name, _GENERIC_READ | _READ_CONTROL, 0, None, _OPEN_EXISTING, 0, None)
@@ -408,16 +414,28 @@ def dacl_sids(pipe_name, timeout=2.0):
                                  ctypes.byref(dacl), None, ctypes.byref(descriptor))
         if error:
             raise ctypes.WinError(error)
-        text = wintypes.LPWSTR()
-        if not _ConvertSecurityDescriptorToStringSecurityDescriptorW(
-                descriptor, _SDDL_REVISION_1, _DACL_SECURITY_INFORMATION, ctypes.byref(text), None):
-            raise ctypes.WinError(ctypes.get_last_error())
-        try:
-            sddl = text.value
-        finally:
-            _LocalFree(text)
-        import re
-        return [trustee for kind, trustee in re.findall(r"\((A|D);[^;]*;[^;]*;[^;]*;[^;]*;([^)]+)\)", sddl) if kind == "A"]
+        if not dacl.value:
+            return []
+        base = ctypes.cast(dacl, ctypes.POINTER(ctypes.c_ubyte))
+        count = base[4] | (base[5] << 8)
+        offset = 8  # sizeof(ACL)
+        trustees = []
+        for _index in range(count):
+            ace_type = base[offset]
+            size = base[offset + 2] | (base[offset + 3] << 8)
+            if size < 8:
+                break
+            if ace_type in (0, 1):  # ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE
+                sid = ctypes.c_void_p(dacl.value + offset + 8)  # ACE_HEADER (4) + Mask (4)
+                text = wintypes.LPWSTR()
+                if not _ConvertSidToStringSidW(sid, ctypes.byref(text)):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                try:
+                    trustees.append(text.value)
+                finally:
+                    _LocalFree(text)
+            offset += size
+        return trustees
     finally:
         if descriptor.value:
             _LocalFree(descriptor)

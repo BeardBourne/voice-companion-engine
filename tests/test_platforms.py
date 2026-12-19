@@ -786,7 +786,7 @@ class EndpointTest(PlatformCase):
         record = platforms.read_endpoint(path)
         self.assertTrue(record["pipe"].startswith("\\\\.\\pipe\\voice-companion-"))
         self.assertEqual(token, record["token"])
-        self.assertEqual(set(winpipes.dacl_sids(record["pipe"])), {winpipes.current_user_sid(), "SY"})
+        self.assertEqual(set(winpipes.dacl_sids(record["pipe"])), {winpipes.current_user_sid(), "S-1-5-18"})
         # The DACL query opened a client handle; consume that empty connection before the request.
         probe = server.accept(2.0)
         self.assertIsNotNone(probe)
