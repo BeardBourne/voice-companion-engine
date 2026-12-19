@@ -363,6 +363,13 @@ class NamedPipeServer:
         if pending is not None:
             if not pending["ready"]:
                 _CancelIoEx(handle, ctypes.byref(pending["overlapped"]))
+                # CancelIoEx only asks for cancellation. The kernel still owns the OVERLAPPED
+                # and the event until the connect completes as cancelled; waiting here keeps
+                # them, and handle, alive until then. Closing them at once could let a delayed
+                # completion write into freed memory on a busy runner (a native crash in tests
+                # that open and close reader-key pipes quickly).
+                moved = _DWORD(0)
+                _GetOverlappedResult(handle, ctypes.byref(pending["overlapped"]), ctypes.byref(moved), True)
             _CloseHandle(pending["event"])
         if handle is not None:
             _CloseHandle(handle)
