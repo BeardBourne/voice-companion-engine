@@ -53,17 +53,26 @@ class HomeCase(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout.strip()
 
-    def copy_with_vc(self, folder, name):
-        """A folder with a `vc` that says who answered, as a copy of the engine would."""
+    def copy_with_vc(self, folder, name, addon=False, with_python=False):
+        """A folder with a `vc` that says who answered, as a copy of the engine or of the add-on would.
+
+        An engine copy has voice_companion/cli.py; the add-on's root has vc_agents/cli.py above its
+        vendored engine and no voice_companion/cli.py of its own. With `with_python`, the answer ends
+        with the interpreter the copy's cli.py ran in.
+        """
         os.makedirs(os.path.join(folder, "bin"), exist_ok=True)
         if sys.platform == "win32":
-            # A Windows copy has bin/vc.cmd and voice_companion/cli.py; the shared shim runs the copy's
-            # Python with cli.py directly, so the stand-in copy's cli.py says who answered.
-            os.makedirs(os.path.join(folder, "voice_companion"), exist_ok=True)
-            support.write_executable(os.path.join(folder, "voice_companion", "cli.py"),
+            # A Windows copy has bin/vc.cmd and its CLI; the shared shim runs the chosen copy's
+            # Python with that CLI directly, so the stand-in copy's cli.py says who answered.
+            cli = "vc_agents/cli.py" if addon else "voice_companion/cli.py"
+            os.makedirs(os.path.join(folder, os.path.dirname(cli)), exist_ok=True)
+            fields = "[%r, os.environ.get('VC_LAUNCH_ROOT', ''), ' '.join(sys.argv[1:])]" % name
+            if with_python:
+                fields = "(%s + [sys.executable])" % fields
+            support.write_executable(os.path.join(folder, *cli.split("/")),
                                      "import os, sys\n"
-                                     "line = '|'.join([%r, os.environ.get('VC_LAUNCH_ROOT', ''), ' '.join(sys.argv[1:])])\n"
-                                     "os.write(1, (line + '\\n').encode('utf-8'))\n" % name)
+                                     "line = '|'.join(%s)\n"
+                                     "os.write(1, (line + '\\n').encode('utf-8'))\n" % fields)
             support.write_executable(os.path.join(folder, "bin", "vc.cmd"), "@echo off\n")
             return folder
         support.write_executable(os.path.join(folder, "bin", "vc"),
@@ -126,6 +135,48 @@ class WhichCopyAnswersTest(HomeCase):
         out = self.shim("say", "two words", "--now").stdout.strip()
         self.assertEqual(out, "reader|%s|say two words --now" % reader)
 
+    @unittest.skipUnless(sys.platform == "win32", "the Windows shim's Python helper picks between the two cli.py layouts")
+    def test_the_shim_runs_an_add_on_roots_vc_agents_cli_and_prefers_it_to_an_engine_cli(self):
+        # An add-on root has bin/vc.cmd and vc_agents/cli.py, with the engine under vendor/ and no
+        # voice_companion/cli.py of its own; the chosen copy's cli.py must be that one, not the engine's.
+        python = shutil.which("python", path=self.env.get("PATH"))
+        self.assertTrue(python, "the shim starts the Python on PATH here; this test needs one there")
+        python = os.path.normcase(python)
+        plugin = self.copy_with_vc(os.path.join(self.dir, "plugin-1"), "plugin", addon=True, with_python=True)
+        self.py("from voice_companion import state\nstate.ensure_cli_shim()")
+        self.py("from voice_companion import state\nstate.record_plugin_root(%r)" % plugin)
+        self.assertEqual(self.py("from voice_companion import state\nprint(state.answering_root())"), plugin)
+        self.assertFalse(os.path.exists(os.path.join(plugin, "voice_companion")),
+                         "an add-on root has no voice_companion/cli.py of its own")
+        out = self.shim("status", "now")
+        fields = out.stdout.strip().split("|")
+        self.assertEqual((out.returncode, fields[:3], out.stderr.strip()), (0, ["plugin", plugin, "status now"], ""))
+        # The add-on's cli.py ran in the interpreter the shim's vc.cmd chose: the same one the engine's would.
+        self.assertEqual(os.path.normcase(fields[3]), python)
+        # Where a root carries both CLIs, the add-on's is the one that answers.
+        os.makedirs(os.path.join(plugin, "voice_companion"))
+        support.write_executable(os.path.join(plugin, "voice_companion", "cli.py"),
+                                 "import os\nos.write(1, b'engine|wrong\\n')\n")
+        out = self.shim("status")
+        fields = out.stdout.strip().split("|")
+        self.assertEqual((out.returncode, fields[:3], out.stderr.strip()), (0, ["plugin", plugin, "status"], ""))
+        self.assertEqual(os.path.normcase(fields[3]), python)
+        # A vc_agents folder with no cli.py is not an add-on: the engine's cli.py answers.
+        odd = self.copy_with_vc(os.path.join(self.dir, "plugin-2"), "odd", with_python=True)
+        os.makedirs(os.path.join(odd, "vc_agents"))
+        self.py("from voice_companion import state\nstate.record_plugin_root(%r)" % odd)
+        out = self.shim("status")
+        fields = out.stdout.strip().split("|")
+        self.assertEqual((out.returncode, fields[:3], out.stderr.strip()), (0, ["odd", odd, "status"], ""))
+        self.assertEqual(os.path.normcase(fields[3]), python)
+        # An engine root goes on answering with its own voice_companion/cli.py.
+        engine = self.copy_with_vc(os.path.join(self.dir, "engine"), "reader", with_python=True)
+        self.py("from voice_companion import state\nstate.record_plugin_root(%r)" % engine)
+        out = self.shim("status")
+        fields = out.stdout.strip().split("|")
+        self.assertEqual((out.returncode, fields[:3], out.stderr.strip()), (0, ["reader", engine, "status"], ""))
+        self.assertEqual(os.path.normcase(fields[3]), python)
+
     @unittest.skipIf(sys.platform == "win32", "the Quick Action is macOS-only")
     def test_the_command_for_the_quick_action_is_the_shim(self):
         command = self.py("from voice_companion import quick_action\nprint(quick_action.command())")
@@ -153,11 +204,11 @@ class ShimWritingTest(HomeCase):
         old = "@echo off\necho the old one\n" if sys.platform == "win32" else OLD_SHIM
         support.write_executable(self.shim_path(), old)
         self.assertEqual(self.py("from voice_companion import state\nprint(state.ensure_cli_shim())"), "True")
-        self.assertEqual(re.search(r"^(?:#|rem) vc-shim (\d+)$", self.written(), re.M | re.I).group(1), "4")
+        self.assertEqual(re.search(r"^(?:#|rem) vc-shim (\d+)$", self.written(), re.M | re.I).group(1), "5")
         self.assertEqual(self.py("from voice_companion import state\nprint(state.ensure_cli_shim())"), "False")
         if sys.platform != "win32":  # Windows has no mode bits: the shim lives in the user's own home folder
             self.assertTrue(os.access(self.shim_path(), os.X_OK))
-        self.assertEqual(self.py("from voice_companion import state\nprint(state.shim_version(open(state.CLI_SHIM).read()))"), "4")
+        self.assertEqual(self.py("from voice_companion import state\nprint(state.shim_version(open(state.CLI_SHIM).read()))"), "5")
 
     def test_the_script_is_private_to_the_user_and_names_the_folder_it_belongs_to(self):
         self.py("from voice_companion import state\nstate.ensure_cli_shim()")
