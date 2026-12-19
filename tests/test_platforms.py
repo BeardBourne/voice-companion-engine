@@ -897,3 +897,23 @@ class EndpointTest(PlatformCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(sys.platform == "win32", "the Unix socket's accept; Windows has its pipe")
+class AcceptReadyTest(unittest.TestCase):
+    """A connection that is gone before it is accepted is no reason to stop serving."""
+
+    def test_a_failed_accept_is_no_connection_and_the_select_still_decides(self):
+        from unittest import mock
+        from voice_companion import platforms
+
+        class Gone:
+            def accept(self):
+                raise ConnectionAbortedError(53, "Software caused connection abort")
+
+        with mock.patch.object(platforms.select, "select", return_value=([object()], [], [])):
+            self.assertIsNone(platforms.accept_ready(Gone(), 0.01))
+        with mock.patch.object(platforms.select, "select", side_effect=OSError(9, "Bad file descriptor")):
+            with self.assertRaises(OSError):  # a server that is closed still ends the loop
+                platforms.accept_ready(Gone(), 0.01)
+

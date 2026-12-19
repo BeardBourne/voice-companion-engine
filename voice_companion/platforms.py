@@ -330,7 +330,12 @@ def accept_ready(server, timeout):
     ready, _, _ = select.select([server], [], [], timeout)
     if not ready:
         return None
-    return server.accept()[0]
+    try:
+        return server.accept()[0]
+    except OSError:
+        # The client went away between the look and the accept (or the process is out of files for a
+        # moment): no connection this time. The loop goes on serving, as it did before this helper.
+        return None
 
 
 def authorized(payload, token):
