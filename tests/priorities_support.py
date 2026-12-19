@@ -5,6 +5,7 @@ The tests of kinds and priorities are in test_priorities*.py; test_pings builds 
 """
 import os
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -54,3 +55,15 @@ class PriorityCase(ControllerCase):
     def idle(self):
         status = self.request({"cmd": "status"})
         return not status["playing"] and not status["queue"]
+
+    def wait_for_tick(self):
+        """Let the wall clock pass the instant readings just enqueued were stamped with.
+
+        Windows' time.time() can have a 15 ms step. A reading that waited before a replay began
+        must have created < replay_began; without waiting for a new tick both can share one value
+        and the controller would rightly count the older reading as new to the replay.
+        """
+        now = time.time()
+        deadline = now + 0.2
+        while time.time() <= now and time.time() < deadline:
+            time.sleep(0.001)
