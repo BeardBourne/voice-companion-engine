@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Windows engine voices follow the default output too
+
+- While an engine's Windows output stream is open, a small watcher asks Windows for the
+  default playback endpoint every 250 ms. The endpoint's Core Audio ID is read through
+  `ctypes` and the standard library, with no new package. When it differs from the one the
+  stream opened on, the next piece is played through a newly opened stream on the current
+  default; the old stream is closed and sounddevice's device list is read again first. A
+  sentence already in flight stays on the old output, as on the Mac, and the next sentence
+  follows the change. The change is noticed within about a quarter of a second even during
+  a long sentence.
+- If Core Audio cannot give the ID, the default's host API and device name from
+  sounddevice's list are used instead (not its index, which can change when the list is
+  read again). A list that cannot be read means the output does not move. The macOS
+  Core Audio way and the Linux per-sentence players are unchanged; no watcher runs there.
+- Windows's own voices already hand each sentence's WAV to `winsound.PlaySound`, which
+  opens the current default for that sound; they have no long-lived stream to reopen, so
+  no change was needed there.
+- Tests on the Windows runner use a stand-in device list to show that a name stays the
+  same through reordering and changes with another host API or device, that the watcher
+  notices a moved default, and that the server closes the old stream, refreshes the list
+  once and opens the new device. The real Core Audio probe is checked on a PC with an
+  output. Hearing the change on speakers and headphones is for the owner's round.
+
 ### Kokoro on Windows
 
 - `vc setup kokoro` now works on 64-bit x86 Windows. The lock file

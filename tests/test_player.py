@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -488,6 +489,80 @@ class DeviceSinkTest(PlayerCase):
         second = sink.open(RATE, refresh=True)  # the player it replaces found the default moved
         self.assertEqual((module._terminate.call_count, module._initialize.call_count), (1, 1))
         second.close()
+
+
+class _DeviceListModule(FakeModule):
+    """sounddevice with a stand-in list whose default the test can move."""
+
+    def __init__(self, outputs=None, hostapis=None):
+        super().__init__()
+        self.outputs = outputs or [{"name": "Speakers", "hostapi": 0}, {"name": "Headphones", "hostapi": 1}]
+        self.hostapis = hostapis or [{"name": "Windows WASAPI"}, {"name": "MME"}]
+        self.default = SimpleNamespace(device=(0, 0))
+        self.terminated = self.initialized = 0
+
+    def query_devices(self, index=None):
+        if index is None:
+            return list(self.outputs)
+        return self.outputs[index]
+
+    def query_hostapis(self, index=None):
+        if index is None:
+            return list(self.hostapis)
+        return self.hostapis[index]
+
+    def _terminate(self):
+        self.terminated += 1
+
+    def _initialize(self):
+        self.initialized += 1
+
+
+class WindowsOutputTest(unittest.TestCase):
+    def test_a_stand_in_device_list_names_the_output_by_host_api_and_name_not_index(self):
+        module = _DeviceListModule()
+        self.assertEqual(server._sounddevice_output_id(module), "win-device:Windows WASAPI:Speakers")
+        module.default.device = (0, 1)
+        self.assertEqual(server._sounddevice_output_id(module), "win-device:MME:Headphones")
+        module.outputs.reverse()  # indices change when a list is read again; the hardware name does not
+        module.default.device = (0, 0)
+        self.assertEqual(server._sounddevice_output_id(module), "win-device:MME:Headphones")
+        module.outputs[0] = {"name": "Headphones", "hostapi": 0}
+        self.assertEqual(server._sounddevice_output_id(module), "win-device:Windows WASAPI:Headphones")
+        module.default.device = (0, -1)
+        self.assertIsNone(server._sounddevice_output_id(module))
+        self.assertIsNone(server._sounddevice_output_id(None))
+
+    @unittest.skipUnless(sys.platform == "win32", "the default Windows playback endpoint")
+    def test_core_audio_names_the_default_output_without_adding_a_dependency(self):
+        from voice_companion import output_windows
+        first = output_windows.default_output_id()
+        if first is None:
+            self.skipTest("this runner has no default playback endpoint")
+        self.assertEqual(first, output_windows.default_output_id())
+        self.assertIn("}.{", first)
+
+    @unittest.skipUnless(sys.platform == "win32", "the Windows watcher and PortAudio device list")
+    def test_a_moved_default_reopens_the_stream_and_reads_the_device_list_again(self):
+        from voice_companion import output_windows
+        module = _DeviceListModule()
+        with mock.patch.object(output_windows, "default_output_id", return_value=None):
+            sink = server.DeviceSink(module=module)
+            engine = server.Server("fake", server.FakeBackend(), sink)
+            first = engine._player(RATE)
+            self.assertEqual(first.device, "win-device:Windows WASAPI:Speakers")
+            first_stream = module.streams[0]
+            self.assertFalse(first.moved())
+            module.default.device = (0, 1)  # the user chooses the headphones while the speakers stream is open
+            self.assertTrue(support.wait_until(first.changed.is_set, timeout=2.0))
+            second = engine._player(RATE)
+            self.assertIsNot(second, first)
+            self.assertEqual(first_stream.closed, 1)
+            self.assertEqual((module.terminated, module.initialized), (1, 1))
+            self.assertEqual(len(module.streams), 2)
+            self.assertEqual(second.device, "win-device:MME:Headphones")
+            engine._drop_player()
+            self.assertEqual(module.streams[1].closed, 1)
 
 
 class RingTest(PlayerCase):
