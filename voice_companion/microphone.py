@@ -800,6 +800,7 @@ class Watch:
         self.changed = 0.0
         self.last = None
         self.lapsed = None  # the first look after a gap that outlived a hold, until the hold is found or over
+        self.let_go = None  # the same, for such a hold the listener overrode: what is found then is that use
 
     def update(self, users, now, stood_still=False):
         """Take one look. Return "hold", "free", "ceiling" or None. `stood_still`: looks were wanted since the last
@@ -826,6 +827,11 @@ class Watch:
             self.ignored |= users
         else:
             self.ignored &= users  # one that is not there has stopped once, and counts again
+        if self.let_go is not None:
+            if now - self.let_go < LAPSED_SECONDS:
+                self.ignored |= users  # found again after the gap: the use the listener overrode (see override)
+            else:
+                self.let_go = None
         for key in users - self.ignored:
             self.seen[key] = now
         for key in [key for key, at in self.seen.items() if now - at >= settle(key)]:
@@ -863,3 +869,7 @@ class Watch:
         self.seen.clear()
         self.holding = False
         self.members = frozenset()
+        if self.lapsed is not None:
+            # The hold had outlived a gap in the looks, and its use is not found again yet (the built-in
+            # dictation takes a second): what the looks find while it is waited for is that use, let go the same way.
+            self.let_go, self.lapsed = self.lapsed, None
