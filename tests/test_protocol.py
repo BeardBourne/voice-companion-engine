@@ -39,7 +39,7 @@ try:
     os.unlink(path)
 except OSError:
     pass
-server = socket.socket(socket.AF_INET if platforms.IS_WINDOWS else socket.AF_UNIX, socket.SOCK_STREAM)
+server = platforms.endpoint_server(path)
 platforms.bind_endpoint(server, path)
 server.listen(8)
 if kind == "controller":
@@ -48,10 +48,9 @@ if kind == "controller":
 open(log + ".ready", "w").close()
 leave_at = None
 while leave_at is None or time.time() < leave_at:
-    ready, _, _ = select.select([server], [], [], 0.05)
-    if not ready:
+    conn = platforms.accept_ready(server, 0.05)
+    if conn is None:
         continue
-    conn, _ = server.accept()
     try:
         data = platforms.read_request(conn)
     except ValueError:

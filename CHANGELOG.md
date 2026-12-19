@@ -2,6 +2,74 @@
 
 ## Unreleased
 
+### Windows engine voices follow the default output too
+
+- While an engine's Windows output stream is open, a small watcher asks Windows for the
+  default playback endpoint every 250 ms. The endpoint's Core Audio ID is read through
+  `ctypes` and the standard library, with no new package. When it differs from the one the
+  stream opened on, the next piece is played through a newly opened stream on the current
+  default; the old stream is closed and sounddevice's device list is read again first. A
+  sentence already in flight stays on the old output, as on the Mac, and the next sentence
+  follows the change. The change is noticed within about a quarter of a second even during
+  a long sentence.
+- If Core Audio cannot give the ID, the default's host API and device name from
+  sounddevice's list are used instead (not its index, which can change when the list is
+  read again). A list that cannot be read means the output does not move. The macOS
+  Core Audio way and the Linux per-sentence players are unchanged; no watcher runs there.
+- Windows's own voices already hand each sentence's WAV to `winsound.PlaySound`, which
+  opens the current default for that sound; they have no long-lived stream to reopen, so
+  no change was needed there.
+- Tests on the Windows runner use a stand-in device list to show that a name stays the
+  same through reordering and changes with another host API or device, that the watcher
+  notices a moved default, and that the server closes the old stream, refreshes the list
+  once and opens the new device. The real Core Audio probe is checked on a PC with an
+  output. Hearing the change on speakers and headphones is for the owner's round.
+
+### Kokoro on Windows
+
+- `vc setup kokoro` now works on 64-bit x86 Windows. The lock file
+  `kokoro-requirements-windows.txt` pins the 76 Python packages with the
+  SHA-256 of their win_amd64 wheels for Python 3.12; `kokoro_supported()`
+  accepts x86-64 Windows and refuses other Windows architectures with a plain
+  reason.
+- Setup downloads about 437 MB: the engine's Python runtime (about 22 MB), the
+  speech packages (about 89 MB) and the Kokoro model with its English voice
+  Emma (about 326 MB). It installs into the same private engine folder and takes
+  about 1 GB on disk. The licences are the unchanged ones documented in
+  `docs/engines.md`: Kokoro-82M and the converted model are Apache-2.0, misaki
+  is Apache-2.0, phonemizer-fork and espeak-ng are GPL-3.0-or-later,
+  espeakng-loader names no licence on its PyPI page, and ONNX Runtime, spaCy,
+  its English data and sounddevice are MIT (NumPy BSD-3-Clause with bundled
+  permissive licences). Setup names these before downloading anything.
+- The pronunciation data's short-path fallback no longer calls `os.getuid()`
+  on Windows: the per-user temporary folder and a plain account name are used
+  there. The Windows eSpeak data is copied into the same short
+  `espeak-ng-data` folder layout Kokoro uses on the other systems.
+- The `engines on Windows` workflow can lock the Windows list, and its new
+  `kokoro` job runs `vc setup kokoro`, fetches the model and `bf_emma`, has the
+  server speak into the null sink (`VC_ENGINE_SINK=null`) and checks that it
+  reports one sentence synthesized and spoken. Ears and real output devices
+  remain for the owner's round.
+
+### Windows endpoints are owner-only named pipes
+
+- On Windows a controller, an engine's server and the reader keys no longer listen on a
+  loopback TCP or UDP port. Each endpoint is a named pipe under
+  `\\.\pipe\voice-companion-...`, derived from the private home and the session's endpoint
+  path. Its DACL lets in only the current user's SID and SYSTEM; the random token in the
+  endpoint file remains as a second check on each request or key. Endpoint files now name
+  the pipe and token instead of a host and port.
+- Connections and requests use overlapped Win32 I/O through `ctypes`, with the standard
+  library only. A silent client times out at the first-request deadline and does not hold a
+  controller's loop; an engine server still handles each connection apart. Reader keys are
+  separate messages on a message-mode pipe, so one key cannot run into the next.
+- On macOS and Linux the Unix socket and datagram transport is unchanged. The Windows
+  suite proves a request through the pipe, reads the pipe's DACL back with
+  `GetSecurityInfo` (only the current user and SYSTEM), shows that a silent client does not
+  hold the loop, and runs `vc doctor`, the bridge and the reader-key hand-over through it.
+  A second user on a real machine and the WSL bridge from a distro are for the owner's round;
+  CI and private-home runs are the evidence here.
+
 ### The keys on Windows
 
 - Windows has global shortcuts for the voice's keys. Ctrl+Alt+Shift+R is Play/pause and, twice

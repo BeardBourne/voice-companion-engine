@@ -38,15 +38,15 @@ import json, os, socket, sys, time
 sys.path.insert(0, %(root)r)
 from voice_companion import platforms, protocol, state
 state.ensure_dirs()
-server = socket.socket(socket.AF_INET if platforms.IS_WINDOWS else socket.AF_UNIX, socket.SOCK_STREAM)
 plate = state.socket_path(%(session)r)
+server = platforms.endpoint_server(plate)
 platforms.bind_endpoint(server, plate)
 server.listen(8)
 with open(state.pid_path(%(session)r), "w") as handle:
     handle.write(str(os.getpid()))
 everything = os.path.join(os.path.dirname(state.VC_HOME), "slow-on")
 while True:
-    conn, _ = server.accept()
+    conn = platforms.accept_ready(server, None)
     try:
         data = platforms.read_request(conn)
     except ValueError:

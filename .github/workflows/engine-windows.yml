@@ -2,20 +2,22 @@ name: engines on Windows
 
 # Started by hand (workflow_dispatch) and when a pull request touches the engines' code; never on a push.
 #
-#   lock   prints Piper's package list, locked with the hashes of its Windows wheels, between two marked lines
-#          of the log; the list is then committed as voice_companion/engines/piper-requirements-windows.txt
+#   lock   prints Piper's and Kokoro's package lists, locked with the hashes of their Windows wheels, between
+#          marked lines of the log; the lists are voice_companion/engines/*-requirements-windows.txt
 #   piper  runs `vc setup piper` on the Windows runner, which installs Piper into the engine's own environment,
 #          fetches the voice en_GB-alba-medium and runs the engine's first test, and then has the server speak a
 #          sentence into the null sink (VC_ENGINE_SINK=null) and reads from the server how much sound it made
+#   kokoro runs `vc setup kokoro` on the Windows runner, fetches the model and its English voice bf_emma, and
+#          has the server speak into the null sink and report how much sound it made
 
 on:
   workflow_dispatch:
     inputs:
       task:
-        description: "what to run: all, lock or piper"
+        description: "what to run: all, lock, piper or kokoro"
         default: all
         type: choice
-        options: [all, lock, piper]
+        options: [all, lock, piper, kokoro]
   pull_request:
     paths:
       - "voice_companion/engines/**"
@@ -46,6 +48,17 @@ jobs:
           Write-Output "=== BEGIN piper-requirements-windows.txt ==="
           Get-Content -Raw piper-requirements-windows.txt
           Write-Output "=== END piper-requirements-windows.txt ==="
+
+      - name: Lock Kokoro's packages for 64-bit Windows
+        shell: pwsh
+        run: |
+          python scripts/dev/lock_engine_packages.py voice_companion/engines/kokoro-requirements.txt --platform windows --output kokoro-requirements-windows.txt
+      - name: Print the locked Kokoro file between the markers
+        shell: pwsh
+        run: |
+          Write-Output "=== BEGIN kokoro-requirements-windows.txt ==="
+          Get-Content -Raw kokoro-requirements-windows.txt
+          Write-Output "=== END kokoro-requirements-windows.txt ==="
 
   piper:
     if: github.event_name == 'pull_request' || inputs.task == 'all' || inputs.task == 'piper'
@@ -109,5 +122,55 @@ jobs:
           assert status["counts"]["synthesized"] == 1 and status["counts"]["spoken"] == 1, status["counts"]
           engines.stop_all("shutdown")
           print("Piper spoke on Windows: synthesized %d, spoken %d"
+                % (status["counts"]["synthesized"], status["counts"]["spoken"]))
+          '@ | python -
+
+  kokoro:
+    if: github.event_name == 'pull_request' || inputs.task == 'all' || inputs.task == 'kokoro'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: vc setup kokoro
+        shell: pwsh
+        env:
+          VC_HOME: ${{ runner.temp }}/vc kokoro home
+          VC_ENGINE_SINK: "null"
+          VC_MEDIA: "0"
+        run: |
+          .\bin\vc.cmd setup kokoro
+      - name: Speak a sentence and read from the server how much sound it made
+        shell: pwsh
+        env:
+          VC_HOME: ${{ runner.temp }}/vc kokoro home
+          VC_ENGINE_SINK: "null"
+          VC_MEDIA: "0"
+        run: |
+          @'
+          import json, os, sys
+          sys.path.insert(0, os.getcwd())
+          from voice_companion import engines
+          assert engines.installed("kokoro"), "Kokoro is not installed"
+          voices = sorted(os.listdir(os.path.join(engines.home("kokoro"), "model", "voices")))
+          print("voice files:", voices)
+          assert "bf_emma.bin" in voices, voices
+          data = os.path.join(engines.home("kokoro"), "espeak-ng-data")
+          assert os.path.isfile(os.path.join(data, "phontab")), "the pronunciation data is not where Kokoro expects it"
+          assert engines.start_server("kokoro"), "the server did not start: %s" % (
+              engines.why_not_started("kokoro") or "no reason in its log")
+          answer = engines.request("kokoro", {"cmd": "speak", "text": "Kokoro speaks on Windows.", "next": "",
+                                               "voice": "bf_emma", "speed": engines.speed("kokoro", 204),
+                                               "language": "en", "volume": 1.0}, timeout=600.0)
+          print("speak:", json.dumps(answer))
+          status = engines.request("kokoro", {"cmd": "status"})
+          print("status:", json.dumps(status))
+          assert answer.get("ok"), answer
+          assert status["loaded"] is True, status
+          assert status["counts"]["synthesized"] == 1 and status["counts"]["spoken"] == 1, status["counts"]
+          engines.stop_all("shutdown")
+          print("Kokoro spoke on Windows into the null sink: synthesized %d, spoken %d"
                 % (status["counts"]["synthesized"], status["counts"]["spoken"]))
           '@ | python -

@@ -29,12 +29,12 @@ from voice_companion import platforms
 control = sys.argv[1]
 os.makedirs(control, exist_ok=True)
 name = os.path.join(control, "slow")
-server = socket.socket(socket.AF_INET if platforms.IS_WINDOWS else socket.AF_UNIX, socket.SOCK_STREAM)
+server = platforms.endpoint_server(name + ".sock")
 platforms.bind_endpoint(server, name + ".sock")
 server.listen(1)
 with open(name + ".pid", "w") as handle:
     handle.write(str(os.getpid()))
-connection, _ = server.accept()
+connection = platforms.accept_ready(server, None)
 platforms.read_request(connection)
 os.unlink(name + ".sock")
 os.unlink(name + ".pid")

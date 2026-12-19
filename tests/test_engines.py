@@ -11,6 +11,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import sysconfig
@@ -1105,12 +1106,36 @@ class PlatformSupportTest(unittest.TestCase):
                 install.piper_supported()
         self.assertIn("64-bit x86 Windows", str(raised.exception))
 
-    def test_kokoro_still_refuses_windows(self):
+    def test_kokoro_accepts_64_bit_windows_and_its_packages_are_the_windows_list(self):
         with mock.patch.object(install.sys, "platform", "win32"), \
                 mock.patch.object(install.platform, "machine", return_value="AMD64"):
+            install.kokoro_supported()
+            self.assertEqual(install._requirements(), install.KOKORO_REQUIREMENTS_WINDOWS)
+            self.assertGreater(install.KOKORO_PACKAGES_BYTES_WINDOWS, 80_000_000)
+        with mock.patch.object(install.sys, "platform", "win32"), \
+                mock.patch.object(install.platform, "machine", return_value="ARM64"):
             with self.assertRaises(install.SetupError) as raised:
                 install.kokoro_supported()
-        self.assertIn("not set up on Windows yet", str(raised.exception))
+        self.assertIn("64-bit x86 Windows", str(raised.exception))
+
+    @unittest.skipIf(hasattr(os, "getuid"), "Windows has no os.getuid; the other systems keep their uid path")
+    def test_kokoro_makes_a_short_espeak_data_path_without_os_getuid_on_windows(self):
+        from voice_companion.engines import kokoro
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.join(tmp, "home")
+            source = os.path.join(home, "espeak-ng-data")
+            os.makedirs(source)
+            with open(os.path.join(source, "phontab"), "w", encoding="utf-8") as handle:
+                handle.write("data")
+            cache = os.path.join(tmp, "cache")
+            os.makedirs(cache)
+            engine = kokoro.Kokoro(home)
+            with mock.patch.object(kokoro, "MAX_DATA_PATH", 0), \
+                    mock.patch.object(kokoro.tempfile, "gettempdir", return_value=cache):
+                short = engine._espeak_data()
+            owner = re.sub(r"[^A-Za-z0-9_.-]", "_", os.environ.get("USERNAME") or "user")
+            self.assertEqual(short, os.path.join(cache, "vc-espeak-" + owner, "espeak-ng-data"))
+            self.assertTrue(os.path.isfile(os.path.join(short, "phontab")))
 
     def test_piper_accepts_linux_and_apple_silicon(self):
         with mock.patch.object(install.sys, "platform", "linux"), \
