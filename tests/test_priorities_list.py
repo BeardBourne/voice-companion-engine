@@ -123,6 +123,7 @@ class ReplayTest(PriorityCase):
         self.add("f2", "Second reply. With more to say.")
         self.said_count(3)
         self.add("w", text, kind)  # it waits for the final reply that plays
+        self.wait_for_tick()  # w was already waiting: stamp it before the replay begins
         self.assertTrue(self.request({"cmd": "replay", "index": 0})["ok"])  # the second reply ends here
         self.quiet()
         # It is not new to the run, so it neither cuts the replay nor ends the run: the list plays from
@@ -234,6 +235,7 @@ class RunTest(PriorityCase):
         self.started(2)  # "Second reply.", live and held
         self.add("f3", "Third reply. It goes on.")  # it waits for the reply that plays
         self.add("p", "Approval needed: push it.", "prompt")  # and so does this, ahead of it
+        self.wait_for_tick()  # f3 and p waited before the replay began
         self.assertTrue(self.request({"cmd": "replay", "index": 0})["ok"])  # f2 ends here
         self.started(3)
         self.allow(5)  # "First reply." again, then f2 from its start

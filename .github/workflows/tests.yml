@@ -137,10 +137,6 @@ jobs:
     # (checked 2026-12-18 UTC). One Python version, 3.12, the line the installer's runtime carries; the job
     # above covers 3.8 and 3.14. The same steps as that job, so a fault of Windows 10's generation shows here.
     runs-on: windows-2022
-    # Informational until the faults it found first are fixed: a link in an archive under a Unicode path
-    # (test_engines.InstallerTest.test_an_honest_archive_with_links_unpacks) and three orderings of
-    # test_priorities_list. It reports them on every run without turning the run red.
-    continue-on-error: true
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
