@@ -308,6 +308,19 @@ class WatchTest(unittest.TestCase):
         self.assertEqual(events[0][0], 0.6)
         self.assertAlmostEqual(events[1][0] - 1.4, 1.0, delta=0.21)  # a second after the last look that saw it
 
+    def test_a_hold_the_listener_overrode_is_not_taken_again_while_the_same_use_goes_on(self):
+        # The listener pressed a key that starts speech while a microphone was in use: speech wins. The use that
+        # was there holds no more while it goes on, not even after a minute with no look (the controller busy).
+        watch = self.held_then_a_gap()
+        watch.override()
+        self.assertFalse(watch.holding)
+        self.assertIsNone(watch.update({DEVICE}, 1063.0))
+        self.assertIsNone(watch.update({DEVICE}, 1063.2))
+        self.assertIsNone(watch.update({DEVICE}, 1123.0))  # a minute with no look: still the same use
+        self.assertEqual(self.looks(watch, [set()] * 10, 1123.2), [])  # it has stopped once: nothing to say
+        # A use that comes after it has stopped is held as ever.
+        self.assertEqual(watch.update({DEVICE}, 1125.2), "hold")
+
     def test_a_second_gap_before_the_hold_is_over_starts_the_wait_again(self):
         # The controller stood still twice in a row, and the dictation's readings start again after each gap.
         watch = self.held_then_a_gap()

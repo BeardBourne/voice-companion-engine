@@ -851,3 +851,15 @@ class Watch:
             self.lapsed = None  # nothing was found for that long after the gap: the hold it outlived is over
             return "free"
         return None
+
+    def override(self):
+        """The listener started speech over a hold: what is using the microphone now is let go, as the ceiling lets it go.
+
+        The keys in use are ignored until they have stopped once (see `update`): they do not hold again while the
+        same use goes on, however long the controller goes without a look, and a use that comes after they have
+        stopped is held as ever.
+        """
+        self.ignored |= set(self.members)
+        self.seen.clear()
+        self.holding = False
+        self.members = frozenset()
