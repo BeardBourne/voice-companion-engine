@@ -456,7 +456,7 @@ class _DevicePlayer:
         self.fed_in_gen = 0
         self.blocksize, latency = _stream_settings(sample_rate)
         options = {} if latency is None else {"latency": latency}
-        if platforms.IS_WINDOWS:
+        if sys.platform == "win32":
             # WASAPI in shared mode, with Windows' own rate conversion: the voice's rate (22050 for
             # Piper, 24000 for Kokoro) is not the device's (usually 48000), and not every host API
             # of PortAudio converts. paWinWasapiAutoConvert, which sounddevice's WasapiSettings
@@ -487,7 +487,7 @@ class _DevicePlayer:
             self.ahead = float(self.stream.latency)
         # The output this stream plays to, as the user's default when it opened.
         self.device = _default_output_uid(module)
-        if sys.platform == "win32":
+        if platforms.IS_WINDOWS:
             self.watch = threading.Thread(target=self._watch_output, name="vc-output-watch", daemon=True)
             self.watch.start()
         self.writer = threading.Thread(target=self._feed, name="vc-audio-feed", daemon=True)
