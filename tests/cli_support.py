@@ -46,7 +46,7 @@ with open(state.pid_path(%(session)r), "w") as handle:
     handle.write(str(os.getpid()))
 everything = os.path.join(os.path.dirname(state.VC_HOME), "slow-on")
 while True:
-    conn = server.accept()
+    conn = platforms.accept_ready(server, None)
     try:
         data = platforms.read_request(conn)
     except ValueError:

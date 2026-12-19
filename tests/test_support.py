@@ -34,7 +34,7 @@ platforms.bind_endpoint(server, name + ".sock")
 server.listen(1)
 with open(name + ".pid", "w") as handle:
     handle.write(str(os.getpid()))
-connection = server.accept()
+connection = platforms.accept_ready(server, None)
 platforms.read_request(connection)
 os.unlink(name + ".sock")
 os.unlink(name + ".pid")
