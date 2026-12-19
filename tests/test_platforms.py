@@ -597,19 +597,19 @@ class ControllerTest(PlatformCase):
         # (Windows cannot remove a file another process still holds): wait for it before the folder goes.
         self.assertTrue(wait_until(lambda: "The first reading." in read(done_log), 10), read(done_log))
 
-    @unittest.skipUnless(WINDOWS, "the token is on the loopback endpoint of Windows")
+    @unittest.skipUnless(WINDOWS, "the token is on the named-pipe endpoint of Windows")
     def test_the_windows_endpoint_asks_for_its_token(self):
         proc, _env = self.start_controller("tokens", sleep="0.1")
         endpoint = os.path.join(self.home, "control", "tokens.sock")
         with open(endpoint, encoding="utf-8") as handle:
             record = json.load(handle)
         self.assertTrue(record["token"])
+        self.assertTrue(record["pipe"].startswith("\\\\.\\pipe\\voice-companion-"))
 
         def ask(payload):
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(5)
+            sock, _token = platforms.connect(endpoint, timeout=5)
             try:
-                sock.connect(("127.0.0.1", record["port"]))
+                sock.settimeout(5)
                 sock.sendall((json.dumps(payload) + "\n").encode("utf-8"))
                 data = b""
                 while not data.endswith(b"\n"):
@@ -733,37 +733,13 @@ class WindowsConsoleTest(PlatformCase):
         self.run_py("from voice_companion import client\nclient.shutdown_all(wait=10)")
 
 class EndpointTest(PlatformCase):
-    """The loopback endpoint of Windows, tried on every system: who may ask, who is taken for one of ours,
-    and how much is read of somebody who has not yet shown the token."""
+    """Windows endpoint files and requests, tried wherever they need no real pipe."""
 
-    def loopback(self, behave):
-        """A listener on a loopback port that treats every connection with `behave`. Return its port."""
-        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        server.bind(("127.0.0.1", 0))
-        server.listen(4)
-        self.addCleanup(server.close)
-
-        def serve():
-            while True:
-                try:
-                    conn, _address = server.accept()
-                except OSError:
-                    return
-                try:
-                    behave(conn)
-                except (OSError, ValueError):
-                    pass
-                finally:
-                    conn.close()
-
-        threading.Thread(target=serve, daemon=True).start()
-        return server.getsockname()[1]
-
-    def endpoint(self, port, host="127.0.0.1", token="the token"):
+    def endpoint(self, pipe, token="the token"):
         self.files = getattr(self, "files", 0) + 1
         path = os.path.join(self.dir, "endpoint-%d.sock" % self.files)
         with open(path, "w", encoding="utf-8") as handle:
-            json.dump({"host": host, "port": port, "token": token}, handle)
+            json.dump({"pipe": pipe, "token": token}, handle)
         return path
 
     def test_the_token_is_compared_whole_and_only_a_string_passes(self):
@@ -773,52 +749,13 @@ class EndpointTest(PlatformCase):
                         {"token": ["abc"]}, [], "abc", None):
             self.assertFalse(platforms.authorized(payload, "abc"), payload)
 
-    def test_a_loopback_endpoint_is_reached_on_this_machine_whatever_host_its_file_names(self):
-        heard = []
-        port = self.loopback(lambda conn: heard.append(conn.recv(100)))
-        path = self.endpoint(port, host="203.0.113.9")  # an address kept for examples: never this machine
-        with mock.patch.object(platforms, "IS_WINDOWS", True):
-            sock, token = platforms.connect(path, timeout=5)
-        try:
-            sock.sendall(b"hello\n")
-            self.assertEqual(token, "the token")
-            self.assertTrue(wait_until(lambda: heard == [b"hello\n"], 5), heard)
-        finally:
-            sock.close()
-
-    def test_a_port_that_is_no_port_is_no_endpoint(self):
-        for port in (0, -1, 65536, "8080", True, None):
-            self.assertIsNone(platforms.read_endpoint(self.endpoint(port)), port)
-        self.assertEqual(platforms.read_endpoint(self.endpoint(8080))["port"], 8080)
-
-    def test_only_one_of_ours_counts_as_listening_on_a_loopback_port(self):
-        # After a controller died its file still names a port, and any program may come to listen there.
-        def ours(conn):
-            asked = json.loads(platforms.read_request(conn).decode("utf-8"))
-            conn.sendall((json.dumps({"ok": asked.get("token") == "the token"}) + "\n").encode("utf-8"))
-
-        def refuses(conn):
-            platforms.read_request(conn)
-            conn.sendall(b'{"ok": false, "error": "unauthorized"}\n')
-
-        def web_server(conn):
-            conn.recv(4096)
-            conn.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
-
-        def silent(conn):
-            time.sleep(1.5)
-
-        free = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        free.bind(("127.0.0.1", 0))
-        nobody = free.getsockname()[1]
-        free.close()
-        with mock.patch.object(platforms, "IS_WINDOWS", True):
-            self.assertTrue(platforms.endpoint_answers(self.endpoint(self.loopback(ours))))
-            self.assertTrue(platforms.endpoint_answers(self.endpoint(self.loopback(refuses))))  # ours, another token
-            self.assertFalse(platforms.endpoint_answers(self.endpoint(self.loopback(web_server))))
-            self.assertFalse(platforms.endpoint_answers(self.endpoint(self.loopback(silent))))
-            self.assertFalse(platforms.endpoint_answers(self.endpoint(nobody)))
-            self.assertFalse(platforms.endpoint_answers(os.path.join(self.dir, "no-such-file.sock")))
+    def test_an_endpoint_must_name_a_voice_companion_pipe_and_a_token(self):
+        good = "\\\\.\\pipe\\voice-companion-0123456789abcdef0123456789abcdef"
+        for pipe in ("", "voice-companion-abc", "\\\\.\\pipe\\someone-else", 42, None, True):
+            self.assertIsNone(platforms.read_endpoint(self.endpoint(pipe)), pipe)
+        for token in ("", None, 5, []):
+            self.assertIsNone(platforms.read_endpoint(self.endpoint(good, token=token)), token)
+        self.assertEqual(platforms.read_endpoint(self.endpoint(good))["pipe"], good)
 
     def test_a_request_is_not_read_without_end(self):
         class Endless:
@@ -837,6 +774,115 @@ class EndpointTest(PlatformCase):
                 platforms.read_request(Endless())
         self.assertEqual(platforms.read_request(Pieces(b'{"cmd":', b'"status"}\n')), b'{"cmd":"status"}\n')
         self.assertEqual(platforms.read_request(Pieces(b'{"cmd"')), b'{"cmd"')  # the sender stopped early
+
+    @unittest.skipUnless(WINDOWS, "a Windows named pipe")
+    def test_a_request_goes_through_a_pipe_and_the_dacl_names_only_the_user_and_system(self):
+        from voice_companion import winpipes
+        path = os.path.join(self.dir, "control", "pipe.sock")
+        os.makedirs(os.path.dirname(path))
+        server = platforms.endpoint_server(path)
+        token = platforms.bind_endpoint(server, path)
+        self.addCleanup(server.close)
+        record = platforms.read_endpoint(path)
+        self.assertTrue(record["pipe"].startswith("\\\\.\\pipe\\voice-companion-"))
+        self.assertEqual(token, record["token"])
+        self.assertEqual(set(winpipes.dacl_sids(record["pipe"])), {winpipes.current_user_sid(), "SY"})
+        # The DACL query opened a client handle; consume that empty connection before the request.
+        probe = server.accept(2.0)
+        self.assertIsNotNone(probe)
+        self.assertEqual(probe.recv(16), b"")
+        probe.close()
+
+        heard = []
+
+        def serve():
+            conn = platforms.accept_ready(server, 2.0)
+            data = platforms.read_request(conn, first_timeout=platforms.FIRST_REQUEST_SECONDS)
+            asked = json.loads(data.decode("utf-8"))
+            heard.append(platforms.authorized(asked, token))
+            conn.sendall((json.dumps({"ok": True, "cmd": asked["cmd"]}) + "\n").encode("utf-8"))
+            conn.close()
+
+        thread = threading.Thread(target=serve)
+        thread.start()
+        client, got = platforms.connect(path, timeout=2.0)
+        client.sendall((json.dumps({"cmd": "status", "token": got}) + "\n").encode("utf-8"))
+        self.assertEqual(json.loads(client.recv(4096).decode("utf-8")), {"ok": True, "cmd": "status"})
+        client.close()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(heard, [True])
+
+    @unittest.skipUnless(WINDOWS, "a Windows named pipe")
+    def test_a_silent_client_does_not_hold_the_pipe_loop(self):
+        path = os.path.join(self.dir, "control", "silent.sock")
+        os.makedirs(os.path.dirname(path))
+        server = platforms.endpoint_server(path)
+        platforms.bind_endpoint(server, path)
+        self.addCleanup(server.close)
+        silent, _token = platforms.connect(path, timeout=2.0)
+        conn = platforms.accept_ready(server, 2.0)
+        self.assertIsNotNone(conn)
+        began = time.monotonic()
+        with self.assertRaises((socket.timeout, TimeoutError)):
+            platforms.read_request(conn, first_timeout=platforms.FIRST_REQUEST_SECONDS)
+        self.assertLess(time.monotonic() - began, 0.5)
+        conn.close()
+        silent.close()
+
+    @unittest.skipUnless(WINDOWS, "a Windows named pipe")
+    def test_only_an_answer_in_our_form_counts_as_an_endpoint_answering(self):
+        from voice_companion import winpipes
+
+        def judged(behaviour):
+            path = os.path.join(self.dir, "control", "judge-%d.sock" % id(behaviour))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            server = platforms.endpoint_server(path)
+            platforms.bind_endpoint(server, path)
+            self.addCleanup(server.close)
+
+            def serve():
+                while True:
+                    try:
+                        conn = server.accept(0.5)
+                    except OSError:
+                        return
+                    if conn is None:
+                        return
+                    try:
+                        behaviour(conn)
+                    except (OSError, ValueError):
+                        pass
+                    finally:
+                        conn.close()
+
+            threading.Thread(target=serve, daemon=True).start()
+            return path
+
+        def ours(conn):
+            asked = json.loads(platforms.read_request(conn).decode("utf-8"))
+            conn.sendall((json.dumps({"ok": asked.get("cmd") == "ping"}) + "\n").encode("utf-8"))
+
+        def refuses(conn):
+            platforms.read_request(conn)
+            conn.sendall(b'{"ok": false, "error": "unauthorized"}\n')
+
+        def web(conn):
+            conn.recv(4096)
+            conn.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+
+        def silent(conn):
+            time.sleep(1.5)
+
+        self.assertTrue(platforms.endpoint_answers(judged(ours), timeout=0.3))
+        self.assertTrue(platforms.endpoint_answers(judged(refuses), timeout=0.3))
+        self.assertFalse(platforms.endpoint_answers(judged(web), timeout=0.3))
+        self.assertFalse(platforms.endpoint_answers(judged(silent), timeout=0.3))
+        missing = os.path.join(self.dir, "endpoint-no-process.sock")
+        with open(missing, "w", encoding="utf-8") as handle:
+            json.dump({"pipe": winpipes.pipe_name_for(os.path.join(self.dir, "gone")), "token": "the token"}, handle)
+        self.assertFalse(platforms.endpoint_answers(missing))
+        self.assertFalse(platforms.endpoint_answers(os.path.join(self.dir, "no-such-file.sock")))
 
     @unittest.skipIf(WINDOWS, "on Windows standard input and output are made UTF-8: see WindowsConsoleTest")
     def test_standard_input_and_output_are_left_as_they_are_off_windows(self):

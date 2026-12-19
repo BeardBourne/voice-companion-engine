@@ -829,7 +829,7 @@ class Server:
             os.unlink(self.sock_path)
         except OSError:
             pass
-        self.server = socket.socket(socket.AF_INET if platforms.IS_WINDOWS else socket.AF_UNIX, socket.SOCK_STREAM)
+        self.server = platforms.endpoint_server(self.sock_path)
         self.token = platforms.bind_endpoint(self.server, self.sock_path)
         self.server.listen(8)
         self.server.setblocking(False)
@@ -1198,14 +1198,10 @@ class Server:
                 state.log("ENGINE %s idle exit" % self.name)
                 break
             try:
-                ready, _, _ = select.select([self.server], [], [], wait)
+                conn = platforms.accept_ready(self.server, wait)
             except (OSError, ValueError):
                 break
-            if not ready:
-                continue
-            try:
-                conn, _ = self.server.accept()
-            except OSError:
+            if conn is None:
                 continue
             with self.lock:
                 self.handling += 1  # busy from this moment, not from the handler's first line

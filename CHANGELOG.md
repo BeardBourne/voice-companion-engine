@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Windows endpoints are owner-only named pipes
+
+- On Windows a controller, an engine's server and the reader keys no longer listen on a
+  loopback TCP or UDP port. Each endpoint is a named pipe under
+  `\\.\pipe\voice-companion-...`, derived from the private home and the session's endpoint
+  path. Its DACL lets in only the current user's SID and SYSTEM; the random token in the
+  endpoint file remains as a second check on each request or key. Endpoint files now name
+  the pipe and token instead of a host and port.
+- Connections and requests use overlapped Win32 I/O through `ctypes`, with the standard
+  library only. A silent client times out at the first-request deadline and does not hold a
+  controller's loop; an engine server still handles each connection apart. Reader keys are
+  separate messages on a message-mode pipe, so one key cannot run into the next.
+- On macOS and Linux the Unix socket and datagram transport is unchanged. The Windows
+  suite proves a request through the pipe, reads the pipe's DACL back with
+  `GetSecurityInfo` (only the current user and SYSTEM), shows that a silent client does not
+  hold the loop, and runs `vc doctor`, the bridge and the reader-key hand-over through it.
+  A second user on a real machine and the WSL bridge from a distro are for the owner's round;
+  CI and private-home runs are the evidence here.
+
 ### The keys on Windows
 
 - Windows has global shortcuts for the voice's keys. Ctrl+Alt+Shift+R is Play/pause and, twice

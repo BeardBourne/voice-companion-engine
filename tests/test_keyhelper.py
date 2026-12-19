@@ -502,8 +502,8 @@ class PlayWithoutControllerTest(unittest.TestCase):
         from voice_companion import platforms
         stale_path = os.path.join(self.control, self.SESSION + ".sock")
         if platforms.IS_WINDOWS:
-            stale = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            platforms.bind_endpoint(stale, stale_path)  # an endpoint file that names a port nobody listens on
+            stale = platforms.endpoint_server(stale_path)
+            platforms.bind_endpoint(stale, stale_path)  # an endpoint file naming a pipe nobody listens on
             stale.close()
         else:
             stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
