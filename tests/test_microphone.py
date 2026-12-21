@@ -583,6 +583,21 @@ Source Output #13
         with self.pactl(self.PACTL.replace("\tSource: 3\n", ""), self.SOURCES):
             self.assertEqual(reader.programs(), [(900, "Discord")])
 
+    def test_a_stream_linked_to_no_source_yet_records_nothing(self):
+        """PipeWire lists a new stream for a moment with the invalid index before it is linked to the source it asked
+        for. Seen in the Ubuntu rig as two recorders on the monitor started on a busy machine: one look held the voice
+        for a second. A source the list does not name still counts (see the test above): this index names none."""
+        unlinked = self.OUTPUTS.split("\n\n")[1].replace("Source: 52", "Source: %d" % microphone.UNLINKED)
+        self.assertIn("Corked: no", unlinked)
+        self.assertEqual(microphone._parse_source_outputs(unlinked), [])
+        reader = microphone.PulseReader("/usr/bin/pactl")
+        with self.pactl(unlinked, self.SOURCES):
+            self.assertFalse(reader.snapshot().input_running)
+            self.assertEqual(microphone.Microphone(reader).look(), frozenset())
+        self.assertNotIn("list short sources", self.asked)  # nothing records, so the sources are not asked
+        with self.pactl(unlinked.replace("Source: %d" % microphone.UNLINKED, "Source: 60"), self.SOURCES):
+            self.assertEqual(microphone.Microphone(reader).look(), frozenset({DEVICE}))  # once linked to an input
+
     def test_the_sources_are_asked_only_while_something_records(self):
         reader = microphone.PulseReader("/usr/bin/pactl")
         with self.pactl("", self.SOURCES):

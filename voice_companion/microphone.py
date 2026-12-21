@@ -372,6 +372,7 @@ _PACTL_BINARY = re.compile(r'application\.process\.binary\s*=\s*"([^"]*)"')
 _PACTL_STATE = re.compile(r"^\s*State:\s*RUNNING\b", re.M)
 _PACTL_CORKED = re.compile(r"^\s*Corked:\s*(yes|no)\b", re.M)
 _PACTL_SOURCE = re.compile(r"^\s*Source:\s*(\d+)\s*$", re.M)
+UNLINKED = 4294967295  # PA_INVALID_INDEX: the stream is linked to no source
 
 
 def _recording(block):
@@ -393,6 +394,12 @@ def _parse_source_outputs(text):
     open for recording, on a microphone or on any other source. `source` is the
     index of the source it records from (`Source: N`), or None when the block
     does not say. Playback streams are sink inputs and never appear here.
+
+    A stream linked to no source yet records nothing, and is left out as a corked
+    one is: PipeWire lists a new stream for a moment with the invalid index
+    (`Source: 4294967295`) before it is linked to the source it asked for. On a
+    busy machine that moment is long enough for a look to see it: a screen
+    recorder starting on the monitor held the voice for a second.
     """
     rows = []
     block = []
@@ -403,9 +410,9 @@ def _parse_source_outputs(text):
                 pid = _PACTL_PID.search(joined)
                 name = _PACTL_NAME.search(joined) or _PACTL_BINARY.search(joined)
                 source = _PACTL_SOURCE.search(joined)
-                rows.append((int(pid.group(1)) if pid else 0,
-                             name.group(1) if name else "a program",
-                             int(source.group(1)) if source else None))
+                index = int(source.group(1)) if source else None
+                if index != UNLINKED:
+                    rows.append((int(pid.group(1)) if pid else 0, name.group(1) if name else "a program", index))
             block = []
         else:
             block.append(line)

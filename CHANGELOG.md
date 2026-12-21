@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A recorder of the speakers that starts on a busy machine no longer cuts a reading off
+
+- On Linux, a program that starts recording what the speakers play (a screen recorder on the output's monitor)
+  could end the reading on a busy machine: PipeWire lists a new recording stream for a moment as linked to no source
+  (`Source: 4294967295`), and a look that saw it took it for a microphone in use, held speech and let go a second
+  later. A stream linked to no source yet records nothing and is no longer counted. Once it is linked, a stream on
+  an input is a microphone as before, and one on a monitor is not.
+
 ### A microphone the listener overrode does not hold speech again
 
 - When the listener starts speech with a key while a microphone is in use (Previous, or Play on a reply kept
