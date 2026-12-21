@@ -6,8 +6,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT =os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLI = os.path.join(ROOT, "voice_companion", "cli.py")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import support  # noqa: E402
@@ -19,19 +20,13 @@ REACHES = ["voice_companion/cli.py"]
 
 class PinTest(unittest.TestCase):
     def test_pinned_and_released(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            home = os.path.join(tmp, "home")
-            old = state.VC_HOME
-            try:
-                state.VC_HOME = home
-                state.KEYS_PIN = os.path.join(home, "keys-session")
-                self.assertIsNone(state.keys_pin())
-                state.set_keys_pin("alpha")
-                self.assertEqual(state.keys_pin(), "alpha")
-                state.set_keys_pin(None)
-                self.assertIsNone(state.keys_pin())
-            finally:
-                state.VC_HOME = old
+        home = support.own_home(self)  # its control folder too, which setting the pin makes
+        with mock.patch.object(state, "KEYS_PIN", os.path.join(home, "keys-session")):
+            self.assertIsNone(state.keys_pin())
+            state.set_keys_pin("alpha")
+            self.assertEqual(state.keys_pin(), "alpha")
+            state.set_keys_pin(None)
+            self.assertIsNone(state.keys_pin())
 
     def test_the_command(self):
         with tempfile.TemporaryDirectory() as tmp:
