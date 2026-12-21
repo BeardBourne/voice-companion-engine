@@ -58,6 +58,7 @@ class CarryOverTest(unittest.TestCase):
     """An `others_voice` of an older copy becomes the entry of its voice's language, once, and the old key goes."""
 
     def setUp(self):
+        support.own_home(self)  # the log, which says when a key is carried over
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.config = os.path.join(tmp.name, "config.json")

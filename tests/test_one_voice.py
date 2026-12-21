@@ -349,7 +349,7 @@ class BeatTest(VoicesCase):
 
 
 class LockTest(unittest.TestCase):
-    """The lock itself, in a folder of the test's own: nothing here reads a folder of Voice Companion."""
+    """The lock itself, in a folder of the test's own: nothing here reads or writes a folder of Voice Companion."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -358,6 +358,7 @@ class LockTest(unittest.TestCase):
         patch = mock.patch.object(sounding, "LOCK", self.path)
         patch.start()
         self.addCleanup(patch.stop)
+        support.own_home(self)  # the log, which the lock writes to
         self.voices = []
 
     def voice(self, session):

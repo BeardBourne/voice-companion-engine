@@ -13,11 +13,13 @@ import subprocess
 import sys
 import tempfile
 import time
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 from voice_companion import platforms  # noqa: E402
+from voice_companion import state  # noqa: E402
 
 # What the tests built on this module reach other than by an import, for
 # scripts/dev/run_tests.py --changed: nothing. It starts `ps`, and the code
@@ -211,6 +213,21 @@ def wait_until(predicate, timeout=8.0):
             pass
         time.sleep(0.05)
     return False
+
+
+def own_home(case):
+    """A home of its own for a test that runs engine code in the test process itself, not in a child given VC_HOME:
+    the state folder, its control folder and the log, which would otherwise be in the home of the whole run, point
+    into a temporary folder until the test ends. Returns that home."""
+    tmp = tempfile.TemporaryDirectory()
+    case.addCleanup(tmp.cleanup)
+    home = os.path.join(tmp.name, "home")
+    for name, path in (("VC_HOME", home), ("CONTROL_DIR", os.path.join(home, "control")),
+                       ("LOG", os.path.join(home, "voice-companion.log"))):
+        patch = mock.patch.object(state, name, path)
+        patch.start()
+        case.addCleanup(patch.stop)
+    return home
 
 
 # --- symbolic links -----------------------------------------------------------

@@ -20,6 +20,7 @@ from playback_support import (  # noqa: E402
     CONTROLLER, ControllerCase, proc_state, read, wait_for, wait_pids,
     wait_until, write_executable,
 )
+import support  # noqa: E402
 from voice_companion import controller as vc_controller  # noqa: E402
 from voice_companion import platforms  # noqa: E402
 from voice_companion import voices  # noqa: E402
@@ -629,6 +630,9 @@ class CleanupTest(unittest.TestCase):
 
 
 class CursorTest(unittest.TestCase):
+    def setUp(self):
+        support.own_home(self)  # enqueue writes the record for Now Playing there
+
     def test_cursor_stays_on_its_reading_when_history_is_trimmed(self):
         controller = vc_controller.Controller("unit")
         with mock.patch.object(controller, "_start_next"), mock.patch.object(controller, "_mic_tick"), \
